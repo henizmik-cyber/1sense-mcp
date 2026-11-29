@@ -11,6 +11,11 @@
 
 import { BAVARIA_RING } from "./lib/bavaria.js";
 
+/** Phase 4 siting UI (Stromnetz/Schutzgebiete layers, Standort filters,
+ * panel section). Off until grid_v1/siting_v1 and the parcel_grid /
+ * parcel_site tables are loaded, so the page never offers empty layers. */
+export const SITING_LIVE = false;
+
 export function mapPage(): string {
   return `<!doctype html>
 <html lang="de">
@@ -254,8 +259,8 @@ a { color: inherit; }
     <button id="chipParcels" class="chip active" type="button"><span class="dot"></span>Flurstücke</button>
     <button id="chipBrw" class="chip active" type="button"><span class="dot"></span>Bodenrichtwerte</button>
     <button id="chip3d" class="chip" type="button"><span class="dot"></span>3D</button>
-    <button id="chipGrid" class="chip" type="button"><span class="dot"></span>Stromnetz</button>
-    <button id="chipProt" class="chip" type="button"><span class="dot"></span>Schutzgebiete</button>
+    <button id="chipGrid" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Stromnetz</button>
+    <button id="chipProt" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Schutzgebiete</button>
     <button id="chipFilter" class="chip" type="button">Filter</button>
   </div>
 </div>
@@ -302,7 +307,7 @@ a { color: inherit; }
       <button class="chip" type="button" data-b="0">Unbebaut</button>
     </div>
   </div>
-  <div class="f-group">
+  <div class="f-group"${SITING_LIVE ? "" : " hidden"}>
     <div class="f-label">Standort (Rechenzentrum) <span title="Nur Flurstücke ab 0,5 ha; Netzdaten aus OpenStreetMap">ab 0,5 ha</span></div>
     <div class="f-range">Umspannwerk ≤ <input id="fSubKm" inputmode="decimal" placeholder="km"> ab
       <select class="f-sort" id="fSubKv" style="width:auto"><option value="110">110 kV</option><option value="220">220 kV</option><option value="380">380 kV</option></select></div>
@@ -330,7 +335,7 @@ a { color: inherit; }
       <option value="area_m2">Fläche, absteigend</option>
       <option value="b">Bodenrichtwert, absteigend</option>
       <option value="fa">Geschossfläche geschätzt, absteigend</option>
-      <option value="sub">Umspannwerk, nächstes zuerst</option>
+      ${SITING_LIVE ? '<option value="sub">Umspannwerk, nächstes zuerst</option>' : ""}
     </select>
     <ul class="f-results" id="fResults"></ul>
   </div>
@@ -338,7 +343,7 @@ a { color: inherit; }
     <button class="f-link" id="fReset" type="button">Zurücksetzen</button>
     <button class="chip lock" id="fExport" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Liste exportieren (CSV)</button>
   </div>
-  <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Saarland und Thüringen noch nicht verfügbar. Standortfilter: Umspannwerke © OpenStreetMap-Mitwirkende (ODbL); Schutzgebiete © BfN (nicht für Planungszwecke); Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder. Freie Netzanschlusskapazität ist nicht öffentlich.</div>
+  <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Saarland und Thüringen noch nicht verfügbar.${SITING_LIVE ? "" : "<!--"} Standortfilter: Umspannwerke © OpenStreetMap-Mitwirkende (ODbL); Schutzgebiete © BfN (nicht für Planungszwecke); Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder. Freie Netzanschlusskapazität ist nicht öffentlich.${SITING_LIVE ? "" : "-->"}</div>
 </aside>
 
 <aside class="card panel" id="panel" hidden aria-label="Flurstück-Details">
@@ -364,6 +369,7 @@ a { color: inherit; }
   "use strict";
 
   var INK = "#1f2322";
+  var SITING = ${SITING_LIVE ? "true" : "false"};
   var BRW_STOPS = [
     [0, "#efe4d0"],
     [50, "#e8cdb0"],
@@ -693,6 +699,7 @@ a { color: inherit; }
       });
       // Stromnetz: OpenStreetMap (ODbL), its own tileset — kept apart from the
       // cadastral data. Siting: BfN/BfG areas and MaStR generation.
+      if (SITING) {
       map.addSource("grid", {
         type: "vector",
         url: "pmtiles://" + origin + "/map/tiles/grid_v1.pmtiles",
@@ -704,9 +711,10 @@ a { color: inherit; }
         attribution: "Schutzgebiete © BfN 2026 · Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder (CC BY 4.0) · " +
                      "Erzeugung: Marktstammdatenregister © Bundesnetzagentur (dl-de/by-2.0)"
       });
+      }
       map.addSource("parcels", {
         type: "vector",
-        url: "pmtiles://" + origin + "/map/tiles/parcels_v3.pmtiles",
+        url: "pmtiles://" + origin + "/map/tiles/parcels_v4.pmtiles",
         promoteId: "id",
         attribution: 'Flurstücke: ALKIS © GeoBasis-DE / Vermessungsverwaltungen der Länder, © GeoBasis-DE / BKG · <a href="/map/quellen">Quellen &amp; Lizenzen</a>'
       });
@@ -834,6 +842,7 @@ a { color: inherit; }
       });
 
       // Schutzgebiete (fills), then Stromnetz on top. Hidden until toggled.
+      if (SITING) {
       [["prot", "#5f8f4e"], ["n2k", "#7fa86a"], ["lsg", "#b5c99a"], ["wsg", "#5b8fb0"], ["flood", "#3d6fb6"]]
         .forEach(function (l) {
           map.addLayer({
@@ -872,6 +881,7 @@ a { color: inherit; }
         filter: [">=", ["coalesce", ["get", "kv"], 0], 110],
         paint: { "text-color": "#1f2322", "text-halo-color": "#fff", "text-halo-width": 1.2 }
       });
+      }
 
       map.on("click", "parcel-fill", function (e) {
         if (!state.parcels || !e.features || !e.features.length) return;
@@ -1359,6 +1369,7 @@ a { color: inherit; }
 
     function pctText(v) { return v ? v + " % der Fläche" : "nicht betroffen"; }
     function sitingHtml(data, p) {
+      if (!SITING) return "";
       var si = data.siting;
       var out = '<div class="f-group" style="margin-top:10px"><div class="f-label">Netz &amp; Standort</div><dl class="facts">';
       if (si && si.substations) {
