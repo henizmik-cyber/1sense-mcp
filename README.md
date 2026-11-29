@@ -12,7 +12,7 @@ Germany.
   Bavaria (which publishes none — requests there return
   `coverage: "not-available"`); Länder are added as their data is loaded (see
   `INGESTED_LANDS` in `src/lib/coverage.ts`). Bodenrichtwerte only where a Land
-  publishes them openly: NRW, Niedersachsen, Bremen, Hamburg, Hessen (2024),
+  publishes them openly: NRW, Niedersachsen, Bremen, Hamburg, Hessen (2026, partly 2024),
   Berlin, Brandenburg, Mecklenburg-Vorpommern,
   Sachsen-Anhalt, Thüringen, plus the cities Leipzig, Chemnitz, Dresden (2024)
   and Trier, which publish their own. Every response states its coverage; for

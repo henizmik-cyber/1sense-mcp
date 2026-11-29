@@ -51,7 +51,7 @@ export const BRW_LANDS: Record<string, string> = {
   "03": "2026-01-01", // Niedersachsen
   "04": "2026-01-01", // Bremen (incl. Bremerhaven, served by LGLN)
   "05": "2026-01-01", // Nordrhein-Westfalen
-  "06": "2024-01-01", // Hessen — newest Stichtag published as data (2026 is viewer-only)
+  "06": "2026-01-01", // Hessen — 2026 values from the BORIS WMS onto the open 2024 zones; ~22% of zones keep 2024 (each zone states its Stand)
   "11": "2026-01-01", // Berlin
   "12": "2026-01-01", // Brandenburg
   "13": "2026-01-01", // Mecklenburg-Vorpommern (OGC API, CC BY 4.0)
@@ -79,7 +79,7 @@ export const BRW_SOURCES: Record<string, string> = {
   "03": "BORIS.NI, © GDI-NI (dl-de/by-2.0)",
   "04": "BORIS.NI (Bremen), © GDI-NI (dl-de/by-2.0)",
   "05": "BORIS-NRW (dl-de/zero-2.0)",
-  "06": "BORIS-Hessen (dl-de/zero-2.0)",
+  "06": "BORIS-Hessen (dl-de/zero-2.0); zone shapes from the 2024 dataset, values from the 2026 BORIS service where the zone is unchanged — check each zone's stand",
   "11": "Bodenrichtwerte Berlin (dl-de/zero-2.0)",
   "12": "BORIS Brandenburg, © GeoBasis-DE/LGB (dl-de/by-2.0)",
   "13": "BORIS.MV, Gutachterausschüsse Mecklenburg-Vorpommern (CC BY 4.0)",

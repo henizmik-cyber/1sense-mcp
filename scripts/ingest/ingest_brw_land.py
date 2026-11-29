@@ -287,6 +287,28 @@ def read_boris_gml_records(out: Out, pattern: str, land_filter: str | None = Non
                     to4326(geom))
 
 
+HE_LABELS = {  # 2024 Nutzungsart code -> label in multi-value 2026 answers
+    "A": "acker", "GR": "grünland", "F": "forstwirtschaftliche fläche",
+    "LW": "landwirtschaftliche fläche", "W": "wohnbaufläche", "M": "gemischte baufläche",
+    "G": "gewerbliche baufläche", "FGA": "freizeitgartenfläche", "KGA": "kleingartenfläche",
+}
+
+
+def he_value(text: str | None, nutzung: str | None) -> float | None:
+    """'6800 EUR/m²' -> 6800; 'Acker: 0,90 EUR/m²;Grünland: 0,70 EUR/m²' ->
+    the value for this row's Nutzungsart, or None when it is not listed."""
+    if not text:
+        return None
+    if ":" not in text:
+        return parse_number(text.split(" ")[0])
+    want = HE_LABELS.get((nutzung or "").upper())
+    for part in text.split(";"):
+        label, _, val = part.partition(":")
+        if want and label.strip().lower() == want:
+            return parse_number(val.strip().split(" ")[0])
+    return None
+
+
 def run_he(out: Out) -> None:
     """BORIS-Hessen: zone polygons from the open 2024 WFS (zipped CSV pages);
     where harvest_he_brw2026.py found the same zone (number + extent) in the
@@ -328,8 +350,10 @@ def run_he(out: Out) -> None:
                             b = f.get("bbox")
                             if f.get("WNUM") == num and b and max(
                                     abs(b[0] - x0), abs(b[1] - y0), abs(b[2] - x1), abs(b[3] - y1)) < 20:
-                                brw = (f.get("BRW") or "").split(" ")[0]
-                                stand = f.get("STAG")
+                                v26 = he_value(f.get("BRW"), r.get("nutzungArt"))
+                                if v26 is None:
+                                    continue  # unreadable 2026 value: keep 2024
+                                brw, stand = v26, f.get("STAG")
                                 entw = code_for(f.get("ENTW_KLART"), ENTW_CODES) or entw
                                 updated += 1
                                 break
