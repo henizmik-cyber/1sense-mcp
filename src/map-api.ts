@@ -12,6 +12,7 @@ import { dbForLand } from "./lib/shards.js";
 import { getBodenrichtwert } from "./tools/bodenrichtwert.js";
 import { sha256Hex } from "./lib/hash.js";
 import { fillGemarkungNames } from "./lib/places.js";
+import { searchPlaces } from "./lib/place-search.js";
 import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./lib/siting.js";
 import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
@@ -379,4 +380,39 @@ export async function handleSearchApi(request: Request, env: Env): Promise<Respo
     { ok: true, count: parcels.length, parcels, note: res.coverage_note },
     { headers: { "cache-control": "private, max-age=300" } },
   );
+}
+
+const PLACES_VERSION = "2";
+
+/** GET /map/api/places?q= — search-bar suggestions: parcel ids and our
+ * Gemeinde/Gemarkung index. Same answer for everyone, so edge-cached for a
+ * day and not counted against the per-IP map limit. */
+export async function handlePlacesApi(
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContext,
+): Promise<Response> {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  const url = new URL(request.url);
+  const q = (url.searchParams.get("q") ?? "").trim().slice(0, 80);
+  // Bump PLACES_VERSION after reloading the places table so the edge cache
+  // does not serve yesterday's answers.
+  const cacheKey = new Request(
+    `${url.origin}/map/api/places?v=${PLACES_VERSION}&q=${encodeURIComponent(q.toLowerCase())}`,
+  );
+  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
+  const hit = cache ? await cache.match(cacheKey) : undefined;
+  if (hit) return hit;
+  let results;
+  try {
+    results = await searchPlaces(env, q);
+  } catch {
+    return Response.json({ ok: false, results: [] }, { status: 503 });
+  }
+  const res = Response.json(
+    { ok: true, results },
+    { headers: { "cache-control": "public, max-age=86400" } },
+  );
+  if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, res.clone()));
+  return res;
 }

@@ -39,7 +39,7 @@ const SOURCES: Source[] = [
   { land: "Trier", data: "Bodenrichtwerte 2026", credit: "(c) Stadt Trier (2026) / dl-de/by2-0, www.trier.de", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Bayern", data: "Luftbilder, 3D-Gebäude, Flurkarte als Kartenbild (keine Flurstücksdaten)", credit: "© Bayerische Vermessungsverwaltung; Europäische Union, enthält Copernicus Sentinel-2 Daten, verarbeitet durch das BKG", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Europa (Copernicus)", data: "Satellitenbild für kleine Maßstäbe (Sentinel-2, 10 m)", credit: "Europäische Union, enthält veränderte Copernicus-Sentinel-Daten, bereitgestellt durch das BKG", license: "Copernicus-Datennutzung (frei)", licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" },
-  { land: "Bund (BKG)", data: "Gemeinde- und Kreisnamen (Verwaltungsgebiete VG250), Umriss Bayern", credit: "© GeoBasis-DE / BKG 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Bund (BKG)", data: "Gemeinde- und Kreisnamen und -umrisse (Verwaltungsgebiete VG250) für Suche und Standortangaben, Umriss Bayern", credit: "© GeoBasis-DE / BKG 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
 ];
 
 function esc(s: string): string {
@@ -87,6 +87,7 @@ ${rows}
   </table>
   </div>
   <p style="margin-top:24px">Grundkarte: OpenFreeMap, © OpenMapTiles, Daten © OpenStreetMap-Mitwirkende.</p>
+  <p>Adresssuche: <a href="https://photon.komoot.io/">Photon</a> (komoot), Daten © OpenStreetMap-Mitwirkende (ODbL). Eingegebene Adressen gehen direkt vom Browser an Photon; Flurstücks-, Gemeinde- und Gemarkungssuche laufen über 1Sense.</p>
 </main>
 </body>
 </html>`;

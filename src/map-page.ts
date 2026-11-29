@@ -81,6 +81,26 @@ a { color: inherit; }
   display: none;
 }
 .brand .hint.show { display: block; }
+.brand { width: 250px; }
+.search { position: relative; margin-top: 9px; }
+.search input {
+  width: 100%; box-sizing: border-box;
+  font-family: var(--font-small); font-size: 13.5px; color: var(--ink);
+  background: var(--sand-100); border: 1px solid transparent; border-radius: 7px;
+  padding: 7px 10px 7px 29px; outline: none;
+}
+.search input:focus { border-color: rgba(192,91,46,0.55); background: #fff; }
+.search svg { position: absolute; left: 9px; top: 9px; pointer-events: none; opacity: 0.55; }
+.s-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 46vh; overflow-y: auto; }
+.s-list[hidden] { display: none; }
+.s-item { padding: 6px 8px; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.s-item.active, .s-item:hover { background: var(--sand-100); }
+.s-main { flex: 1; min-width: 0; }
+.s-label { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-ctx { font-size: 11.5px; color: rgba(31,35,34,0.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-kind { font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; color: rgba(31,35,34,0.5); flex: none; }
+.s-empty, .s-foot { font-size: 11.5px; color: rgba(31,35,34,0.55); padding: 6px 8px 2px; }
+.s-foot a { color: inherit; }
 
 /* Bottom-left: view switcher + layer chips */
 .controls { bottom: 26px; left: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
@@ -217,7 +237,7 @@ a { color: inherit; }
 
 /* Mobile: panel becomes a bottom sheet */
 @media (max-width: 719px) {
-  .brand { max-width: calc(100% - 28px); }
+  .brand { width: auto; right: 62px; max-width: none; }
   .brand .tagline { display: none; }
   .controls { bottom: 24px; }
   .legend { display: none !important; }
@@ -247,6 +267,14 @@ a { color: inherit; }
 <header class="card brand">
   <a class="wordmark" href="https://1sensedata.com/">1Sense</a>
   <div class="tagline">Flurstücke &amp; Bodenrichtwerte · Deutschland</div>
+  <div class="search" role="search">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1f2322" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+    <input id="searchInput" type="search" autocomplete="off" spellcheck="false"
+      placeholder="Gemarkung, Adresse oder Flurstückskennzeichen …"
+      aria-label="Suche: Gemarkung, Gemeinde, Adresse oder Flurstückskennzeichen"
+      role="combobox" aria-expanded="false" aria-controls="searchList">
+    <ul class="s-list" id="searchList" role="listbox" hidden></ul>
+  </div>
   <div class="hint" id="zoomHint">Näher heranzoomen, um Flurstücke zu sehen und auszuwählen.</div>
 </header>
 
@@ -557,10 +585,20 @@ a { color: inherit; }
       zoom: 15,
       hash: true,
       attributionControl: { compact: true },
+      locale: {
+        "NavigationControl.ResetBearing": "Nach Norden ausrichten",
+        "NavigationControl.ZoomIn": "Vergrößern",
+        "NavigationControl.ZoomOut": "Verkleinern",
+        "GeolocateControl.FindMyLocation": "Meinen Standort zeigen",
+        "GeolocateControl.LocationNotAvailable": "Standort nicht verfügbar",
+        "AttributionControl.ToggleAttribution": "Quellen ein-/ausblenden"
+      },
       transformRequest: transformRequest
     });
     window._map = map; // debugging handle, carries no data
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    // Compass shows bearing and tilt; a click turns the map back to north
+    // and flat.
+    map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
     map.addControl(new maplibregl.GeolocateControl({
       positionOptions: { enableHighAccuracy: true }
     }), "top-right");
@@ -1544,6 +1582,151 @@ a { color: inherit; }
         "Erzeugung © Bundesnetzagentur (MaStR).</div></div>";
       return out;
     }
+
+    // ---- Search bar: Flurstückskennzeichen and our Gemeinde/Gemarkung index
+    // (/map/api/places), addresses via Photon (OpenStreetMap; requests go
+    // from the browser to photon.komoot.io).
+    var sInput = document.getElementById("searchInput");
+    var sList = document.getElementById("searchList");
+    var sTimer = null, sSeq = 0, sItems = [], sActive = -1, sMarker = null;
+    var KIND_LABEL = { parcel: "Flurstück", gemeinde: "Gemeinde", gemarkung: "Gemarkung",
+                       house: "Adresse", street: "Straße", locality: "Ort", district: "Ortsteil",
+                       city: "Ort", county: "Kreis", other: "Ort" };
+    function photonHit(f) {
+      var p = f.properties || {};
+      var street = p.street ? p.street + (p.housenumber ? " " + p.housenumber : "") : null;
+      var label = p.type === "house" && street ? street : (p.name || street || "");
+      var ctx = [p.postcode, p.city || p.county, p.type === "house" ? null : p.state]
+        .filter(Boolean).join(" ");
+      var e = p.extent; // [minLon, maxLat, maxLon, minLat]
+      return { kind: p.type || "other", label: label, context: ctx, osm: true,
+               center: f.geometry && f.geometry.coordinates,
+               bbox: e && e.length === 4 ? [e[0], e[3], e[2], e[1]] : null };
+    }
+    function runSearch() {
+      var q = sInput.value.trim();
+      var seq = ++sSeq;
+      if (q.length < 2) { renderSuggestions([], false, q); return; }
+      var ours = [], osm = [], pending = 2;
+      function done() {
+        if (seq !== sSeq) return;
+        var names = {};
+        ours.forEach(function (h) { if (h.kind === "gemeinde") names[h.label.toLowerCase()] = 1; });
+        var seen = {};
+        var extra = osm.filter(function (h) {
+          // OSM often has an address twice (entrance node + building).
+          var k = h.label + "|" + h.context;
+          if (!h.label || seen[k]) return false;
+          seen[k] = 1;
+          return !((h.kind === "city" || h.kind === "county") && names[h.label.toLowerCase()]);
+        });
+        renderSuggestions(ours.concat(extra), pending > 0, q);
+      }
+      fetch("/map/api/places?q=" + encodeURIComponent(q))
+        .then(function (r) { return r.json(); })
+        .then(function (d) { ours = d.results || []; })
+        .catch(function () {})
+        .then(function () { pending--; done(); });
+      var digits = (q.match(/\\d/g) || []).length;
+      if (digits >= 10) { pending--; return; }
+      fetch("https://photon.komoot.io/api/?q=" + encodeURIComponent(q) +
+            "&lang=de&limit=6&bbox=5.8,47.2,15.1,55.1")
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          osm = (d.features || []).filter(function (f) {
+            return !f.properties || !f.properties.countrycode || f.properties.countrycode === "DE";
+          }).map(photonHit);
+        })
+        .catch(function () {})
+        .then(function () { pending--; done(); });
+    }
+    function renderSuggestions(items, loading, q) {
+      sItems = items;
+      sActive = items.length ? 0 : -1;
+      if (!q || q.length < 2) {
+        sList.hidden = true;
+        sInput.setAttribute("aria-expanded", "false");
+        return;
+      }
+      var html = items.map(function (h, i) {
+        var label = h.kind === "parcel" ? formatId(h.id) : h.label;
+        return '<li class="s-item' + (i === sActive ? " active" : "") + '" role="option" data-i="' + i + '">' +
+          '<div class="s-main"><div class="s-label">' + esc(label) + "</div>" +
+          (h.context ? '<div class="s-ctx">' + esc(h.context) + "</div>" : "") + "</div>" +
+          '<span class="s-kind">' + esc(KIND_LABEL[h.kind] || "Ort") + "</span></li>";
+      }).join("");
+      if (!items.length) html = '<li class="s-empty">' + (loading ? "Suche …" : "Nichts gefunden.") + "</li>";
+      if (items.some(function (h) { return h.osm; })) {
+        html += '<li class="s-foot">Adressen: Photon · © <a href="https://www.openstreetmap.org/copyright" ' +
+          'target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</li>';
+      }
+      sList.innerHTML = html;
+      sList.hidden = false;
+      sInput.setAttribute("aria-expanded", "true");
+    }
+    function closeSuggestions() {
+      sList.hidden = true;
+      sInput.setAttribute("aria-expanded", "false");
+    }
+    function chooseSuggestion(h) {
+      if (!h) return;
+      closeSuggestions();
+      sInput.value = h.kind === "parcel" ? formatId(h.id) : h.label + (h.context ? ", " + h.context : "");
+      sInput.blur();
+      if (sMarker) { sMarker.remove(); sMarker = null; }
+      if (h.kind === "parcel") {
+        map.flyTo({ center: h.center, zoom: 18 });
+        map.once("moveend", function () { selectParcel(h.id); });
+        return;
+      }
+      if (h.bbox && h.kind !== "house") {
+        map.fitBounds([[h.bbox[0], h.bbox[1]], [h.bbox[2], h.bbox[3]]], { padding: 50, maxZoom: 17 });
+        return;
+      }
+      if (!h.center) return;
+      sMarker = new maplibregl.Marker({ color: "#C05B2E" }).setLngLat(h.center).addTo(map);
+      map.flyTo({ center: h.center, zoom: h.kind === "house" ? 18 : 16 });
+      if (h.kind === "house") {
+        // Open the parcel the address point lies on, once its tiles are drawn.
+        map.once("idle", function () {
+          if (!state.parcels || !map.getLayer("parcel-fill")) return;
+          var pf = map.queryRenderedFeatures(map.project(h.center), { layers: ["parcel-fill"] });
+          if (pf.length && pf[0].properties && pf[0].properties.id) selectParcel(pf[0].properties.id);
+        });
+      }
+    }
+    sInput.addEventListener("input", function () {
+      clearTimeout(sTimer);
+      sTimer = setTimeout(runSearch, 250);
+    });
+    sInput.addEventListener("focus", function () {
+      if (sItems.length && sInput.value.trim().length >= 2) sList.hidden = false;
+    });
+    sInput.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (!sItems.length) return;
+        e.preventDefault();
+        sActive = (sActive + (e.key === "ArrowDown" ? 1 : sItems.length - 1)) % sItems.length;
+        Array.prototype.forEach.call(sList.querySelectorAll(".s-item"), function (li, i) {
+          li.classList.toggle("active", i === sActive);
+        });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (sItems.length) { chooseSuggestion(sItems[Math.max(sActive, 0)]); return; }
+        clearTimeout(sTimer);
+        runSearch();
+      } else if (e.key === "Escape") {
+        e.stopPropagation();
+        closeSuggestions();
+      }
+    });
+    sList.addEventListener("mousedown", function (e) {
+      var li = e.target.closest(".s-item");
+      if (!li) return;
+      e.preventDefault(); // keep focus so blur does not close the list first
+      chooseSuggestion(sItems[Number(li.getAttribute("data-i"))]);
+    });
+    sInput.addEventListener("blur", function () { setTimeout(closeSuggestions, 150); });
 
     document.getElementById("panelClose").addEventListener("click", closePanel);
     document.addEventListener("keydown", function (e) {
