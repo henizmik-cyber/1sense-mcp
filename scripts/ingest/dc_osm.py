@@ -36,7 +36,9 @@ def ogr(pbf: str, layer: str, where: str, geom: str, dest: Path) -> None:
            f"{geom} AS geometry FROM {layer} WHERE {where}")
     subprocess.run(["ogr2ogr", "-f", "GeoJSONSeq", str(dest), pbf, "-dialect", "SQLite",
                     "-sql", sql, "-oo", "INTERLEAVED_READING=NO"], check=True,
-                   env={"OSM_MAX_TMPFILE_SIZE": "4000", "PATH": "/opt/homebrew/bin:/usr/bin:/bin"})
+                   env={"OSM_MAX_TMPFILE_SIZE": "4000", "PATH": "/opt/homebrew/bin:/usr/bin:/bin",
+                        # power=substation closed ways become polygons too
+                        "OSM_CONFIG_FILE": str(Path(__file__).parent / "osmconf_power.ini")})
 
 
 def main() -> None:
@@ -44,7 +46,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     raw = {n: OUT / f"raw_{n}.geojsonl" for n in ("sub_poly", "sub_point", "lines")}
     ogr(pbf, "multipolygons", "hstore_get_value(other_tags,'power')='substation'",
-        "ST_PointOnSurface(geometry)", raw["sub_poly"])
+        "geometry", raw["sub_poly"])
     ogr(pbf, "points", "hstore_get_value(other_tags,'power')='substation'", "geometry",
         raw["sub_point"])
     ogr(pbf, "lines", "hstore_get_value(other_tags,'power') IN ('line','cable')", "geometry",
@@ -94,16 +96,19 @@ def main() -> None:
                 if name == "sub_poly" and not p.get("osm_way_id"):
                     osm = f"relation/{p.get('osm_id')}"
                 kv, src = max_kv(p.get("voltage")), "tag"
+                shape = shapely.from_geojson(json.dumps(f["geometry"]))
+                point = shape if shape.geom_type == "Point" else shape.point_on_surface()
                 if kv is None and ltree is not None:
-                    x, y = tf.transform(*f["geometry"]["coordinates"][:2])
-                    hits = ltree.query(shapely.Point(x, y).buffer(150))
+                    # Outline + 75 m for mapped areas, 150 m around a node.
+                    area = shapely.transform(shape, lambda c: np.column_stack(tf.transform(c[:, 0], c[:, 1])))
+                    hits = ltree.query(area.buffer(75 if shape.geom_type != "Point" else 150))
                     if len(hits):
                         kv, src = int(lkv[hits].max()), "lines"
                         n_inf += 1
                 out.write(json.dumps({"type": "Feature", "properties": {
                     "kv": kv, "kv_source": src if kv else None, "kind": p.get("kind"),
                     "name": p.get("name"), "operator": p.get("operator"), "osm": osm},
-                    "geometry": f["geometry"]}, ensure_ascii=False) + "\n")
+                    "geometry": json.loads(shapely.to_geojson(point))}, ensure_ascii=False) + "\n")
                 n_sub += 1
     print(f"substations: {n_sub} ({n_inf} voltages inferred from lines), lines >= 60 kV: {n_line}")
 
