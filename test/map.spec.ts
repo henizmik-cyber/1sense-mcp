@@ -61,6 +61,22 @@ describe("PMTiles range proxy (/map/tiles/*)", () => {
     expect(res.status).toBe(404);
   });
 
+  it("serves every tileset the map page references", async () => {
+    const { mapPage } = await import("../src/map-page");
+    const html = mapPage();
+    const names = [...new Set([...html.matchAll(/map\/tiles\/([\w.]+\.pmtiles)/g)].map((m) => m[1]))];
+    expect(names.length).toBeGreaterThan(2);
+    for (const name of names) {
+      await env.GEO.put(`tiles/${name}`, BYTES);
+      const res = await handleTileRequest(
+        tileRequest(`/map/tiles/${name}`, { range: "bytes=0-9" }),
+        env,
+        name,
+      );
+      expect(res.status, name).toBe(206);
+    }
+  });
+
   it("serves a repeated range from the edge cache, byte-identical", async () => {
     _resetTileMetaCache();
     const req = () => tileRequest("/map/tiles/parcels.pmtiles", { range: "bytes=40-49" });

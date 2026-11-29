@@ -61,7 +61,7 @@ export const OSM_SOURCE =
 export const CONSTRAINT_SOURCE =
   "Schutzgebiete © Bundesamt für Naturschutz (BfN) 2026 (not for planning purposes); Wasserschutz- und Überschwemmungsgebiete © WasserBLIcK/BfG und zuständige Behörden der Länder, CC BY 4.0, as reported by the Länder";
 export const MASTR_SOURCE =
-  "Datenquelle: Marktstammdatenregister, © Bundesnetzagentur, dl-de/by-2.0 (units >= 1 MW in operation)";
+  "Datenquelle: Marktstammdatenregister, © Bundesnetzagentur, dl-de/by-2.0 (units >= 1 MW in operation, within 10 km of the parcel centre; large power plants the register publishes without coordinates are placed at the matching OpenStreetMap power plant in their municipality, else at the municipality, so their distance is approximate)";
 export const CAPACITY_NOTE =
   "Available grid connection capacity is not public. Ask the transmission system operator (Amprion, TenneT, 50Hertz, TransnetBW) or, below 110 kV, the local distribution grid operator.";
 

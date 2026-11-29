@@ -19,6 +19,7 @@ persona. Two outputs per Land, kept apart on purpose:
 Nothing here is grid capacity: that is not public.
 
   python dc_parcels.py --lands 04 02 ...
+  python dc_parcels.py --lands 04 02 ... --gen-only   (after dc_mastr.py)
 """
 from __future__ import annotations
 
@@ -99,14 +100,17 @@ def load_layers():
         print(f"layer {k}: {len(v)} polygons", flush=True)
     subs_p, subs_g = read_geojsonl(DC / "substations.geojsonl")
     kv = np.array([p.get("kv") or 0 for p in subs_p])
-    gen = None
-    if (DC / "generation.geojsonl").exists():
-        gp, gg = read_geojsonl(DC / "generation.geojsonl")
-        gen = (np.array([p["group"] for p in gp]), np.array([p["mw"] for p in gp]), gg)
-    return layers, (subs_p, subs_g, kv), gen
+    return layers, (subs_p, subs_g, kv), load_gen()
 
 
-def run_land(land: str, layers, subs, gen) -> None:
+def load_gen():
+    if not (DC / "generation.geojsonl").exists():
+        return None
+    gp, gg = read_geojsonl(DC / "generation.geojsonl")
+    return np.array([p["group"] for p in gp]), np.array([p["mw"] for p in gp]), gg
+
+
+def load_parcels(land: str):
     sfx = "" if land == "05" else f"_{land}"
     ids, geoms = [], []
     for line in (TILES / f"parcels{sfx}.ndjson").open(encoding="utf-8"):
@@ -119,8 +123,56 @@ def run_land(land: str, layers, subs, gen) -> None:
     ok = ~shapely.is_missing(parcels)
     ids = [x for x, o in zip(ids, ok) if o]
     parcels = parcels[ok]
-    areas = shapely.area(parcels)
     print(f"{land}: {len(ids)} parcels >= 0.5 ha", flush=True)
+    return ids, parcels
+
+
+GEN_GROUPS = ("wind", "solar", "other")
+
+
+def gen_totals(parcels, gen) -> dict:
+    cols = {g: np.zeros(len(parcels)) for g in GEN_GROUPS}
+    if gen is not None:
+        groups, mw, gg = gen
+        tree = shapely.STRtree(gg)
+        pi, gi = tree.query(shapely.centroid(parcels), predicate="dwithin", distance=GEN_RADIUS)
+        for name in cols:
+            m = groups[gi] == name
+            np.add.at(cols[name], pi[m], mw[gi[m]])
+    return cols
+
+
+def regen_land(land: str, gen) -> None:
+    """Recomputes only gen_*_mw: rewrites site_NN.csv and writes the changed
+    rows to genfix_NN.csv (for an UPDATE instead of a full reload)."""
+    ids, parcels = load_parcels(land)
+    cols = gen_totals(parcels, gen)
+    new = {pid: [f"{round(float(cols[c][k]), 1)}" for c in GEN_GROUPS] for k, pid in enumerate(ids)}
+    path = DC / f"site_{land}.csv"
+    with path.open(encoding="utf-8") as fh:
+        rows = list(csv.reader(fh))
+    head, changed = rows[0], []
+    at = [head.index(f"gen_{c}_mw") for c in GEN_GROUPS]
+    for row in rows[1:]:
+        vals = new.get(row[0])
+        if vals is None:
+            continue
+        if any(abs(float(row[i] or 0) - float(v)) > 0.05 for i, v in zip(at, vals)):
+            changed.append([row[0], *vals])
+        for i, v in zip(at, vals):
+            row[i] = v
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows(rows)
+    with (DC / f"genfix_{land}.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["id", *[f"gen_{c}_mw" for c in GEN_GROUPS]])
+        w.writerows(changed)
+    print(f"{land}: {len(changed)} of {len(rows) - 1} rows changed", flush=True)
+
+
+def run_land(land: str, layers, subs, gen) -> None:
+    ids, parcels = load_parcels(land)
+    areas = shapely.area(parcels)
 
     # Substation distances (edge to point) per voltage class.
     subs_p, subs_g, kv = subs
@@ -150,14 +202,7 @@ def run_land(land: str, layers, subs, gen) -> None:
                        + ([subs_p[j].get("kv"), subs_p[j].get("osm")] if j >= 0 else [None, None]))
 
     pct = {k: overlap_pct(parcels, areas, v) for k, v in layers.items()}
-    gen_cols = {"wind": np.zeros(len(ids)), "solar": np.zeros(len(ids)), "other": np.zeros(len(ids))}
-    if gen is not None:
-        groups, mw, gg = gen
-        tree = shapely.STRtree(gg)
-        pi, gi = tree.query(shapely.centroid(parcels), predicate="dwithin", distance=GEN_RADIUS)
-        for name in gen_cols:
-            m = groups[gi] == name
-            np.add.at(gen_cols[name], pi[m], mw[gi[m]])
+    gen_cols = gen_totals(parcels, gen)
     with (DC / f"site_{land}.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["id", "prot_pct", "n2k_pct", "lsg_pct", "wsg_pct", "flood_pct",
@@ -172,7 +217,14 @@ def run_land(land: str, layers, subs, gen) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lands", nargs="+", required=True)
+    ap.add_argument("--gen-only", action="store_true",
+                    help="recompute only gen_*_mw from generation.geojsonl")
     a = ap.parse_args()
+    if a.gen_only:
+        gen = load_gen()
+        for land in a.lands:
+            regen_land(land, gen)
+        return
     layers, subs, gen = load_layers()
     for land in a.lands:
         run_land(land, layers, subs, gen)

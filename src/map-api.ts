@@ -20,7 +20,7 @@ import type { ToolContext } from "./lib/types.js";
 /** Tileset files served from the onesense-geo bucket under tiles/. A
  * versioned name (parcels_v3.pmtiles) lets a new tileset be uploaded ahead of
  * time and switched on atomically by the deploy that references it. */
-const TILESET_RE = /^(parcels|brw|buildings)(_v\d+)?\.pmtiles$/;
+const TILESET_RE = /^(parcels|brw|buildings|grid|siting)(_v\d+)?\.pmtiles$/;
 
 const TILE_CACHE = "public, max-age=300";
 

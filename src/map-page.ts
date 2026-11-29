@@ -14,7 +14,7 @@ import { BAVARIA_RING } from "./lib/bavaria.js";
 /** Phase 4 siting UI (Stromnetz/Schutzgebiete layers, Standort filters,
  * panel section). Off until grid_v1/siting_v1 and the parcel_grid /
  * parcel_site tables are loaded, so the page never offers empty layers. */
-export const SITING_LIVE = false;
+export const SITING_LIVE = true;
 
 export function mapPage(): string {
   return `<!doctype html>
