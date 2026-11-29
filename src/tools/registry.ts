@@ -10,6 +10,7 @@ import {
 } from "./parcels.js";
 import { EXCLUSIONS, type Exclusion } from "../lib/siting.js";
 import { getBodenrichtwert } from "./bodenrichtwert.js";
+import { getZoning } from "./zoning.js";
 import { findCompany } from "./companies.js";
 import { companyProperties, getOwnerChain } from "./gated.js";
 import { requestAccess } from "./access.js";
@@ -113,6 +114,18 @@ export const TOOLS: ToolDef[] = [
       lng: z.number().min(-180).max(180).optional().describe("WGS84 longitude"),
     },
     handler: getBodenrichtwert,
+  },
+  {
+    name: "get_zoning",
+    annotations: { title: "Get zoning (Bauleitplan)", readOnlyHint: true },
+    description:
+      "Zoning for a parcel id or WGS84 point from open Bauleitplan (XPlanung) data: the B-Plan(s) covering the point with name, status, date and link, plus vectorized Festsetzungen (Art der baulichen Nutzung, GRZ, GFZ) where a Land publishes plan content openly. Coverage is partial and stated in every response: some Länder have full plan content, some only plan boundaries with links (\"Inhalt nicht offen digitalisiert\"), some none — a missing plan never means no plan exists. The derived inside_bplan flag is clearly labeled and is not a legal Innen-/Außenbereich determination.",
+    schema: {
+      parcel_id: z.string().optional().describe("Flurstückskennzeichen (alternative to lat/lng)"),
+      lat: z.number().min(-90).max(90).optional().describe("WGS84 latitude"),
+      lng: z.number().min(-180).max(180).optional().describe("WGS84 longitude"),
+    },
+    handler: getZoning,
   },
   {
     name: "find_company",

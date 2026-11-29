@@ -43,6 +43,14 @@
       "database_name": "onesense-p-east",
       "database_id": "2d415143-49ce-43c8-9c84-aa7718f62196",
       "migrations_dir": "migrations-shard"
+    },
+    {
+      // Zoning (Bauleitpläne): plan index + vectorized Festsetzungen.
+      // Dedicated database so zoning growth never crowds the parcel shards.
+      "binding": "DB_ZONING",
+      "database_name": "onesense-zoning",
+      "database_id": "63ace70f-759f-46c1-8696-c33e2af34c90",
+      "migrations_dir": "migrations-zoning"
     }
   ],
   "r2_buckets": [{ "binding": "GEO", "bucket_name": "onesense-geo" }],

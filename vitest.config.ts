@@ -7,6 +7,9 @@ export default defineConfig(async () => {
   const shardMigrations = await readD1Migrations(
     path.join(__dirname, "migrations-shard"),
   );
+  const zoningMigrations = await readD1Migrations(
+    path.join(__dirname, "migrations-zoning"),
+  );
   return {
     plugins: [
       cloudflareTest({
@@ -15,6 +18,7 @@ export default defineConfig(async () => {
           bindings: {
             TEST_MIGRATIONS: migrations,
             TEST_SHARD_MIGRATIONS: shardMigrations,
+            TEST_ZONING_MIGRATIONS: zoningMigrations,
           },
         },
       }),
