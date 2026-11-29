@@ -7,6 +7,9 @@ UPDATE … FROM (VALUES …) writes only the new columns, so no existing index
 entry is rewritten. Rows with nothing derived are skipped.
 
   python make_attr_sql.py --land 03
+  python make_attr_sql.py --land 06 --changed-from old/attrs_06.csv
+      only rows that differ from an earlier run (a BRW refresh rewrites a
+      few columns of most rows; unchanged rows cost writes for nothing)
 """
 from __future__ import annotations
 
@@ -41,7 +44,13 @@ def statement(rows: list[dict]) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--land", required=True)
-    land = ap.parse_args().land
+    ap.add_argument("--changed-from", type=Path)
+    a = ap.parse_args()
+    land = a.land
+    before: dict[str, tuple] = {}
+    if a.changed_from:
+        with a.changed_from.open(encoding="utf-8") as fh:
+            before = {r["id"]: tuple(r[c] for c in COLS) for r in csv.DictReader(fh)}
     d = OUT / f"sql-attrs-{land}"
     d.mkdir(parents=True, exist_ok=True)
     for old in d.glob("attrs_*.sql"):
@@ -57,6 +66,8 @@ def main() -> None:
 
     with (OUT / "attrs" / f"attrs_{land}.csv").open(encoding="utf-8") as fh:
         for r in csv.DictReader(fh):
+            if before and before.get(r["id"]) == tuple(r[c] for c in COLS):
+                continue
             if all(r[c] == "" for c in COLS):
                 continue
             batch.append(r)
