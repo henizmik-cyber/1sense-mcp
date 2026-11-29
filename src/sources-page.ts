@@ -22,7 +22,7 @@ const SOURCES: Source[] = [
   { land: "Niedersachsen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE/LGLN 2026", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Bremen", data: "Flurstücke, Bodenrichtwerte (über BORIS.NI), Luftbilder, 3D-Gebäude", credit: "Landesamt GeoInformation Bremen", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Hessen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Daten verändert", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
-  { land: "Rheinland-Pfalz", data: "Flurstücke, Luftbilder, 3D-Gebäude", credit: "©GeoBasis-DE / LVermGeoRP 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Rheinland-Pfalz", data: "Flurstücke, Luftbilder, 3D-Gebäude, Bodenrichtwerte (nur Kartenbild)", credit: "©GeoBasis-DE / LVermGeoRP 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Baden-Württemberg", data: "Flurstücke, Luftbilder, 3D-Gebäude", credit: "Datenquelle: LGL, www.lgl-bw.de", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Saarland", data: "Flurstücke, Luftbilder", credit: "© GeoBasis DE/LVGL-SL 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Berlin", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "Geoportal Berlin", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },

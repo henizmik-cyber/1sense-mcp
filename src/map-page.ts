@@ -541,6 +541,21 @@ a { color: inherit; }
         attribution: "Flurkarte Bayern (Bild): © Bayerische Vermessungsverwaltung, CC BY 4.0"
       });
 
+      // Rheinland-Pfalz publishes Bodenrichtwerte openly only as a map image
+      // (VBORIS Basisdienst, dl-de/by-2.0): values are readable as labels in
+      // the image, but there is no data for the panel or the tools.
+      map.addSource("rp-brw", {
+        type: "raster",
+        // 512 px tiles: the service burns its copyright line into every image
+        // and cuts labels at image edges — bigger tiles mean both far less often.
+        tiles: ["https://geo5.service24.rlp.de/wms/RLP_VBORISFREE2026.fcgi?" +
+                WMS.replace("WIDTH=256&HEIGHT=256", "WIDTH=512&HEIGHT=512") +
+                "&LAYERS=RLP_1,RLP_0"],
+        tileSize: 512, bounds: [6.102, 48.957, 8.518, 50.952], minzoom: 16, maxzoom: 19,
+        attribution: "Bodenrichtwerte RLP (Bild): ©GeoBasis-DE / LVermGeoRP (2026), dl-de/by-2-0, " +
+                     '<a href="http://www.lvermgeo.rlp.de">www.lvermgeo.rlp.de</a> [Daten bearbeitet]'
+      });
+
       map.addSource("dop", {
         type: "raster",
         tiles: ["https://www.wmts.nrw.de/geobasis/wmts_nw_dop/tiles/nw_dop/EPSG_3857_16/{z}/{x}/{y}"],
@@ -611,6 +626,15 @@ a { color: inherit; }
           "fill-extrusion-opacity": 0.92,
           "fill-extrusion-vertical-gradient": true
         }
+      });
+
+      map.addLayer({
+        id: "rp-brw-layer",
+        type: "raster",
+        source: "rp-brw",
+        minzoom: 16,
+        layout: { visibility: "none" },
+        paint: { "raster-opacity": 0.6 }
       });
 
       map.addLayer({
@@ -733,7 +757,8 @@ a { color: inherit; }
       return { layer: s.id + "-layer", bounds: s.bounds, sat: true };
     }).concat([
       { layer: "dop-layer", bounds: [5.69, 50.26, 9.69, 52.58], sat: true },
-      { layer: "by-parcels-layer", bounds: [8.966, 47.26, 13.85, 50.574], sat: false }
+      { layer: "by-parcels-layer", bounds: [8.966, 47.26, 13.85, 50.574], sat: false },
+      { layer: "rp-brw-layer", bounds: [6.102, 48.957, 8.518, 50.952], sat: false, brw: true }
     ]);
     // Bavaria's box reaches west to 8.97°E and would switch its layers on in
     // Stuttgart or Fulda: test its real outline at a 5×5 grid over the view.
@@ -756,7 +781,7 @@ a { color: inherit; }
         if (r.layer === "sat-09-layer" || r.layer === "by-parcels-layer") {
           hit = hit && touchesBavaria;
         }
-        var on = hit && (r.sat ? state.view === "satellit" : state.parcels);
+        var on = hit && (r.sat ? state.view === "satellit" : r.brw ? state.brw : state.parcels);
         map.setLayoutProperty(r.layer, "visibility", on ? "visible" : "none");
       });
     }
@@ -887,7 +912,9 @@ a { color: inherit; }
           }
         }
       } else if (data.brw_unavailable) {
-        html += factRow("Bodenrichtwert", "nicht offen veröffentlicht");
+        html += factRow("Bodenrichtwert", String(p.id || "").slice(0, 2) === "07"
+          ? "nur als Kartenbild (ab Zoom 16 in der Karte)"
+          : "nicht offen veröffentlicht");
       }
       html += "</dl>";
       panelBody.innerHTML = html;

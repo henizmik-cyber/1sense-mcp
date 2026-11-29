@@ -66,7 +66,7 @@ export const BRW_LANDS: Record<string, string> = {
  */
 export const BRW_NOT_OPEN: Record<string, string> = {
   "01": "Schleswig-Holstein publishes Bodenrichtwerte for viewing only (DANord viewer); there is no open dataset.",
-  "07": "Rheinland-Pfalz publishes Bodenrichtwerte openly only as a map image; the data itself is a paid service.",
+  "07": "Rheinland-Pfalz publishes Bodenrichtwerte openly only as a map image (shown on 1sensedata.com/map from zoom 16); the data itself is a paid service.",
   "08": "Baden-Württemberg has no Land-wide open Bodenrichtwert dataset (BORIS-BW is a viewer; licensing is per Gutachterausschuss).",
   "09": "Bayern provides Bodenrichtwerte only as paid extracts.",
   "10": "Saarland's Bodenrichtwerte may be viewed but not reused (BORIS Saarland terms).",
