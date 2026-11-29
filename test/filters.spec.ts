@@ -76,6 +76,33 @@ describe("search_parcels filters and sorting", () => {
     }
   });
 
+  it("filters by substation distance, voltage class and exclusion areas", async () => {
+    // 02: 5000 m², 1.2 km to 110 kV, 9 km to 380 kV, in a flood area
+    // 04: 8000 m², 2.5 km to 110 kV, 2.6 km to 380 kV, clean
+    await env.DB_EAST.batch([
+      env.DB_EAST.prepare(`INSERT OR REPLACE INTO parcel_grid VALUES ('15999900100002', 1200, 5000, 9000, 110, 'node/1')`),
+      env.DB_EAST.prepare(`INSERT OR REPLACE INTO parcel_grid VALUES ('15999900100004', 2500, 2600, 2600, 380, 'way/2')`),
+      env.DB_EAST.prepare(`INSERT OR REPLACE INTO parcel_site VALUES ('15999900100002', 0, 0, 0, 0, 40, 12.5, 3, 0)`),
+      env.DB_EAST.prepare(`INSERT OR REPLACE INTO parcel_site VALUES ('15999900100004', 0, 0, 0, 0, 0, 0, 0, 0)`),
+    ]);
+    const near = await searchParcels(makeCtx(env), { city: "Teststadt", max_substation_km: 3 });
+    expect(ids(near).sort()).toEqual(["15999900100002", "15999900100004"]);
+    const ehv = await searchParcels(makeCtx(env), { city: "Teststadt", max_substation_km: 3, min_substation_kv: 380 });
+    expect(ids(ehv)).toEqual(["15999900100004"]);
+    const dry = await searchParcels(makeCtx(env), { city: "Teststadt", exclude: ["flood"] });
+    expect(ids(dry)).toEqual(["15999900100004"]);
+    const sorted = await searchParcels(makeCtx(env), { city: "Teststadt", sort: "substation_asc" });
+    expect(ids(sorted).slice(0, 2)).toEqual(["15999900100002", "15999900100004"]);
+    expect(sorted.ok && sorted.coverage_note).toMatch(/not public/);
+    if (near.ok) {
+      const p = (near.data as { parcels: { id: string; siting: { substations: { nearest_km: Record<string, number> }; constraints_pct: { flood: number }; grid_capacity: string } | null }[] }).parcels
+        .find((x) => x.id === "15999900100002");
+      expect(p?.siting?.substations.nearest_km["110kv"]).toBe(1.2);
+      expect(p?.siting?.constraints_pct.flood).toBe(40);
+      expect(p?.siting?.grid_capacity).toMatch(/not public/);
+    }
+  });
+
   it("rejects an oversized bbox without a city", async () => {
     const res = await searchParcels(makeCtx(env), { bbox: [6, 50, 9, 52] });
     expect(res.ok).toBe(false);

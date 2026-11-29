@@ -8,6 +8,7 @@ import {
   getParcel,
   searchParcels,
 } from "./parcels.js";
+import { EXCLUSIONS, type Exclusion } from "../lib/siting.js";
 import { getBodenrichtwert } from "./bodenrichtwert.js";
 import { findCompany } from "./companies.js";
 import { companyProperties, getOwnerChain } from "./gated.js";
@@ -35,7 +36,7 @@ export const TOOLS: ToolDef[] = [
     name: "search_parcels",
     annotations: { title: "Search parcels", readOnlyHint: true },
     description:
-      "Search German land parcels (Flurstücke) by city, Kreis or bounding box, filter by asset class, size, Bodenrichtwert, estimated land value and buildings, and sort. Coverage: most of Germany from the Länder's open cadastre data — Bavaria publishes none; the response's coverage_note lists the Länder loaded. Each result carries parcel id, size, location, asset class (the Bodenrichtwert zone's use), Bodenrichtwert, estimated land value (size × BRW, not a price), LoD2 building figures and a map link.",
+      "Search German land parcels (Flurstücke) by city, Kreis or bounding box, filter by asset class, size, Bodenrichtwert, estimated land value and buildings, and sort. Coverage: most of Germany from the Länder's open cadastre data — Bavaria publishes none; the response's coverage_note lists the Länder loaded. Each result carries parcel id, size, location, asset class (the Bodenrichtwert zone's use), Bodenrichtwert, estimated land value (size × BRW, not a price), LoD2 building figures and a map link; parcels >= 0.5 ha also carry siting data (nearest substations by voltage from OpenStreetMap, overlap with protected/water-protection/flood areas, generation capacity within 10 km). Grid connection capacity is not public and is never stated.",
     schema: {
       city: z
         .string()
@@ -63,10 +64,24 @@ export const TOOLS: ToolDef[] = [
       min_floor_area_m2: z.number().min(0).optional().describe("Minimum estimated building floor area from LoD2 in m²"),
       max_floor_area_m2: z.number().min(0).optional().describe("Maximum estimated building floor area from LoD2 in m²"),
       has_building: z.boolean().optional().describe("true: only parcels with a LoD2 building; false: only parcels without"),
+      max_substation_km: z
+        .number()
+        .min(0)
+        .max(50)
+        .optional()
+        .describe("Siting: max distance from the parcel edge to the nearest substation (OpenStreetMap) in km; parcels >= 0.5 ha only"),
+      min_substation_kv: z
+        .union([z.literal(110), z.literal(220), z.literal(380)])
+        .optional()
+        .describe("Siting: minimum substation voltage for max_substation_km / sort=substation_asc (default 110)"),
+      exclude: z
+        .array(z.enum(Object.keys(EXCLUSIONS) as [Exclusion, ...Exclusion[]]))
+        .optional()
+        .describe("Siting: exclude parcels overlapping these areas (BfN protected areas, Natura 2000, Landschaftsschutz, Wasserschutz, festgesetzte Überschwemmungsgebiete); parcels >= 0.5 ha only"),
       sort: z
         .enum(Object.keys(SORTS) as [SortKey, ...SortKey[]])
         .optional()
-        .describe("Sort order, default area_desc; value = estimated land value; missing values sort last"),
+        .describe("Sort order, default area_desc; value = estimated land value; substation_asc = nearest substation first; missing values sort last"),
       zoning: z
         .string()
         .optional()

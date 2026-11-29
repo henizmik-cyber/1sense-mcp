@@ -17,8 +17,17 @@ import { parseParcelId } from "../lib/parcel-id.js";
 import { allParcelDbs, dbForLand } from "../lib/shards.js";
 import { fillGemarkungNames, resolveKreis, resolveMunicipalities } from "../lib/places.js";
 import { parcelGeometry } from "../lib/geometry.js";
+import {
+  CAPACITY_NOTE,
+  EXCLUSIONS,
+  type Exclusion,
+  type Siting,
+  type SitingRow,
+  SITING_JOIN,
+  toSiting,
+} from "../lib/siting.js";
 
-interface ParcelRow {
+interface ParcelRow extends SitingRow {
   id: string;
   land: string;
   gemarkung_nr: string;
@@ -67,6 +76,8 @@ export interface ParcelSummary {
     est_floor_area_m2: number;
     max_height_m: number;
   } | null;
+  /** Siting attributes for parcels >= 0.5 ha; null for smaller parcels. */
+  siting: Siting | null;
   centroid: { lat: number; lng: number } | null;
   map_link: string | null;
 }
@@ -93,6 +104,7 @@ function toSummary(row: ParcelRow): ParcelSummary {
             est_floor_area_m2: row.bldg_floor_area_m2 ?? 0,
             max_height_m: row.bldg_height_m ?? 0,
           },
+    siting: toSiting(row),
     centroid: hasCentroid
       ? { lat: row.centroid_lat as number, lng: row.centroid_lng as number }
       : null,
@@ -123,6 +135,7 @@ export const SORTS = {
   value_asc: ["est_land_value_eur", "ASC"],
   floor_area_desc: ["bldg_floor_area_m2", "DESC"],
   floor_area_asc: ["bldg_floor_area_m2", "ASC"],
+  substation_asc: ["d110_m", "ASC"],
 } as const;
 export type SortKey = keyof typeof SORTS;
 
@@ -143,6 +156,9 @@ export interface SearchParcelsArgs {
   min_floor_area_m2?: number;
   max_floor_area_m2?: number;
   has_building?: boolean;
+  max_substation_km?: number;
+  min_substation_kv?: number;
+  exclude?: string[];
   sort?: SortKey;
   zoning?: string;
   limit?: number;
@@ -253,8 +269,20 @@ export async function searchParcels(
   }
   if (args.has_building === true) conditions.push("bldg_count > 0");
   if (args.has_building === false) conditions.push("bldg_count = 0");
+  // Siting: substation distance per voltage class, exclusion areas.
+  const kv = [380, 220, 110].find((k) => (args.min_substation_kv ?? 110) >= k) ?? 110;
+  const distCol = `d${kv}_m`;
+  if (typeof args.max_substation_km === "number") {
+    conditions.push(`g.${distCol} <= ?`);
+    binds.push(args.max_substation_km * 1000);
+  }
+  const exclusions = (args.exclude ?? []).filter((e): e is Exclusion => e in EXCLUSIONS);
+  for (const e of exclusions) conditions.push(`s.${EXCLUSIONS[e]} = 0`);
+  const siting = typeof args.max_substation_km === "number" || exclusions.length > 0 ||
+    sort === "substation_asc";
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 100);
-  const [sortCol, sortDir] = SORTS[sort];
+  const [sortColBase, sortDir] = SORTS[sort];
+  const sortCol = sort === "substation_asc" ? distCol : sortColBase;
 
   // Parcels are sharded by Länder group: fan the search out and merge.
   const perShard = await Promise.all(
@@ -269,7 +297,7 @@ export async function searchParcels(
         b.push(args.city.trim(), args.city.trim());
       }
       b.push(...binds, limit);
-      const sql = `SELECT * FROM parcels WHERE ${conds.join(" AND ")}
+      const sql = `${SITING_JOIN} WHERE ${conds.join(" AND ")}
          ORDER BY ${sortCol} IS NULL, ${sortCol} ${sortDir} LIMIT ?`;
       return db
         .prepare(sql)
@@ -307,6 +335,11 @@ export async function searchParcels(
       args.max_floor_area_m2 !== undefined || sort.startsWith("floor_area")) {
     notes.push(
       "Building filters only match Länder with LoD2 data loaded (all covered Länder except Saarland and Thüringen for now); parcels there have buildings = null and are excluded.",
+    );
+  }
+  if (siting) {
+    notes.push(
+      `Siting filters apply to parcels of at least 0.5 ha only. ${CAPACITY_NOTE} Substation distances derive from OpenStreetMap (ODbL) and can miss unmapped or untagged substations; protected-area data is not for planning purposes.`,
     );
   }
   if (unresolvedKreis) {
@@ -351,7 +384,7 @@ export async function getParcel(
   }
 
   const row = await db
-    .prepare("SELECT * FROM parcels WHERE id = ?")
+    .prepare(`${SITING_JOIN} WHERE p.id = ?`)
     .bind(parsed.normalized)
     .first<ParcelRow>();
   if (!row) {
