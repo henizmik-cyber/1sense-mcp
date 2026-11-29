@@ -557,7 +557,7 @@ a { color: inherit; }
       });
       map.addSource("parcels", {
         type: "vector",
-        url: "pmtiles://" + origin + "/map/tiles/parcels.pmtiles",
+        url: "pmtiles://" + origin + "/map/tiles/parcels_v3.pmtiles",
         promoteId: "id",
         attribution: 'Flurstücke: ALKIS © GeoBasis-DE / Vermessungsverwaltungen der Länder, © GeoBasis-DE / BKG · <a href="/map/quellen">Quellen &amp; Lizenzen</a>'
       });
@@ -731,13 +731,27 @@ a { color: inherit; }
       { layer: "dop-layer", bounds: [5.69, 50.26, 9.69, 52.58], sat: true },
       { layer: "by-parcels-layer", bounds: [8.966, 47.26, 13.85, 50.574], sat: false }
     ]);
+    // Bavaria's box reaches west to 8.97°E and would switch its layers on in
+    // Stuttgart or Fulda: test its real outline at a 5×5 grid over the view.
+    function viewTouchesBavaria(v) {
+      for (var i = 0; i <= 4; i++) {
+        for (var j = 0; j <= 4; j++) {
+          if (inBavaria(v[0] + (v[2] - v[0]) * i / 4, v[1] + (v[3] - v[1]) * j / 4)) return true;
+        }
+      }
+      return false;
+    }
     function syncRegionalLayers() {
       var b = map.getBounds();
       var v = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+      var touchesBavaria = viewTouchesBavaria(v);
       REGIONAL.forEach(function (r) {
         if (!map.getLayer(r.layer)) return;
         var hit = r.bounds[0] <= v[2] && r.bounds[2] >= v[0] &&
                   r.bounds[1] <= v[3] && r.bounds[3] >= v[1];
+        if (r.layer === "sat-09-layer" || r.layer === "by-parcels-layer") {
+          hit = hit && touchesBavaria;
+        }
         var on = hit && (r.sat ? state.view === "satellit" : state.parcels);
         map.setLayoutProperty(r.layer, "visibility", on ? "visible" : "none");
       });

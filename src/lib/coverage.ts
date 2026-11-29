@@ -30,6 +30,7 @@ export const INGESTED_LANDS = new Set<string>([
   "05", // Nordrhein-Westfalen
   "06", // Hessen
   "07", // Rheinland-Pfalz
+  "08", // Baden-Württemberg
   "10", // Saarland
   "11", // Berlin
   "12", // Brandenburg

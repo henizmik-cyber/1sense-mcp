@@ -14,8 +14,10 @@ import { sha256Hex } from "./lib/hash.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
 import type { ToolContext } from "./lib/types.js";
 
-/** Tileset files served from the onesense-geo bucket under tiles/. */
-const TILESETS = new Set(["parcels.pmtiles", "brw.pmtiles", "buildings.pmtiles"]);
+/** Tileset files served from the onesense-geo bucket under tiles/. A
+ * versioned name (parcels_v3.pmtiles) lets a new tileset be uploaded ahead of
+ * time and switched on atomically by the deploy that references it. */
+const TILESET_RE = /^(parcels|brw|buildings)(_v\d+)?\.pmtiles$/;
 
 const TILE_CACHE = "public, max-age=300";
 
@@ -78,7 +80,7 @@ export async function handleTileRequest(
   name: string,
   ctx?: ExecutionContext,
 ): Promise<Response> {
-  if (!TILESETS.has(name)) {
+  if (!TILESET_RE.test(name)) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
