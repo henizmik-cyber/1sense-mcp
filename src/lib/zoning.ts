@@ -16,20 +16,34 @@ import { type GeoJsonGeometry, pointInGeometry } from "./geo.js";
 import { LAND_NAMES } from "./coverage.js";
 
 /** Länder with vectorized plan CONTENT loaded (Festsetzungen in bplan_zones),
- * with the source + license line returned with each answer. */
+ * with the source + license line returned with each answer. Verified live
+ * 2026-11-29 — see docs/zoning-inventory.md. */
 export const ZONING_CONTENT_LANDS: Record<string, string> = {
-  "02": "XPlanung Hamburg, LGV / Transparenzportal (dl-de/by-2.0)",
-  "05": "XPlanung-Dienste der Kommunen NRW über das Geoportal.NRW (Datenlizenz Deutschland, je Kommune)",
-  "11": "Bebauungspläne Berlin, XPlanung (dl-de/by-2.0)",
+  "01": "XPlanung Schleswig-Holstein, © GDI-SH / Gemeinden (dl-de/by-2.0) — only plans delivered to the Landesplattform",
+  "02": "XPlanungsdaten Hamburg, Freie und Hansestadt Hamburg, BSW (dl-de/by-2.0) — fully digitized",
+  "04": "XPlanung Bremen, Stadtgemeinde Bremen, SBMS (CC-BY) — most plans boundary+scan, few vectorized",
+  "15": "XPlanung Sachsen-Anhalt, GDI-LSA (dl-de/zero-2.0) — mix of fully and partly vectorized plans",
 };
 
 /** Länder with plan BOUNDARIES loaded (Geltungsbereich + name + link only). */
-export const ZONING_BOUNDARY_LANDS: Record<string, string> = {};
+export const ZONING_BOUNDARY_LANDS: Record<string, string> = {
+  "05": "Räumliche Pläne nach BauGB NRW, © Land NRW (dl-de/by-2.0) — Umringe + Plan-PDF-Links",
+  "07": "Metadaten Bebauungspläne RP, Zentrale Stelle GDI-RP (dl-de/by-2.0) — Umringe + Scan-Links",
+  "11": "Bebauungsplanverfahren Berlin, Geoportal Berlin (dl-de/zero-2.0) — Umringe + Scan-PDF je Plan",
+  "12": "Rechtswirksame Bebauungspläne, GL Berlin-Brandenburg (dl-de/by-2.0) — Umringe, keine Dokumentlinks",
+  "13": "Bauleitpläne M-V, Ministerium für Inneres und Bau M-V (dl-de/by-2.0) — Umringe + Bauportal-Link",
+  "14": "RAPIS Sachsen, Landesdirektion Sachsen (dl-de/by-2.0) — Umringe, keine Dokumentlinks",
+  "16": "Bauleitplanung Thüringen, © GDI-Th (CC BY 4.0) — Umringe + PDF/georeferenzierte Scans",
+};
 
 /** Länder with no obtainable open Bauleitplan data (and why), so answers say
  * "not published openly" instead of a bare "no data". Filled per the live
  * inventory in docs/zoning-inventory.md. */
-export const ZONING_NOT_OPEN: Record<string, string> = {};
+export const ZONING_NOT_OPEN: Record<string, string> = {
+  "03": "Niedersachsen has no statewide open Bauleitplan dataset — plans are published per municipality only.",
+  "06": "Hessen has no statewide open Bauleitplan dataset — only scattered per-Kreis/Kommune services with mixed licenses.",
+  "10": "Saarland publishes Bauleitpläne for viewing only (no open license) — nothing is loaded.",
+};
 
 function landList(prefixes: string[]): string {
   return prefixes

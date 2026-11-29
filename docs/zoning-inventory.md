@@ -1,0 +1,201 @@
+# Zoning (Bauleitplan / XPlanung) — per-Land inventory
+
+Live-verified 2026-11-29 (curl against every endpoint; counts from
+`resultType=hits` / `numberMatched` / ArcGIS `returnCountOnly` that day).
+This is the source register for Layers 1+2 of the zoning strategy:
+
+- **Layer 1 "content"**: vectorized XPlanung Festsetzungen (Art der baulichen
+  Nutzung, GRZ, GFZ per Baugebiets-Teilfläche) → `bplan_zones`.
+- **Layer 2 "boundary"**: every obtainable plan's Geltungsbereich with name,
+  status and document link → `bplan_plans`.
+
+Scripts: `scripts/ingest/download_bplan.py` + `ingest_bplan.py`.
+Hard rule everywhere: missing content is stated as missing, never guessed.
+
+## Summary
+
+| Land | Vector source | Depth | License | Plans (live count) |
+|---|---|---|---|---|
+| 01 SH | XPlanSynWFS sh.xplanungsplattform.de | **Festsetzungen** (vectorized plans only) | dl-de/by-2.0 (© GDI-SH / Gemeinden) | 791 BP (3,915 Teilflächen) |
+| 02 HH | XPlanSynWFS hh.xplan.diplanung.de (+ OGC API api.hamburg.de) | **Festsetzungen, fully digitized** | dl-de/by-2.0 (FHH, BSW) | 3,049 BP (23,162 Teilflächen) |
+| 03 NI | none statewide | — (per-Kommune services only; FNP via PlanDigital, dl-de/zero-2.0) | — | — |
+| 04 HB | XPlanSynWFS hb.xplanungsplattform.de | mixed: mostly boundaries + scans, 412 Teilflächen vectorized | CC-BY (Stadtgemeinde Bremen) | 1,491 BP |
+| 05 NRW | OGC API ogc-api.nrw.de/inspire-lu-bplan + nightly GeoPackage | boundaries + per-plan PDF links | dl-de/by-2.0 (NOT zero — verified in the API's license link) | 74,966 (69,431 BP) |
+| 06 HE | none statewide | per-Kreis/Kommune only (e.g. Hochtaunuskreis XPlanGML 6.0 umringe, dl-de/by-2.0; LK Fulda cc-zero; some services non-commercial) | mixed | — |
+| 07 RP | WFS geoportal.rlp.de "Metadaten Bebauungspläne RP" | metadata umringe + deterministic scan URLs (komserv4gdi…plan.pdf) | dl-de/by-2.0 | 14,950 |
+| 08 BW | (pending final verification) | — | — | — |
+| 09 BY | (pending final verification; DiPlan migration from 10/2026) | — | — | — |
+| 10 SL | per-Gemeinde INSPIRE PLU WFS (state-hosted) + statewide raster WMS | outlines + docs | **unclear** ("Viewing kostenfrei", Urheberrecht retained; no dl-de) → not loaded | ~35 Gemeinde services |
+| 11 BE | WFS gdi.berlin.de/services/wfs/bplan | boundaries + per-plan scan PDF (`scan_www`) | dl-de/zero-2.0 | 2,852 festgesetzt + 1,196 im Verfahren + 72 außer Kraft |
+| 12 BB | WFS plis-bb.de (GL Berlin-Brandenburg) | boundaries, coarse Hauptnutzung, **no links** | dl-de/by-2.0 | 7,903 (incl. Berlin rows, filtered out at ingest) |
+| 13 MV | WFS geodaten-mv.de/dienste/bauleitplan_wfs | boundaries + Bauportal-MV link per plan | dl-de/by-2.0 | 11,104 BP + 160 SO |
+| 14 SN | RAPIS ArcGIS REST (rapis.ipm-gis.de) | boundaries + coarse Nutzungsart layer (no GRZ/GFZ, no links) | dl-de/by-2.0 ("RAPIS Sachsen") | 7,298 in Kraft |
+| 15 ST | XPlanSynWFS xplan2.geodatenportal.sachsen-anhalt.de | **Festsetzungen** (mix of fully and teilvektoriell) | dl-de/zero-2.0 | 5,702 BP (23,522 Teilflächen) |
+| 16 TH | Bulk XPlanGML 6.1 geoproxy.geoportal-th.de (+ WFS komm_bp) | boundaries + PDF **and georeferenced raster ZIP** per plan | CC BY 4.0 (© GDI-Th) | 6,392 BP + 321 FNP |
+
+**Layer 1 (content) Länder: HH, SH, ST, and partially HB** — the only Länder
+publishing BP_BaugebietsTeilFlaeche with allg-/besondereArtDerBaulNutzung,
+GRZ/GFZ openly, all via the lat/lon xPlanBox ("XPlanSynWFS", GML 3.2,
+EPSG:25832, `startIndex/count` paging, `resolvedepth=*` inlines referenced
+objects). Everything else is Layer 2.
+
+## Per-Land detail and gotchas
+
+### 01 Schleswig-Holstein — content (partial coverage)
+- WFS: `https://sh.xplanungsplattform.de/xplansyn-wfs/services/xplansynwfs`
+  (302 → sh.xplanboxcloud.dataport.de; follow redirects). BP_Plan 791,
+  BP_BaugebietsTeilFlaeche 3,915, FP_Plan 106.
+- Alternative snapshot: `https://service.gdi-sh.de/WFS_SH_PLANUNG` (702 plans,
+  older). Native XPlanGML 6.0 per plan via wfs60 StoredQuery `PlanName`.
+- License: dl-de/by-2.0 — in WFS_SH_PLANUNG `<ows:Fees>`, GDK record
+  dab5de7e-1c79-4744-a1c4-65f179e40eb4, and per-plan datasets on
+  opendata.schleswig-holstein.de (798 datasets).
+- Coverage caveat: only municipalities that delivered to the platform —
+  a fraction of all SH plans, growing. The INSPIRE "Geplante Bodennutzung"
+  WFS SH forbids secondary data stocks — avoided; the XPlanung services carry
+  the open license.
+- Docs: per-plan PDFs via xplan-dokumente-api, raster/vector WMS per plan id.
+
+### 02 Hamburg — content (fully digitized)
+- WFS: `https://hh.xplan.diplanung.de/xplansyn-wfs/services/xplansynwfs`
+  — BP_Plan 3,049, BP_BaugebietsTeilFlaeche 23,162. OGC API twin (GeoJSON):
+  `https://api.hamburg.de/datasets/v1/xplan` (247 collections).
+- License: dl-de/by-2.0, "Freie und Hansestadt Hamburg, Behörde für
+  Stadtentwicklung und Wohnen" (WFS Fees + Transparenzportal dataset
+  "XPlanungsdaten Hamburg").
+- Attributes seen live: besondereArtDerBaulNutzung(+Wert), GRZ, Z, bauweise,
+  dachform; BP_Plan carries full textliche Festsetzungen inline (`texte`).
+- Gotcha: `geodienste.hamburg.de/HH_WFS_xplan_dls` looks right but holds only
+  3 plans — a stub; do not use.
+- Scans: HH_WMS_Cache_Rasterplan + deterministic daten-hamburg.de PDF URLs.
+
+### 03 Niedersachsen — none statewide
+- No statewide B-Plan WFS/bulk exists (verified). Per-municipality services
+  only (Osnabrück, Hildesheim, Wolfsburg …) — heterogeneous.
+- FNP: "PlanDigital" per-municipality MapServer WFS
+  (`https://testportal-plandigital.de/ows/<AGS-without-leading-0>/fplan`),
+  dl-de/zero-2.0, flattened XPlanung FNP Darstellungen (allgArtDerBaulNutzung,
+  GFZ) — host literally named "testportal" but is the GDK production link.
+  B-Plan path does not exist. Candidate for a later FNP layer, not v1.
+- Statewide geoportal was down for maintenance on probe day.
+
+### 04 Bremen — content (small vectorized share)
+- WFS: `https://hb.xplanungsplattform.de/xplansyn-wfs/services/xplansynwfs`
+  — BP_Plan 1,491 but only 412 BaugebietsTeilflächen: most plans are
+  boundary + scan (per-plan `bp_<nr>.pdf` via xplan-dokumente-api).
+- License: CC-BY, "Stadtgemeinde Bremen, Die Senatorin für Bau, Mobilität und
+  Stadtentwicklung" (GDK 7952F580-BE4F-41C5-859A-84357B468F72; exact CC-BY
+  version not stated in the record).
+- Gotcha: some outlines flagged `ANPASSUNG_UMRING` (being corrected).
+
+### 05 Nordrhein-Westfalen — boundaries + links (the biggest index)
+- OGC API: `https://ogc-api.nrw.de/inspire-lu-bplan/v1` ("Räumliche Pläne
+  nach BauGB"); bulk GeoPackage refreshed nightly:
+  `https://www.opengeodata.nrw.de/produkte/infrastruktur_bauen_wohnen/bauleitplanung/bplan_EPSG25832_GeoPackage.zip` (~179 MB).
+- License: **dl-de/by-2.0** (the API's rel="license" link; open.nrw dataset
+  ccd26dd4-239b-4ac5-be56-dccb5babd24f). Earlier assumption "zero" was wrong.
+- 74,966 plans: 69,431 B-Pläne, 1,941 FNP, 2,447 Innen-/Außenbereichssatzungen,
+  1,147 sonstige. Attributes: officialTitle, planTypeName, processStepGeneral,
+  validFrom, kommune, gkz, officialDocument (scan PDF), texturl (textliche
+  Festsetzungen PDF).
+- Gotchas: xplanung.gdi.nrw is dead (NXDOMAIN); municipal xplansyn instances
+  (KRZN) exist but were unreachable on probe day; PDF links point at municipal
+  servers and can rot.
+
+### 06 Hessen — none statewide (fragmented)
+- bauleitplanung.hessen.de is a link directory, no services. 68 open-data
+  XPlanung datasets per Kreis/Kommune; best: Hochtaunuskreis XPlanGML 6.0 WFS
+  (1,130 plans, umringe + Sachdaten + PDF links, dl-de/by-2.0), LK Fulda
+  cc-zero outlines. Some municipal WFS are non-commercial — check
+  AccessConstraints per service before any future ingest.
+- Not loaded in v1; candidate for a per-Kreis follow-up.
+
+### 07 Rheinland-Pfalz — metadata umringe + scans
+- WFS (MapServer): `https://www.geoportal.rlp.de/cgi-bin/mapserv?map=/data/mapbender/tools/wms_extent/metadata_bplan.map`
+  type `gdi-rp:bplan_polygon`, 14,950 polygons; OGC API facade
+  `/spatial-objects/557` (limit must be 1,5,10,20,…). dl-de/by-2.0.
+- Per plan: ISO metadata id `BPlan.<AGS>.<n>.<m>` → deterministic scan
+  `https://komserv4gdi.service24.rlp.de/BPlan2/<AGS>_<Gemeinde>/pdf/BPlan.<AGS>.<n>.<m>.plan.pdf`.
+- Attributes are metadata-ish (title, abstract, lastchanged — refreshed daily).
+
+### 10 Saarland — not loaded (license unclear)
+- Per-Gemeinde INSPIRE PLU WFS (state-hosted, ~35 services) + statewide
+  raster WMS of scans. No named open license: "Viewing kostenfrei", copyright
+  retained. Until the LVGL states a dl-de/CC license, nothing is ingested;
+  the tool says so.
+
+### 11 Berlin — boundaries + scan links (dl-de/zero-2.0)
+- WFS: `https://gdi.berlin.de/services/wfs/bplan`: b_bp_fs (2,852 festgesetzt),
+  a_bp_iv (1,196 im Verfahren), c_bp_ak (72 außer Kraft). EPSG:25833; GeoJSON
+  output works (deegree; axis order auto-checked at ingest).
+- Per-plan scan PDF in `scan_www` (`<bezirk>.gis-broker.de/bplaene/<planid>.pdf`),
+  `inhalt` holds a free-text use summary. No Festsetzungen openly (DiPlan
+  Berlin is migrating ~3,000 plans to XPlanung; no public endpoint yet).
+- Gotcha: the advertised INSPIRE PLU bulk ZIP is 404 — WFS is the only path.
+- FNP WFS (fnp_ak, 6,641 polygons with coarse Nutzung/GFZ classes) exists —
+  not ingested in v1.
+
+### 12 Brandenburg — boundaries (no links)
+- WFS (GeoServer): `https://plis-bb.de/plisproject/inspire/index.php/geoserver/bebauungsplaene_rechtswirksam_wfs/wfs`,
+  bp_rechtswirksam_flaechen 7,903 (covers BB and Berlin — Berlin rows dropped
+  at ingest). GeoJSON/SHAPE-ZIP output verified. dl-de/by-2.0, GL
+  Berlin-Brandenburg (GovData "Download rechtswirksame Bebauungspläne…", HVD).
+- Coarse attributes (bp_t_haupt main use, bp_t_part plan type); **no document
+  links at all** — plan docs live on municipal sites / UVP-Verbund.
+- Per-Kreis FNP workspaces exist (18) — not ingested in v1.
+
+### 13 Mecklenburg-Vorpommern — boundaries + links
+- WFS (MapServer): `https://www.geodaten-mv.de/dienste/bauleitplan_wfs`:
+  B_Plan_wfs 11,104, SO_Plan_wfs 160, F_Plan_wfs 1,762 (FNP not ingested).
+  GeoJSON output verified. dl-de/by-2.0, Ministerium für Inneres und Bau M-V.
+- Every plan links its Bauportal-MV page (`link`) with scans/PDFs.
+- Source disclaims completeness/currency — mirrored in our coverage note.
+
+### 14 Sachsen — boundaries via ArcGIS REST
+- No WFS; RAPIS ArcGIS REST is the open channel:
+  `https://rapis.ipm-gis.de/arcgis/rest/services/WMS_BPLAN/MapServer/3/query`
+  (Geltungsbereiche in Kraft, 7,298). dl-de/by-2.0, attribution
+  "RAPIS Sachsen, <Monat/Jahr>" (rapis.sachsen.de Nutzungshinweise).
+- Nutzungsarten layer (39,502 BauNVO-style category polygons, no GRZ/GFZ) and
+  FNP layers (185k polygons) exist — not ingested in v1 (no plan join, no
+  Maß der baulichen Nutzung).
+- Gotchas: contractor host (ipm-gis.de) could move; DIGROK is secondary
+  digitization by the Landesdirektion; no document links in the data.
+
+### 15 Sachsen-Anhalt — content (statewide XPlanSynWFS)
+- WFS: `https://xplan2.geodatenportal.sachsen-anhalt.de/xplansyn-wfs/services/xplansynwfs`
+  — BP_Plan 5,702, BP_BaugebietsTeilFlaeche 23,522, FP_Plan 273. Actively
+  growing (newest technHerstellDatum 2026-11-10).
+- License: **dl-de/zero-2.0** (GDK record 39a90f18-2498-4aa2-bd9d-d330b4b0faf4
+  "XPlanung in Sachsen-Anhalt"). The WFS capabilities' literal "test-fees" is
+  a deegree placeholder — the catalog record governs.
+- Festsetzungen seen live: allg/besondereArtDerBaulNutzung(+Wert), GRZ, BMZ,
+  GFZ in schema; mix of fully vectorized and teilvektoriell plans.
+- Docs: per-plan xplan-dokumente-api URLs in externeReferenz.
+
+### 16 Thüringen — boundaries + PDF + georeferenced raster
+- Bulk XPlanGML 6.1 (28 MB, Stand 2026-09-28):
+  `https://www.geoproxy.geoportal-th.de/download-service/opendata/giz/Bauleitplanung_XPlanung.gml`
+  — BP_Plan/FP_Plan only (despite its reputation, no Festsetzungen). WFS
+  `kommunal:komm_bp` 6,392 / `komm_fnp` 321 with per-plan `Planunterlagen`
+  (PDF) and `Georeferenzierter_Plan` (raster ZIP) URLs.
+- License: CC BY 4.0, "© GDI-Th" (WFS/WMS Fees + GeoMIS record bbd44ccc…).
+- Gotchas: geoportal.thueringen.de sits behind a Link11 CAPTCHA — use
+  www.geoproxy.geoportal-th.de (and follow the www. redirect). The georef.
+  raster ZIPs make TH the best Layer-3 (AI digitization) candidate later.
+
+### Aggregators
+- (pending final verification of the Minonexus GeoPackage repo and national
+  INSPIRE PLU aggregation — see the summary row once verified.)
+
+## What the product says (honesty contract)
+
+- `get_zoning` names, in every response, the Länder with vectorized content
+  vs boundaries only, and states that a missing plan never means no plan
+  exists.
+- Boundary-level plans render as "B-Plan <name> — Inhalt nicht offen
+  digitalisiert" with the document link where one exists.
+- `inside_bplan` is a derived signal (point in a loaded Geltungsbereich,
+  §30 BauGB area); it is NOT an Innen-/Außenbereich determination — §34/§35
+  status is not derivable from this dataset and is never claimed.
+- Attribution per Land travels in the `source` field of every plan row.

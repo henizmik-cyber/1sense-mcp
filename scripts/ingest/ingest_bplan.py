@@ -1,0 +1,514 @@
+#!/usr/bin/env python3
+"""Bauleitplan (zoning) ingest — Layers 1+2 of the zoning strategy.
+
+One reader per source, all writing the same outputs:
+
+  out/sql-bplan-<land>/bplan_*.sql      -> DB_NAME=onesense-zoning ./load_d1.sh remote out/sql-bplan-<land>
+  out/r2/geo/bplan/<land>/...           -> upload_r2.py (plan + zone geometries)
+  out/tiles/bplan_<land>.ndjson         -> tippecanoe -> bplan_v1.pmtiles
+
+Layer 1 ("content"): XPlanung vector plans with Festsetzungen — every
+BP_BaugebietsTeilFlaeche becomes a bplan_zones row (Art der baulichen
+Nutzung, GRZ, GFZ, Vollgeschosse).
+Layer 2 ("boundary"): every obtainable plan's Geltungsbereich with name,
+status and link — rows in bplan_plans only.
+
+Readers are per-Land; sources and licenses are documented in
+docs/zoning-inventory.md. Download steps live in download_bplan.py.
+
+Usage:  python3 ingest_bplan.py --land 02
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+
+from common import NdjsonWriter, SqlChunkWriter, round_coords, write_geojson
+
+PLAN_COLUMNS = [
+    "plan_id", "land", "name", "municipality", "plan_type", "status",
+    "stichtag", "level", "link", "source",
+    "minx", "miny", "maxx", "maxy", "geometry_key",
+]
+ZONE_COLUMNS = [
+    "zone_id", "plan_id", "land", "art_der_nutzung", "allg_nutzung",
+    "grz", "gfz", "max_floors",
+    "minx", "miny", "maxx", "maxy", "geometry_key",
+]
+
+# XPlanung enumeration codes (XPlanGML 4.x-6.x, unchanged across versions
+# for these values). Only codes we can name are mapped — unknown codes keep
+# their number so nothing is invented.
+ALLG_NUTZUNG = {
+    "1000": "Wohnbaufläche",
+    "2000": "Gemischte Baufläche",
+    "3000": "Gewerbliche Baufläche",
+    "4000": "Sonderbaufläche",
+    "9999": "Sonstiges",
+}
+BESONDERE_NUTZUNG = {
+    "1000": "WS",   # Kleinsiedlungsgebiet
+    "1100": "WR",   # Reines Wohngebiet
+    "1200": "WA",   # Allgemeines Wohngebiet
+    "1300": "WB",   # Besonderes Wohngebiet
+    "1400": "MD",   # Dorfgebiet
+    "1450": "MDW",  # Dörfliches Wohngebiet (XPlanung 6)
+    "1500": "MI",   # Mischgebiet
+    "1550": "MU",   # Urbanes Gebiet
+    "1600": "MK",   # Kerngebiet
+    "1700": "GE",   # Gewerbegebiet
+    "1800": "GI",   # Industriegebiet
+    "2000": "SO",   # Sondergebiet Erholung
+    "2100": "SO",   # Sondergebiet sonstiges
+    "3000": "SO",   # Wochenendhausgebiet
+    "4000": "SO",   # Sondergebiet (allgemein, XPlan 3)
+}
+RECHTSSTAND_BP = {
+    "1000": "Aufstellungsbeschluss",
+    "2000": "Entwurf",
+    "2100": "Frühzeitige Beteiligung",
+    "2200": "Entwurfsbeschluss",
+    "2300": "Öffentliche Auslegung",
+    "2400": "Entwurf (Beteiligung)",
+    "3000": "Satzung",
+    "3100": "Inkraftgetreten (anhängig)",
+    "4000": "Inkraftgetreten",
+    "4500": "Teilweise untergegangen",
+    "5000": "Untergegangen",
+    "50000": "Aufgehoben",
+    "50001": "Außer Kraft",
+}
+
+
+def iso_date(value) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y", "%Y%m%d"):
+        try:
+            return datetime.strptime(text[:10], fmt).date().isoformat()
+        except ValueError:
+            continue
+    return text or None
+
+
+class Out:
+    """Writes bplan_plans + bplan_zones SQL chunks, R2 geometries and the
+    tile NDJSON. Plan ids must be stable across re-runs (INSERT OR REPLACE)."""
+
+    def __init__(self, land: str, out: Path):
+        self.land = land
+        self.out = out
+        self.plans = SqlChunkWriter(out / f"sql-bplan-{land}", "bplan_plans",
+                                    "bplan_plans", PLAN_COLUMNS)
+        self.zones = SqlChunkWriter(out / f"sql-bplan-{land}", "bplan_zones",
+                                    "bplan_zones", ZONE_COLUMNS)
+        self.tiles = NdjsonWriter(out / "tiles" / f"bplan_{land}.ndjson")
+        self.plan_count = 0
+        self.zone_count = 0
+        self.skipped = 0
+        self._seen_plans: set[str] = set()
+
+    def plan_id_for(self, source_id: str) -> str:
+        """Stable, filesystem-safe plan id: <land>-<cleaned source id>."""
+        cleaned = re.sub(r"\W+", "-", f"{self.land}-{source_id}").strip("-")
+        if len(cleaned) > 120:  # some GML ids are URLs — hash the tail
+            cleaned = cleaned[:88] + "-" + hashlib.sha1(cleaned.encode()).hexdigest()[:16]
+        return cleaned
+
+    def add_plan(self, source_id: str, geom_4326, *, name=None, municipality=None,
+                 plan_type="BP", status=None, stichtag=None, level="boundary",
+                 link=None, source=None) -> str | None:
+        """One plan (Layer 2 row). Returns the plan_id, or None when skipped."""
+        if geom_4326 is None or geom_4326.is_empty:
+            self.skipped += 1  # no shape: never guess
+            return None
+        plan_id = self.plan_id_for(source_id)
+        if plan_id in self._seen_plans:
+            return plan_id
+        self._seen_plans.add(plan_id)
+        minx, miny, maxx, maxy = geom_4326.bounds
+        geom_key = f"geo/bplan/{self.land}/{plan_id}.json"
+        geometry = round_coords(geom_4326.__geo_interface__, 6)
+        self.plans.add([
+            plan_id, self.land, name, municipality, plan_type, status,
+            iso_date(stichtag), level, link, source,
+            round(minx, 7), round(miny, 7), round(maxx, 7), round(maxy, 7),
+            geom_key,
+        ])
+        write_geojson(self.out / "r2" / geom_key,
+                      {"type": "Feature", "properties": {"plan_id": plan_id},
+                       "geometry": geometry})
+        self.tiles.add({"id": plan_id, "name": name, "t": plan_type, "lv": level},
+                       geometry)
+        self.plan_count += 1
+        return plan_id
+
+    def add_zone(self, plan_id: str, source_id: str, geom_4326, *,
+                 art=None, allg=None, grz=None, gfz=None, max_floors=None) -> None:
+        """One Baugebiets-Teilfläche (Layer 1 row)."""
+        if geom_4326 is None or geom_4326.is_empty:
+            self.skipped += 1
+            return
+        zone_id = f"{plan_id}-z{hashlib.sha1(str(source_id).encode()).hexdigest()[:12]}"
+        minx, miny, maxx, maxy = geom_4326.bounds
+        geom_key = f"geo/bplan/{self.land}/zones/{zone_id}.json"
+        self.zones.add([
+            zone_id, plan_id, self.land, art, allg, grz, gfz, max_floors,
+            round(minx, 7), round(miny, 7), round(maxx, 7), round(maxy, 7),
+            geom_key,
+        ])
+        write_geojson(self.out / "r2" / geom_key,
+                      {"type": "Feature", "properties": {"zone_id": zone_id},
+                       "geometry": round_coords(geom_4326.__geo_interface__, 6)})
+        self.zone_count += 1
+
+    def close(self) -> None:
+        p = self.plans.close()
+        z = self.zones.close()
+        self.tiles.close()
+        print(f"Done ({self.land}): {self.plan_count} plans, {self.zone_count} zones "
+              f"-> {p}+{z} SQL file(s)"
+              + (f", {self.skipped} skipped (no geometry)" if self.skipped else ""))
+
+
+def transformer(src_epsg: int):
+    from pyproj import Transformer
+    from shapely.ops import transform
+
+    tf = Transformer.from_crs(src_epsg, 4326, always_xy=True)
+    return lambda g: transform(tf.transform, g)
+
+
+# ---------- XPlanGML parsing (lxml, namespace-agnostic) ----------
+
+def local(tag) -> str:
+    return str(tag).rsplit("}", 1)[-1]
+
+
+def gml_rings(el) -> list[list[tuple[float, float]]]:
+    """All linear rings below `el` (posList/poslist with 2D coordinates).
+    Curve segments (arcs) are not interpolated — plans using them lose that
+    ring and are counted, never silently bent into straight lines."""
+    rings = []
+    for n in el.iter():
+        if local(n.tag) in ("posList", "poslist") and n.text:
+            v = [float(x) for x in n.text.split()]
+            dim = int(n.get("srsDimension") or 2)
+            pts = list(zip(v[0::dim], v[1::dim]))
+            if len(pts) >= 4:
+                rings.append(pts)
+    return rings
+
+
+def gml_geometry(el):
+    """Shapely geometry from the first gml geometry below `el` (Polygon /
+    MultiSurface). Exterior = first ring of each Polygon element."""
+    from shapely.geometry import MultiPolygon, Polygon
+
+    polys = []
+    for n in el.iter():
+        if local(n.tag) in ("Polygon", "PolygonPatch"):
+            exterior = None
+            interiors = []
+            for part in n:
+                name = local(part.tag)
+                rings = gml_rings(part)
+                if not rings:
+                    continue
+                if name == "exterior" and exterior is None:
+                    exterior = rings[0]
+                elif name == "interior":
+                    interiors.extend(rings)
+            if exterior:
+                polys.append(Polygon(exterior, interiors))
+    if not polys:
+        # Fallback: flat geometry (some services serve plain rings).
+        rings = gml_rings(el)
+        if rings:
+            polys = [Polygon(rings[0], rings[1:])]
+    if not polys:
+        return None
+    try:
+        geom = MultiPolygon(polys) if len(polys) > 1 else polys[0]
+        return geom if geom.is_valid else geom.buffer(0)
+    except Exception:
+        return None
+
+
+def first_text(el, names: set[str]) -> str | None:
+    for n in el.iter():
+        if local(n.tag) in names and n.text and n.text.strip():
+            return n.text.strip()
+    return None
+
+
+def own_text(el, names: set[str]) -> str | None:
+    """Direct-child property text (avoids picking grandchild properties of
+    nested features)."""
+    for n in el:
+        if local(n.tag) in names and n.text and n.text.strip():
+            return n.text.strip()
+    return None
+
+
+def parse_number(value) -> float | None:
+    if value is None:
+        return None
+    text = str(value).strip().replace(",", ".")
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def doc_link(plan_el) -> str | None:
+    """First document URL from the plan's externeReferenz (PDF preferred)."""
+    urls = []
+    for n in plan_el.iter():
+        if local(n.tag) in ("referenzURL", "georefURL") and n.text and \
+                n.text.strip().startswith("http"):
+            urls.append(n.text.strip())
+    for u in urls:
+        if u.lower().endswith(".pdf"):
+            return u
+    return urls[0] if urls else None
+
+
+PLAN_TAGS = {"BP_Plan": "BP", "FP_Plan": "FP", "SO_Plan": "SO"}
+
+
+def parse_xplan_gml(path: Path, out: Out, *, to4326, source: str,
+                    link_for=doc_link, default_muni=None) -> None:
+    """One XPlanGML file: BP_Plan/FP_Plan/SO_Plan -> plan rows (level
+    'content' when the file carries Baugebiets-Teilflächen for the plan,
+    else 'boundary'), each BP_BaugebietsTeilFlaeche -> zone row.
+
+    `link_for(plan_el)` may return a document URL for the plan.
+    """
+    from lxml import etree
+
+    tree = etree.parse(str(path))
+    root = tree.getroot()
+
+    plans = [el for el in root.iter() if local(el.tag) in PLAN_TAGS]
+    zone_els = [el for el in root.iter() if local(el.tag) == "BP_BaugebietsTeilFlaeche"]
+    XLINK = "{http://www.w3.org/1999/xlink}href"
+
+    # Pass 1: collect plans (not yet emitted — their level depends on whether
+    # the file carries Baugebiets-Teilflächen for them).
+    pending: dict[str, dict] = {}  # plan_id -> kwargs for add_plan
+    plan_by_gmlid: dict[str, str] = {}
+    for el in plans:
+        gml_id = next((v for k, v in el.attrib.items() if local(k) == "id"), None)
+        name = own_text(el, {"name"}) or first_text(el, {"name"})
+        nummer = own_text(el, {"nummer"})
+        if name and nummer and nummer not in name:
+            name = f"{name} ({nummer})"
+        muni = first_text(el, {"gemeindeName", "ortsteilName"}) or default_muni
+        rechtsstand = own_text(el, {"rechtsstand"})
+        status = RECHTSSTAND_BP.get(rechtsstand or "", rechtsstand)
+        stichtag = own_text(el, {"inkrafttretensDatum", "rechtsverordnungsDatum",
+                                 "satzungsbeschlussDatum", "aufstellungsbeschlussDatum"})
+        geltung = next((n for n in el if local(n.tag) == "raeumlicherGeltungsbereich"), el)
+        geom = gml_geometry(geltung)
+        if geom is None:
+            out.skipped += 1
+            continue
+        plan_id = out.plan_id_for(gml_id or name or path.stem)
+        pending[plan_id] = dict(
+            source_id=gml_id or name or path.stem, geom=to4326(geom), name=name,
+            municipality=muni, status=status, stichtag=stichtag,
+            plan_type=PLAN_TAGS[local(el.tag)],
+            link=link_for(el) if link_for else None,
+        )
+        if gml_id:
+            plan_by_gmlid[gml_id] = plan_id
+
+    # Pass 2: collect zones; a plan with zones is content-level.
+    zones: list[dict] = []
+    content: set[str] = set()
+    for el in zone_els:
+        gml_id = next((v for k, v in el.attrib.items() if local(k) == "id"), None)
+        ref = None
+        for n in el.iter():
+            if local(n.tag) in ("gehoertZuPlan", "gehoertZuBereich") and XLINK in n.attrib:
+                ref = n.attrib[XLINK].lstrip("#")
+                break
+        plan_id = plan_by_gmlid.get(ref) if ref else None
+        if plan_id is None and len(plan_by_gmlid) == 1:
+            plan_id = next(iter(plan_by_gmlid.values()))  # single-plan file
+        if plan_id is None:
+            out.skipped += 1
+            continue
+        geom = gml_geometry(el)
+        if geom is None:
+            out.skipped += 1
+            continue
+        allg_code = own_text(el, {"allgArtDerBaulNutzung"})
+        bes_code = own_text(el, {"besondereArtDerBaulNutzung"})
+        floors = own_text(el, {"Z"})
+        zones.append(dict(
+            plan_id=plan_id, source_id=gml_id or f"{plan_id}-{len(zones)}",
+            geom=to4326(geom),
+            art=BESONDERE_NUTZUNG.get(bes_code or "", bes_code),
+            allg=ALLG_NUTZUNG.get(allg_code or "", allg_code),
+            grz=parse_number(own_text(el, {"GRZ"})),
+            gfz=parse_number(own_text(el, {"GFZ"})),
+            max_floors=int(floors) if floors and floors.isdigit() else None,
+        ))
+        content.add(plan_id)
+
+    # Emit: plans with their final level, then their zones.
+    for plan_id, kw in pending.items():
+        out.add_plan(kw["source_id"], kw["geom"], name=kw["name"],
+                     municipality=kw["municipality"], plan_type=kw["plan_type"],
+                     status=kw["status"], stichtag=kw["stichtag"],
+                     level="content" if plan_id in content else "boundary",
+                     link=kw["link"], source=source)
+    for z in zones:
+        out.add_zone(z["plan_id"], z["source_id"], z["geom"], art=z["art"],
+                     allg=z["allg"], grz=z["grz"], gfz=z["gfz"],
+                     max_floors=z["max_floors"])
+
+
+# ---------- per-Land readers ----------
+
+def geojson_features(pattern: str):
+    import glob
+
+    for path in sorted(glob.glob(pattern)):
+        doc = json.load(open(path, encoding="utf-8"))
+        for f in doc.get("features", []):
+            yield f
+
+
+def shape_of(f):
+    """GeoJSON geometry -> shapely, fixing lat,lng axis order where a server
+    (deegree urn:EPSG:4326) swapped it. Germany: lng 5..16, lat 47..56 —
+    disjoint ranges, so the swap is detectable per feature."""
+    from shapely.geometry import shape
+    from shapely.ops import transform
+
+    if not f.get("geometry"):
+        return None
+    g = shape(f["geometry"])
+    x, y = next(iter(g.representative_point().coords))
+    if 46 < x < 57 and 4 < y < 17:
+        g = transform(lambda a, b, z=None: (b, a), g)
+    return g
+
+
+def run_be(out: Out) -> None:
+    """Berlin: gdi.berlin.de WFS (dl-de/zero-2.0). Geltungsbereiche + per-plan
+    scan PDF (scan_www); festgesetzt / im Verfahren / außer Kraft kept with
+    their Rechtsstand. No Festsetzungen published openly (level boundary)."""
+    src = "Bebauungsplanverfahren Berlin, Geoportal Berlin (dl-de/zero-2.0)"
+    sets = [("b_bp_fs", None), ("a_bp_iv", "im Verfahren"), ("c_bp_ak", "außer Kraft")]
+    for name, default_status in sets:
+        for f in geojson_features(f"downloads/bplan_11/{name}_page_*.json"):
+            p = f.get("properties") or {}
+            geom = shape_of(f)
+            status = p.get("bp_rechtsstand") or default_status
+            out.add_plan(
+                p.get("planid") or p.get("gisid") or f.get("id"),
+                geom,
+                name=p.get("planname"),
+                municipality="Berlin",
+                plan_type="BP",
+                status=status,
+                stichtag=p.get("festsg_am"),
+                level="boundary",
+                link=p.get("scan_www"),
+                source=src,
+            )
+
+
+def run_bb(out: Out) -> None:
+    """Brandenburg: PLIS GeoServer (dl-de/by-2.0, GL Berlin-Brandenburg).
+    The service also carries Berlin rows — kept out here (Berlin has its own,
+    richer source). No document links exist in the data."""
+    src = ("Rechtswirksame Bebauungspläne, Gemeinsame Landesplanungsabteilung "
+           "Berlin-Brandenburg (dl-de/by-2.0)")
+    for f in geojson_features("downloads/bplan_12/bp_flaechen_page_*.json"):
+        p = f.get("properties") or {}
+        gemnr = str(p.get("gemnr") or "")
+        if gemnr.startswith("11"):
+            continue  # Berlin rows: covered by the Berlin source
+        out.add_plan(
+            p.get("bp_id") or f.get("id"),
+            shape_of(f),
+            name=p.get("bp_bez"),
+            municipality=p.get("gemname"),
+            plan_type="BP",
+            status=p.get("bp_t_ent_g"),
+            stichtag=p.get("bp_dat_bek"),
+            level="boundary",
+            link=None,
+            source=src,
+        )
+
+
+def run_mv(out: Out) -> None:
+    """Mecklenburg-Vorpommern: geodaten-mv.de WFS (dl-de/by-2.0). Every plan
+    links to its Bauportal-MV page (scans/PDFs there)."""
+    src = "Bauleitpläne M-V, Ministerium für Inneres und Bau M-V (dl-de/by-2.0)"
+    for name, ptype in (("b_plan", "BP"), ("so_plan", "SO")):
+        for f in geojson_features(f"downloads/bplan_13/{name}_page_*.json"):
+            p = f.get("properties") or {}
+            muni = None
+            gem = p.get("gemeinde")
+            if isinstance(gem, str):
+                try:
+                    gem = json.loads(gem)
+                except ValueError:
+                    gem = None
+            if isinstance(gem, list) and gem:
+                g0 = gem[0]
+                muni = (g0.get("properties") or {}).get("name") if isinstance(g0, dict) else None
+                if muni is None and isinstance(g0, dict):
+                    muni = g0.get("name")
+            name_text = p.get("anzeigename")
+            nummer = p.get("nummer")
+            if name_text and nummer and str(nummer) not in str(name_text):
+                name_text = f"{name_text} (Nr. {nummer})"
+            out.add_plan(
+                p.get("gmlid") or f.get("id"),
+                shape_of(f),
+                name=name_text,
+                municipality=muni,
+                plan_type=ptype,
+                status=p.get("rechtsstand_text"),
+                stichtag=p.get("inkrafttretensdatum"),
+                level="boundary",
+                link=p.get("link"),
+                source=src,
+            )
+
+
+READERS: dict[str, callable] = {
+    "11": run_be,
+    "12": run_bb,
+    "13": run_mv,
+}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--land", required=True)
+    ap.add_argument("--out", default="out")
+    args = ap.parse_args()
+    if args.land not in READERS:
+        raise SystemExit(f"no reader for land {args.land}; have: {sorted(READERS)}")
+    out = Out(args.land, Path(args.out))
+    READERS[args.land](out)
+    out.close()
+
+
+if __name__ == "__main__":
+    main()
