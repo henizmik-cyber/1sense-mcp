@@ -12,6 +12,8 @@ import { dbForLand } from "./lib/shards.js";
 import { getBodenrichtwert } from "./tools/bodenrichtwert.js";
 import { sha256Hex } from "./lib/hash.js";
 import { fillGemarkungNames } from "./lib/places.js";
+import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./lib/siting.js";
+import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
 import type { ToolContext } from "./lib/types.js";
 
@@ -189,7 +191,7 @@ async function cachedRange(
   return null;
 }
 
-interface PanelParcelRow {
+interface PanelParcelRow extends SitingRow {
   id: string;
   land: string;
   area_m2: number | null;
@@ -254,11 +256,7 @@ export async function handleParcelApi(
       { status: 404 },
     );
   }
-  const row = await db.prepare(
-    `SELECT id, land, area_m2, municipality, kreis, gemarkung_name, gemarkung_nr,
-            flur, zaehler, nenner, centroid_lat, centroid_lng
-     FROM parcels WHERE id = ?`,
-  )
+  const row = await db.prepare(`${SITING_JOIN} WHERE p.id = ?`)
     .bind(parsed.normalized)
     .first<PanelParcelRow>();
   if (!row) {
@@ -302,6 +300,10 @@ export async function handleParcelApi(
         flur: row.flur,
         zaehler: row.zaehler,
         nenner: row.nenner,
+        asset_class: (row as { use_class?: string | null }).use_class ?? null,
+        est_land_value_eur: (row as { est_land_value_eur?: number | null }).est_land_value_eur ?? null,
+        bldg_count: (row as { bldg_count?: number | null }).bldg_count ?? null,
+        bldg_floor_area_m2: (row as { bldg_floor_area_m2?: number | null }).bldg_floor_area_m2 ?? null,
         centroid:
           row.centroid_lat !== null && row.centroid_lng !== null
             ? { lat: row.centroid_lat, lng: row.centroid_lng }
@@ -309,7 +311,72 @@ export async function handleParcelApi(
       },
       brw_zones: brwZones,
       brw_unavailable: brwUnavailable,
+      siting: toSiting(row),
+      tso: { likely: LIKELY_TSO[row.land] ?? null, links: TSO_LINKS },
     },
     { headers: { "cache-control": "public, max-age=86400" } },
+  );
+}
+
+
+const CLASS_CODES: Record<string, string> = {
+  w: "residential", m: "mixed", g: "commercial", s: "special",
+  p: "public", a: "agricultural", f: "forest", x: "other",
+};
+
+/** /map/api/search — the map's server-side filter (siting filters live in
+ * their own tables, not in the parcel tiles). Same daily quota as the panel. */
+export async function handleSearchApi(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  const url = new URL(request.url);
+  const q = url.searchParams;
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+  const rl = await checkAndCountRateLimit(env, await sha256Hex(ip), new Date(), {
+    keyPrefix: "map:",
+    limit: MAP_API_DAILY_LIMIT,
+  });
+  if (!rl.allowed) {
+    return Response.json(
+      { ok: false, error: { code: "rate_limited", message: `Daily map limit reached (${rl.limit}). Resets at ${rl.resetAt}.` } },
+      { status: 429 },
+    );
+  }
+  const num = (k: string) => {
+    const v = q.get(k);
+    return v === null || v === "" || Number.isNaN(Number(v)) ? undefined : Number(v);
+  };
+  const bbox = (q.get("bbox") ?? "").split(",").map(Number);
+  const args: SearchParcelsArgs = {
+    bbox: bbox.length === 4 && bbox.every(Number.isFinite) ? bbox : undefined,
+    asset_class: (q.get("cls") ?? "").split(",").map((c) => CLASS_CODES[c]).filter(Boolean),
+    min_m2: num("min_m2"),
+    max_m2: num("max_m2"),
+    min_brw_eur_m2: num("min_brw"),
+    max_brw_eur_m2: num("max_brw"),
+    min_land_value_eur: num("min_value"),
+    max_land_value_eur: num("max_value"),
+    has_building: q.get("bldg") === "1" ? true : q.get("bldg") === "0" ? false : undefined,
+    max_substation_km: num("sub_km"),
+    min_substation_kv: num("sub_kv"),
+    exclude: (q.get("exclude") ?? "").split(",").filter(Boolean),
+    sort: (q.get("sort") as SortKey) ?? "area_desc",
+    limit: 100,
+  };
+  const ctx: ToolContext = { env, ip, country: "unknown" };
+  const res = await searchParcels(ctx, args);
+  if (!res.ok) return Response.json(res, { status: 400 });
+  const parcels = (res.data as { parcels: Record<string, unknown>[] }).parcels.map((p) => ({
+    id: p.id,
+    size_m2: p.size_m2,
+    municipality: p.municipality,
+    asset_class: p.asset_class,
+    brw_eur_m2: p.brw_eur_m2,
+    est_land_value_eur: p.est_land_value_eur,
+    substation_km: (p.siting as { substations?: { nearest_km: Record<string, number | null> } } | null)
+      ?.substations?.nearest_km ?? null,
+  }));
+  return Response.json(
+    { ok: true, count: parcels.length, parcels, note: res.coverage_note },
+    { headers: { "cache-control": "private, max-age=300" } },
   );
 }

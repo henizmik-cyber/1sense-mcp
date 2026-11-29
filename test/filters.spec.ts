@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { INGESTED_LANDS } from "../src/lib/coverage.js";
 import { searchParcels } from "../src/tools/parcels.js";
+import { handleSearchApi } from "../src/map-api.js";
 import { makeCtx } from "./fixtures.js";
 
 type P = { id: string; asset_class: string | null; est_land_value_eur: number | null;
@@ -101,6 +102,19 @@ describe("search_parcels filters and sorting", () => {
       expect(p?.siting?.constraints_pct.flood).toBe(40);
       expect(p?.siting?.grid_capacity).toMatch(/not public/);
     }
+  });
+
+  it("serves the map's server-side search with short filter codes", async () => {
+    const res = await handleSearchApi(
+      new Request("https://x/map/api/search?bbox=11.8,51.4,12.0,51.6&sub_km=3&sub_kv=380&exclude=flood", {
+        headers: { "cf-connecting-ip": "203.0.113.9" },
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { parcels: { id: string }[]; note: string };
+    expect(body.parcels.map((p) => p.id)).toEqual(["15999900100004"]);
+    expect(body.note).toMatch(/not public/);
   });
 
   it("rejects an oversized bbox without a city", async () => {

@@ -92,7 +92,7 @@ a { color: inherit; }
 }
 .seg-btn.active { background: var(--ink); color: var(--paper); }
 .seg-btn:disabled { opacity: 0.35; cursor: default; }
-.chips { display: flex; gap: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; max-width: 330px; }
 .chip {
   font-family: var(--font-small);
   font-size: 12.5px;
@@ -254,6 +254,8 @@ a { color: inherit; }
     <button id="chipParcels" class="chip active" type="button"><span class="dot"></span>Flurstücke</button>
     <button id="chipBrw" class="chip active" type="button"><span class="dot"></span>Bodenrichtwerte</button>
     <button id="chip3d" class="chip" type="button"><span class="dot"></span>3D</button>
+    <button id="chipGrid" class="chip" type="button"><span class="dot"></span>Stromnetz</button>
+    <button id="chipProt" class="chip" type="button"><span class="dot"></span>Schutzgebiete</button>
     <button id="chipFilter" class="chip" type="button">Filter</button>
   </div>
 </div>
@@ -301,6 +303,17 @@ a { color: inherit; }
     </div>
   </div>
   <div class="f-group">
+    <div class="f-label">Standort (Rechenzentrum) <span title="Nur Flurstücke ab 0,5 ha; Netzdaten aus OpenStreetMap">ab 0,5 ha</span></div>
+    <div class="f-range">Umspannwerk ≤ <input id="fSubKm" inputmode="decimal" placeholder="km"> ab
+      <select class="f-sort" id="fSubKv" style="width:auto"><option value="110">110 kV</option><option value="220">220 kV</option><option value="380">380 kV</option></select></div>
+    <div class="f-chips" id="fExcl" style="margin-top:7px">
+      <button class="chip" type="button" data-x="protected,natura2000">ohne Naturschutz/Natura 2000</button>
+      <button class="chip" type="button" data-x="landscape_protection">ohne Landschaftsschutz</button>
+      <button class="chip" type="button" data-x="water_protection">ohne Wasserschutz</button>
+      <button class="chip" type="button" data-x="flood">ohne Überschwemmungsgebiet</button>
+    </div>
+  </div>
+  <div class="f-group">
     <div class="f-label">Eigentümer <span>Early Access</span></div>
     <div class="f-chips" id="fLocked">
       <button class="chip lock" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Eigentümertyp</button>
@@ -317,6 +330,7 @@ a { color: inherit; }
       <option value="area_m2">Fläche, absteigend</option>
       <option value="b">Bodenrichtwert, absteigend</option>
       <option value="fa">Geschossfläche geschätzt, absteigend</option>
+      <option value="sub">Umspannwerk, nächstes zuerst</option>
     </select>
     <ul class="f-results" id="fResults"></ul>
   </div>
@@ -324,7 +338,7 @@ a { color: inherit; }
     <button class="f-link" id="fReset" type="button">Zurücksetzen</button>
     <button class="chip lock" id="fExport" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Liste exportieren (CSV)</button>
   </div>
-  <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Saarland und Thüringen noch nicht verfügbar.</div>
+  <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Saarland und Thüringen noch nicht verfügbar. Standortfilter: Umspannwerke © OpenStreetMap-Mitwirkende (ODbL); Schutzgebiete © BfN (nicht für Planungszwecke); Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder. Freie Netzanschlusskapazität ist nicht öffentlich.</div>
 </aside>
 
 <aside class="card panel" id="panel" hidden aria-label="Flurstück-Details">
@@ -677,6 +691,19 @@ a { color: inherit; }
         attribution: 'Bodenrichtwerte: amtliche Gutachterausschüsse der Länder; Stadt Leipzig, Stadt Chemnitz 2026, ' +
                      'Landeshauptstadt Dresden; (c) Stadt Trier (2026) / dl-de/by-2-0, www.trier.de'
       });
+      // Stromnetz: OpenStreetMap (ODbL), its own tileset — kept apart from the
+      // cadastral data. Siting: BfN/BfG areas and MaStR generation.
+      map.addSource("grid", {
+        type: "vector",
+        url: "pmtiles://" + origin + "/map/tiles/grid_v1.pmtiles",
+        attribution: 'Stromnetz: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende (ODbL)'
+      });
+      map.addSource("siting", {
+        type: "vector",
+        url: "pmtiles://" + origin + "/map/tiles/siting_v1.pmtiles",
+        attribution: "Schutzgebiete © BfN 2026 · Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder (CC BY 4.0) · " +
+                     "Erzeugung: Marktstammdatenregister © Bundesnetzagentur (dl-de/by-2.0)"
+      });
       map.addSource("parcels", {
         type: "vector",
         url: "pmtiles://" + origin + "/map/tiles/parcels_v3.pmtiles",
@@ -804,6 +831,46 @@ a { color: inherit; }
         "source-layer": "parcels",
         filter: ["==", ["get", "id"], ""],
         paint: { "line-color": "#C05B2E", "line-width": 2.5 }
+      });
+
+      // Schutzgebiete (fills), then Stromnetz on top. Hidden until toggled.
+      [["prot", "#5f8f4e"], ["n2k", "#7fa86a"], ["lsg", "#b5c99a"], ["wsg", "#5b8fb0"], ["flood", "#3d6fb6"]]
+        .forEach(function (l) {
+          map.addLayer({
+            id: "siting-" + l[0], type: "fill", source: "siting", "source-layer": l[0],
+            layout: { visibility: "none" },
+            paint: { "fill-color": l[1], "fill-opacity": 0.22, "fill-outline-color": l[1] }
+          });
+        });
+      var KV_COLOR = ["step", ["coalesce", ["get", "kv"], 0], "#9a9a9a", 110, "#d08a2e", 220, "#c0392b", 380, "#7b2d8e"];
+      map.addLayer({
+        id: "grid-lines", type: "line", source: "grid", "source-layer": "lines",
+        layout: { visibility: "none", "line-join": "round" },
+        paint: {
+          "line-color": KV_COLOR,
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, ["step", ["get", "kv"], 0.5, 220, 1, 380, 1.4], 14, ["step", ["get", "kv"], 1.5, 220, 2.5, 380, 3.5]]
+        }
+      });
+      map.addLayer({
+        id: "grid-subs", type: "circle", source: "grid", "source-layer": "substations",
+        layout: { visibility: "none" },
+        filter: [">=", ["coalesce", ["get", "kv"], 0], 110],
+        paint: {
+          "circle-color": KV_COLOR,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 2, 12, 5, 15, 8],
+          "circle-stroke-color": "#fff", "circle-stroke-width": 1
+        }
+      });
+      map.addLayer({
+        id: "grid-subs-label", type: "symbol", source: "grid", "source-layer": "substations",
+        minzoom: 11,
+        layout: {
+          visibility: "none",
+          "text-field": ["concat", ["coalesce", ["get", "name"], "Umspannwerk"], " · ", ["to-string", ["get", "kv"]], " kV"],
+          "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top"
+        },
+        filter: [">=", ["coalesce", ["get", "kv"], 0], 110],
+        paint: { "text-color": "#1f2322", "text-halo-color": "#fff", "text-halo-width": 1.2 }
       });
 
       map.on("click", "parcel-fill", function (e) {
@@ -950,6 +1017,23 @@ a { color: inherit; }
       }
     });
 
+    // ---- Stromnetz / Schutzgebiete layer chips
+    var chipGrid = document.getElementById("chipGrid");
+    var chipProt = document.getElementById("chipProt");
+    function toggleLayers(chip, ids) {
+      var on = !chip.classList.contains("active");
+      chip.classList.toggle("active", on);
+      ids.forEach(function (id) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+      });
+    }
+    chipGrid.addEventListener("click", function () {
+      toggleLayers(chipGrid, ["grid-lines", "grid-subs", "grid-subs-label"]);
+    });
+    chipProt.addEventListener("click", function () {
+      toggleLayers(chipProt, ["siting-prot", "siting-n2k", "siting-lsg", "siting-wsg", "siting-flood"]);
+    });
+
     // ---- Filter card: tints matching parcels and lists the top ones in view.
     // Works on the tile attributes (u class, b BRW, v land value, bc buildings,
     // fa floor area), so filtering costs no API calls.
@@ -957,11 +1041,75 @@ a { color: inherit; }
     var chipFilter = document.getElementById("chipFilter");
     var fResults = document.getElementById("fResults");
     var fSort = document.getElementById("fSort");
-    var fState = { classes: {}, bldg: "" };
+    var fState = { classes: {}, bldg: "", excl: {} };
+    var serverIds = null, serverTimer = null, serverSeq = 0;
+    // Siting filters live in their own tables (OSM-derived data is kept out
+    // of the parcel tiles), so they run as a server search for the view.
+    function serverMode() {
+      return num("fSubKm") !== null || Object.keys(fState.excl).some(function (k) { return fState.excl[k]; }) ||
+        fSort.value === "sub";
+    }
+    function serverQuery() {
+      var b = map.getBounds();
+      var q = ["bbox=" + [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return v.toFixed(5); }).join(",")];
+      var cls = Object.keys(fState.classes).filter(function (k) { return fState.classes[k]; });
+      if (cls.length) q.push("cls=" + cls.join(","));
+      [["fAreaMin", "min_m2"], ["fAreaMax", "max_m2"], ["fBrwMin", "min_brw"], ["fBrwMax", "max_brw"],
+       ["fValMin", "min_value"], ["fValMax", "max_value"], ["fSubKm", "sub_km"]].forEach(function (r) {
+        var v = num(r[0]);
+        if (v !== null) q.push(r[1] + "=" + v);
+      });
+      q.push("sub_kv=" + document.getElementById("fSubKv").value);
+      if (fState.bldg) q.push("bldg=" + fState.bldg);
+      var ex = Object.keys(fState.excl).filter(function (k) { return fState.excl[k]; });
+      if (ex.length) q.push("exclude=" + ex.join(","));
+      var sortMap = { v: "value_desc", area_m2: "area_desc", b: "brw_desc", fa: "floor_area_desc", sub: "substation_asc" };
+      q.push("sort=" + sortMap[fSort.value]);
+      return q.join("&");
+    }
+    function runServerSearch() {
+      clearTimeout(serverTimer);
+      serverTimer = setTimeout(function () {
+        var b = map.getBounds();
+        if ((b.getEast() - b.getWest()) * (b.getNorth() - b.getSouth()) > 1) {
+          fResults.innerHTML = '<li class="f-empty">Für Standortfilter näher heranzoomen (max. ca. 70 × 110 km).</li>';
+          return;
+        }
+        var seq = ++serverSeq;
+        fResults.innerHTML = '<li class="f-empty">Suche …</li>';
+        fetch("/map/api/search?" + serverQuery())
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (seq !== serverSeq) return;
+            if (!data || !data.ok) {
+              fResults.innerHTML = '<li class="f-empty">' + esc((data && data.error && data.error.message) || "Suche nicht möglich.") + "</li>";
+              return;
+            }
+            serverIds = data.parcels.map(function (p) { return p.id; });
+            if (map.getLayer("parcel-match")) {
+              map.setFilter("parcel-match", ["in", ["get", "id"], ["literal", serverIds]]);
+              map.setLayoutProperty("parcel-match", "visibility", state.parcels ? "visible" : "none");
+            }
+            renderRows(data.parcels.slice(0, 20).map(function (p) {
+              var kv = document.getElementById("fSubKv").value;
+              return { id: p.id, u: null, area_m2: p.size_m2, municipality: p.municipality,
+                       label: p.asset_class ? ASSET_LABEL[p.asset_class] : null,
+                       v: p.est_land_value_eur, b: p.brw_eur_m2,
+                       sub: p.substation_km ? p.substation_km[kv + "kv"] : null };
+            }), data.parcels.length === 100);
+          })
+          .catch(function () { fResults.innerHTML = '<li class="f-empty">Suche nicht möglich.</li>'; });
+      }, 350);
+    }
+    var ASSET_LABEL = { residential: "Wohnen", mixed: "Gemischt", commercial: "Gewerbe", special: "Sondergebiet",
+                        public: "Gemeinbedarf", agricultural: "Landwirtschaft", forest: "Wald", other: "Sonstige" };
     var CLASS_LABEL = { w: "Wohnen", m: "Gemischt", g: "Gewerbe", s: "Sondergebiet", p: "Gemeinbedarf",
                         a: "Landwirtschaft", f: "Wald", x: "Sonstige" };
     function num(id) {
-      var v = document.getElementById(id).value.replace(/\./g, "").replace(",", ".").trim();
+      // "2,5" and "2.5" are decimals; "10.000" / "1.250.000" are German thousands.
+      var v = document.getElementById(id).value.trim().replace(/\\s/g, "");
+      if (v.indexOf(",") >= 0) v = v.replace(/\\./g, "").replace(",", ".");
+      else if (/^\\d{1,3}(\\.\\d{3})+$/.test(v)) v = v.replace(/\\./g, "");
       return v === "" || isNaN(Number(v)) ? null : Number(v);
     }
     function filterExpr() {
@@ -981,6 +1129,7 @@ a { color: inherit; }
       return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " €";
     }
     function renderResults() {
+      if (serverMode()) { runServerSearch(); return; }
       fResults.innerHTML = "";
       if (!map.getLayer("parcel-match") || map.getZoom() < 13) {
         fResults.innerHTML = '<li class="f-empty">Zum Auflisten näher heranzoomen.</li>';
@@ -995,30 +1144,49 @@ a { color: inherit; }
         seen[p.id] = true;
         rows.push(p);
       });
-      var key = fSort.value;
+      var key = fSort.value === "sub" ? "v" : fSort.value;
       rows = rows.filter(function (p) { return p[key] !== undefined && p[key] !== null; })
         .sort(function (a, b) { return b[key] - a[key]; }).slice(0, 20);
+      renderRows(rows, false);
+    }
+    function renderRows(rows, more) {
+      fResults.innerHTML = "";
       if (!rows.length) {
         fResults.innerHTML = '<li class="f-empty">Keine passenden Flurstücke im Ausschnitt.</li>';
         return;
       }
+      var key = fSort.value;
       rows.forEach(function (p) {
         var li = document.createElement("li");
         var main = document.createElement("span");
         main.className = "r-main";
-        main.textContent = (p.u ? CLASS_LABEL[p.u] + " · " : "") + fmtArea(p.area_m2) +
+        var cls = p.label || (p.u ? CLASS_LABEL[p.u] : null);
+        main.textContent = (cls ? cls + " · " : "") + fmtArea(p.area_m2) +
           (p.municipality ? " · " + p.municipality : "");
         var val = document.createElement("span");
         val.className = "r-val";
-        val.textContent = key === "v" ? fmtEuro(p.v) : key === "b" ? fmtEur(p.b)
+        val.textContent = key === "sub" ? (p.sub !== null && p.sub !== undefined ? p.sub.toLocaleString("de-DE") + " km" : "–")
+          : key === "v" ? (p.v ? fmtEuro(p.v) : "–") : key === "b" ? (p.b ? fmtEur(p.b) : "–")
           : key === "fa" ? fmtArea(p.fa) : fmtArea(p.area_m2);
         li.appendChild(main);
         li.appendChild(val);
         li.addEventListener("click", function () { selectParcel(p.id); });
         fResults.appendChild(li);
       });
+      if (more) {
+        var li = document.createElement("li");
+        li.className = "f-empty";
+        li.textContent = "Mehr als 100 Treffer im Ausschnitt – Filter verfeinern oder näher heranzoomen.";
+        fResults.appendChild(li);
+      }
     }
     function applyFilters() {
+      if (serverMode()) {
+        chipFilter.classList.add("has-filter");
+        runServerSearch();
+        return;
+      }
+      serverIds = null;
       var expr = filterExpr();
       chipFilter.classList.toggle("has-filter", !!expr);
       if (map.getLayer("parcel-match")) {
@@ -1054,17 +1222,31 @@ a { color: inherit; }
     ["fAreaMin", "fAreaMax", "fBrwMin", "fBrwMax", "fValMin", "fValMax"].forEach(function (id) {
       document.getElementById(id).addEventListener("change", applyFilters);
     });
-    fSort.addEventListener("change", renderResults);
+    fSort.addEventListener("change", applyFilters);
+    document.getElementById("fSubKm").addEventListener("change", applyFilters);
+    document.getElementById("fSubKv").addEventListener("change", applyFilters);
+    document.querySelectorAll("#fExcl .chip").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var on = !b.classList.contains("active");
+        b.classList.toggle("active", on);
+        b.getAttribute("data-x").split(",").forEach(function (x) { fState.excl[x] = on; });
+        applyFilters();
+      });
+    });
     document.querySelectorAll("#fLocked .chip, #fExport").forEach(function (b) {
       b.addEventListener("click", function () { document.getElementById("fLockedMsg").hidden = false; });
     });
     document.getElementById("fReset").addEventListener("click", function () {
-      fState = { classes: {}, bldg: "" };
+      fState = { classes: {}, bldg: "", excl: {} };
+      document.querySelectorAll("#fExcl .chip").forEach(function (b) { b.classList.remove("active"); });
+      document.getElementById("fSubKm").value = "";
+      fSort.value = "v";
       document.querySelectorAll("#fClasses .chip").forEach(function (b) { b.classList.remove("active"); });
       document.querySelectorAll("#fBldg .chip").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-b") === ""); });
       ["fAreaMin", "fAreaMax", "fBrwMin", "fBrwMax", "fValMin", "fValMax"].forEach(function (id) {
         document.getElementById(id).value = "";
       });
+      if (map.getLayer("parcel-match")) map.setLayoutProperty("parcel-match", "visibility", "none");
       applyFilters();
     });
     map.on("moveend", function () { if (!filtersEl.hidden) renderResults(); });
@@ -1163,8 +1345,54 @@ a { color: inherit; }
           ? "nur als Kartenbild (ab Zoom 16 in der Karte)"
           : "nicht offen veröffentlicht");
       }
+      if (p.asset_class) html += factRow("Nutzung (BRW-Zone)", esc(ASSET_LABEL[p.asset_class] || p.asset_class));
+      if (p.est_land_value_eur) html += factRow("Bodenwert geschätzt", fmtEuro(p.est_land_value_eur));
+      if (p.bldg_count !== null && p.bldg_count !== undefined) {
+        html += factRow("Gebäude (3D)", p.bldg_count
+          ? p.bldg_count + " · ca. " + fmtArea(p.bldg_floor_area_m2) + " Geschossfläche"
+          : "keine");
+      }
       html += "</dl>";
+      html += sitingHtml(data, p);
       panelBody.innerHTML = html;
+    }
+
+    function pctText(v) { return v ? v + " % der Fläche" : "nicht betroffen"; }
+    function sitingHtml(data, p) {
+      var si = data.siting;
+      var out = '<div class="f-group" style="margin-top:10px"><div class="f-label">Netz &amp; Standort</div><dl class="facts">';
+      if (si && si.substations) {
+        var n = si.substations.nearest_km;
+        ["110", "220", "380"].forEach(function (k) {
+          var v = n[k + "kv"];
+          out += factRow("Umspannwerk ≥ " + k + " kV", v === null || v === undefined ? "–" : v.toLocaleString("de-DE") + " km");
+        });
+      }
+      if (si && si.constraints_pct) {
+        var c = si.constraints_pct;
+        out += factRow("Naturschutz / Natura 2000", pctText(Math.max(c.protected, c.natura2000)));
+        out += factRow("Landschaftsschutz", pctText(c.landscape_protection));
+        out += factRow("Wasserschutzgebiet", pctText(c.water_protection));
+        out += factRow("Überschwemmungsgebiet", pctText(c.flood));
+      }
+      if (si && si.generation_within_10km_mw) {
+        var g = si.generation_within_10km_mw;
+        out += factRow("Erzeugung ≤ 10 km", "Wind " + Math.round(g.wind) + " · PV " + Math.round(g.solar) +
+          " · sonst. " + Math.round(g.other) + " MW");
+      }
+      if (!si) out += factRow("Standortdaten", "für Flurstücke ab 0,5 ha");
+      out += "</dl>";
+      var tso = data.tso || {};
+      var links = Object.keys(tso.links || {}).map(function (k) {
+        return '<a href="' + tso.links[k] + '" target="_blank" rel="noopener">' + esc(k) +
+          (tso.likely === k ? " (voraussichtlich zuständig)" : "") + "</a>";
+      }).join(" · ");
+      out += '<div class="panel-note" style="margin-top:6px">Freie Netzanschlusskapazität ist nicht öffentlich – ' +
+        "Anfrage beim Übertragungsnetzbetreiber: " + links +
+        "; unter 110 kV beim örtlichen Verteilnetzbetreiber. Umspannwerke © OpenStreetMap-Mitwirkende (ODbL); " +
+        "Schutzgebiete © BfN (nicht für Planungszwecke); Wasserschutz/Hochwasser © WasserBLIcK/BfG und Länder; " +
+        "Erzeugung © Bundesnetzagentur (MaStR).</div></div>";
+      return out;
     }
 
     document.getElementById("panelClose").addEventListener("click", closePanel);
