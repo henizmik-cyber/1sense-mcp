@@ -28,6 +28,8 @@ import {
 } from "../lib/siting.js";
 
 interface ParcelRow extends SitingRow {
+  /** Squared distance in degrees of latitude, radius searches only. */
+  dist2?: number | null;
   id: string;
   land: string;
   gemarkung_nr: string;
@@ -80,6 +82,8 @@ export interface ParcelSummary {
   siting: Siting | null;
   centroid: { lat: number; lng: number } | null;
   map_link: string | null;
+  /** Radius searches only: centroid distance from the search centre. */
+  distance_km?: number;
 }
 
 function toSummary(row: ParcelRow): ParcelSummary {
@@ -111,6 +115,9 @@ function toSummary(row: ParcelRow): ParcelSummary {
     map_link: hasCentroid
       ? mapLink(row.centroid_lat as number, row.centroid_lng as number)
       : null,
+    ...(typeof row.dist2 === "number"
+      ? { distance_km: Math.round(Math.sqrt(row.dist2) * KM_PER_DEG_LAT * 100) / 100 }
+      : {}),
   };
 }
 
@@ -136,16 +143,26 @@ export const SORTS = {
   floor_area_desc: ["bldg_floor_area_m2", "DESC"],
   floor_area_asc: ["bldg_floor_area_m2", "ASC"],
   substation_asc: ["d110_m", "ASC"],
+  distance_asc: ["dist2", "ASC"],
 } as const;
 export type SortKey = keyof typeof SORTS;
 
 /** Largest bbox searched without a city/Kreis: 1° × 1° (~70 × 110 km). */
 const MAX_BBOX_DEG2 = 1;
+/** Radius search around a point or postcode centre. */
+export const MAX_RADIUS_KM = 25;
+const DEFAULT_RADIUS_KM = 5;
+const KM_PER_DEG_LAT = 110.574;
 
 export interface SearchParcelsArgs {
   city?: string;
   kreis?: string;
   bbox?: number[];
+  /** [lng, lat]; with radius_km: parcels whose centroid lies within the radius. */
+  center?: number[];
+  radius_km?: number;
+  /** German 5-digit postcode; its area's centre becomes `center`. */
+  postcode?: string;
   min_m2?: number;
   max_m2?: number;
   asset_class?: string[];
@@ -179,12 +196,36 @@ export async function searchParcels(
   ctx: ToolContext,
   args: SearchParcelsArgs,
 ): Promise<Envelope<unknown>> {
-  if (!args.city && !args.bbox && !args.kreis) {
+  if (!args.city && !args.bbox && !args.kreis && !args.center && !args.postcode) {
     return err(
       "invalid_arguments",
-      "Provide `city` (e.g. \"Köln\"), `kreis` (e.g. \"Region Hannover\") or `bbox` [minLng, minLat, maxLng, maxLat].",
+      "Provide `city` (e.g. \"Köln\"), `kreis` (e.g. \"Region Hannover\"), `bbox` [minLng, minLat, maxLng, maxLat], `postcode` (e.g. \"51063\") or `center` [lng, lat] with `radius_km`.",
     );
   }
+  // Radius search: a postcode resolves to its area's centre.
+  let center: [number, number] | null = null;
+  let postcodeNote: string | null = null;
+  if (args.postcode) {
+    const plz = args.postcode.trim();
+    const row = /^\d{5}$/.test(plz)
+      ? await ctx.env.DB.prepare(
+          "SELECT cx, cy, context FROM places WHERE kind = 'plz' AND code = ? LIMIT 1",
+        ).bind(plz).first<{ cx: number; cy: number; context: string }>().catch(() => null)
+      : null;
+    if (!row || row.cx === null) {
+      return err("invalid_arguments", `Unknown postcode "${args.postcode}" (expected a German 5-digit PLZ).`);
+    }
+    center = [row.cx, row.cy];
+    postcodeNote = `Postcode ${plz} (${row.context}): radius measured from the centre of the postcode area (OpenStreetMap, ODbL; a GeoNames point, CC BY 4.0, where OSM has no area).`;
+  } else if (args.center) {
+    const [lng, lat] = args.center;
+    if (args.center.length !== 2 || !Number.isFinite(lng) || !Number.isFinite(lat) ||
+        lng < 5 || lng > 16 || lat < 47 || lat > 56) {
+      return err("invalid_arguments", "`center` must be [lng, lat] in WGS84, inside Germany.");
+    }
+    center = [lng, lat];
+  }
+  const radiusKm = center ? Math.min(Math.max(args.radius_km ?? DEFAULT_RADIUS_KM, 0.05), MAX_RADIUS_KM) : null;
   if (args.bbox && args.bbox.length !== 4) {
     return err(
       "invalid_arguments",
@@ -200,7 +241,9 @@ export async function searchParcels(
       );
     }
   }
-  const sort: SortKey = args.sort && args.sort in SORTS ? args.sort : "area_desc";
+  const sort: SortKey = args.sort && args.sort in SORTS && (args.sort !== "distance_asc" || center)
+    ? args.sort
+    : center ? "distance_asc" : "area_desc";
   const classes = (args.asset_class ?? []).filter((c) =>
     (ASSET_CLASSES as readonly string[]).includes(c),
   );
@@ -256,6 +299,29 @@ export async function searchParcels(
     );
     binds.push(minLng, maxLng, minLat, maxLat);
   }
+  // Radius: bbox prefilter on the centroid index, then a flat-earth distance
+  // (no trig in SQL; error well under 1 % at <= 25 km). dist2 is in squared
+  // degrees of latitude.
+  let select = SITING_JOIN;
+  let radiusClause = (_r: number): { conds: string[]; binds: number[] } => ({ conds: [], binds: [] });
+  if (center) {
+    const [lng0, lat0] = center;
+    const kx = Math.cos((lat0 * Math.PI) / 180) * (111.32 / KM_PER_DEG_LAT);
+    const dist = `((p.centroid_lng - (${lng0})) * ${kx}) * ((p.centroid_lng - (${lng0})) * ${kx}) + ` +
+      `(p.centroid_lat - (${lat0})) * (p.centroid_lat - (${lat0}))`;
+    select = SITING_JOIN.replace("FROM parcels p", `, (${dist}) AS dist2 FROM parcels p`);
+    radiusClause = (r) => {
+      const dLat = r / KM_PER_DEG_LAT;
+      const dLng = dLat / kx;
+      return {
+        conds: [
+          "centroid_lng >= ? AND centroid_lng <= ? AND centroid_lat >= ? AND centroid_lat <= ?",
+          `(${dist}) <= ?`,
+        ],
+        binds: [lng0 - dLng, lng0 + dLng, lat0 - dLat, lat0 + dLat, dLat * dLat],
+      };
+    };
+  }
   for (const [arg, col, op] of RANGES) {
     const v = args[arg];
     if (typeof v === "number") {
@@ -285,39 +351,56 @@ export async function searchParcels(
   const sortCol = sort === "substation_asc" ? distCol : sortColBase;
 
   // Parcels are sharded by Länder group: fan the search out and merge.
-  const perShard = await Promise.all(
-    targets.map(({ db, names }) => {
-      const conds = [...conditions];
-      const b: (string | number)[] = [];
-      if (names) {
-        conds.unshift(`municipality IN (${names.map(() => "?").join(", ")})`);
-        b.push(...names);
-      } else if (args.city) {
-        conds.unshift("(municipality = ? COLLATE NOCASE OR gemarkung_name = ? COLLATE NOCASE)");
-        b.push(args.city.trim(), args.city.trim());
-      }
-      b.push(...binds, limit);
-      const sql = `${SITING_JOIN} WHERE ${conds.join(" AND ")}
-         ORDER BY ${sortCol} IS NULL, ${sortCol} ${sortDir} LIMIT ?`;
-      return db
-        .prepare(sql)
-        .bind(...b)
-        .all<ParcelRow>()
-        .then((r) => r.results)
-        .catch(() => [] as ParcelRow[]);
-    }),
-  );
   const key = (r: ParcelRow) => (r as unknown as Record<string, number | null>)[sortCol];
-  const results = perShard
-    .flat()
-    .sort((a, b) => {
-      const x = key(a);
-      const y = key(b);
-      if (x === null || x === undefined) return y === null || y === undefined ? 0 : 1;
-      if (y === null || y === undefined) return -1;
-      return sortDir === "DESC" ? y - x : x - y;
-    })
-    .slice(0, limit);
+  const runAt = async (r: number | null): Promise<ParcelRow[]> => {
+    const rc = r === null ? { conds: [], binds: [] } : radiusClause(r);
+    const perShard = await Promise.all(
+      targets.map(({ db, names }) => {
+        const conds = [...rc.conds, ...conditions];
+        const b: (string | number)[] = [];
+        if (names) {
+          conds.unshift(`municipality IN (${names.map(() => "?").join(", ")})`);
+          b.push(...names);
+        } else if (args.city) {
+          conds.unshift("(municipality = ? COLLATE NOCASE OR gemarkung_name = ? COLLATE NOCASE)");
+          b.push(args.city.trim(), args.city.trim());
+        }
+        b.push(...rc.binds, ...binds, limit);
+        const sql = `${select} WHERE ${conds.join(" AND ")}
+           ORDER BY ${sortCol} IS NULL, ${sortCol} ${sortDir} LIMIT ?`;
+        return db
+          .prepare(sql)
+          .bind(...b)
+          .all<ParcelRow>()
+          .then((res) => res.results)
+          .catch(() => [] as ParcelRow[]);
+      }),
+    );
+    return perShard
+      .flat()
+      .sort((a, b) => {
+        const x = key(a);
+        const y = key(b);
+        if (x === null || x === undefined) return y === null || y === undefined ? 0 : 1;
+        if (y === null || y === undefined) return -1;
+        return sortDir === "DESC" ? y - x : x - y;
+      })
+      .slice(0, limit);
+  };
+  // Nearest-first radius searches widen step by step: once a smaller circle
+  // holds `limit` matches they are the nearest overall, and the big circle
+  // (hundreds of thousands of parcels in a city) is never sorted.
+  let results: ParcelRow[] = [];
+  if (radiusKm === null) {
+    results = await runAt(null);
+  } else if (sort === "distance_asc") {
+    for (const r of [radiusKm / 16, radiusKm / 4, radiusKm].filter((x, i, a) => x >= 0.5 || i === a.length - 1)) {
+      results = await runAt(r);
+      if (results.length >= limit) break;
+    }
+  } else {
+    results = await runAt(radiusKm);
+  }
   await fillGemarkungNames(ctx.env, results);
 
   // One Land in the result set → its status; several (or none) → "DE".
@@ -340,6 +423,11 @@ export async function searchParcels(
   if (siting) {
     notes.push(
       `Siting filters apply to parcels of at least 0.5 ha only. ${CAPACITY_NOTE} Substation distances derive from OpenStreetMap (ODbL) and can miss unmapped or untagged substations; protected-area data is not for planning purposes.`,
+    );
+  }
+  if (center && radiusKm !== null) {
+    notes.push(
+      `${postcodeNote ? postcodeNote + " " : ""}Radius ${radiusKm} km around [${center[0]}, ${center[1]}] (max ${MAX_RADIUS_KM} km), measured to each parcel's centroid; distance_km per result.`,
     );
   }
   if (unresolvedKreis) {

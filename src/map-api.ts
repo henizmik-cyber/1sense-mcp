@@ -347,8 +347,13 @@ export async function handleSearchApi(request: Request, env: Env): Promise<Respo
     return v === null || v === "" || Number.isNaN(Number(v)) ? undefined : Number(v);
   };
   const bbox = (q.get("bbox") ?? "").split(",").map(Number);
+  // Radius mode (search bar: postcode / place + Umkreis) replaces the viewport bbox.
+  const center = (q.get("center") ?? "").split(",").map(Number);
+  const hasCenter = center.length === 2 && center.every(Number.isFinite);
   const args: SearchParcelsArgs = {
-    bbox: bbox.length === 4 && bbox.every(Number.isFinite) ? bbox : undefined,
+    bbox: !hasCenter && bbox.length === 4 && bbox.every(Number.isFinite) ? bbox : undefined,
+    center: hasCenter ? center : undefined,
+    radius_km: hasCenter ? num("radius_km") : undefined,
     asset_class: (q.get("cls") ?? "").split(",").map((c) => CLASS_CODES[c]).filter(Boolean),
     min_m2: num("min_m2"),
     max_m2: num("max_m2"),
@@ -375,6 +380,7 @@ export async function handleSearchApi(request: Request, env: Env): Promise<Respo
     est_land_value_eur: p.est_land_value_eur,
     substation_km: (p.siting as { substations?: { nearest_km: Record<string, number | null> } } | null)
       ?.substations?.nearest_km ?? null,
+    distance_km: p.distance_km ?? null,
   }));
   return Response.json(
     { ok: true, count: parcels.length, parcels, note: res.coverage_note },
@@ -382,7 +388,7 @@ export async function handleSearchApi(request: Request, env: Env): Promise<Respo
   );
 }
 
-const PLACES_VERSION = "2";
+const PLACES_VERSION = "5";
 
 /** GET /map/api/places?q= — search-bar suggestions: parcel ids and our
  * Gemeinde/Gemarkung index. Same answer for everyone, so edge-cached for a

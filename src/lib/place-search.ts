@@ -6,7 +6,7 @@ import { parseParcelId } from "./parcel-id.js";
 import { dbForLand } from "./shards.js";
 
 export interface PlaceHit {
-  kind: "parcel" | "gemeinde" | "gemarkung";
+  kind: "parcel" | "gemeinde" | "gemarkung" | "plz";
   label: string;
   context: string;
   /** [minLng, minLat, maxLng, maxLat] for areas; parcels use center. */
@@ -64,19 +64,20 @@ async function placeHits(env: Env, q: string): Promise<PlaceHit[]> {
   if (key.length < 2) return [];
   const { results } = await env.DB
     .prepare(
-      `SELECT kind, name, context, minx, miny, maxx, maxy, MAX(search_key = ?1) AS exact
+      `SELECT kind, name, context, minx, miny, maxx, maxy, cx, cy, MAX(search_key = ?1) AS exact
        FROM places WHERE search_key >= ?1 AND search_key < ?2
        GROUP BY kind, land, code
-       ORDER BY kind = 'gemeinde' DESC, exact DESC, length(name), name LIMIT ${LIMIT}`,
+       ORDER BY kind = 'plz' DESC, kind = 'gemeinde' DESC, exact DESC, length(name), name LIMIT ${LIMIT}`,
     )
     .bind(key, key + "￿")
-    .all<{ kind: "gemeinde" | "gemarkung"; name: string; context: string;
-           minx: number; miny: number; maxx: number; maxy: number }>();
+    .all<{ kind: "gemeinde" | "gemarkung" | "plz"; name: string; context: string;
+           minx: number; miny: number; maxx: number; maxy: number; cx: number | null; cy: number | null }>();
   return results.map((r) => ({
     kind: r.kind,
     label: r.name,
     context: r.context,
     bbox: [r.minx, r.miny, r.maxx, r.maxy],
+    ...(r.cx !== null && r.cy !== null ? { center: [r.cx, r.cy] as [number, number] } : {}),
   }));
 }
 

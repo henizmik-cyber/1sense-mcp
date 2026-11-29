@@ -36,7 +36,7 @@ export const TOOLS: ToolDef[] = [
     name: "search_parcels",
     annotations: { title: "Search parcels", readOnlyHint: true },
     description:
-      "Search German land parcels (Flurstücke) by city, Kreis or bounding box, filter by asset class, size, Bodenrichtwert, estimated land value and buildings, and sort. Coverage: most of Germany from the Länder's open cadastre data — Bavaria publishes none; the response's coverage_note lists the Länder loaded. Each result carries parcel id, size, location, asset class (the Bodenrichtwert zone's use), Bodenrichtwert, estimated land value (size × BRW, not a price), LoD2 building figures and a map link; parcels >= 0.5 ha also carry siting data (nearest substations by voltage from OpenStreetMap, overlap with protected/water-protection/flood areas, generation capacity within 10 km). Grid connection capacity is not public and is never stated.",
+      "Search German land parcels (Flurstücke) by city, Kreis, bounding box, or radius around a postcode or point, filter by asset class, size, Bodenrichtwert, estimated land value and buildings, and sort. Coverage: most of Germany from the Länder's open cadastre data — Bavaria publishes none; the response's coverage_note lists the Länder loaded. Each result carries parcel id, size, location, asset class (the Bodenrichtwert zone's use), Bodenrichtwert, estimated land value (size × BRW, not a price), LoD2 building figures and a map link; parcels >= 0.5 ha also carry siting data (nearest substations by voltage from OpenStreetMap, overlap with protected/water-protection/flood areas, generation capacity within 10 km). Grid connection capacity is not public and is never stated.",
     schema: {
       city: z
         .string()
@@ -51,6 +51,22 @@ export const TOOLS: ToolDef[] = [
         .length(4)
         .optional()
         .describe("WGS84 bounding box [minLng, minLat, maxLng, maxLat], at most 1° × 1° without city/kreis"),
+      postcode: z
+        .string()
+        .regex(/^\d{5}$/)
+        .optional()
+        .describe('German 5-digit postcode (PLZ), e.g. "51063": radius search around the centre of the postcode area'),
+      center: z
+        .array(z.number())
+        .length(2)
+        .optional()
+        .describe("Radius search centre [lng, lat] in WGS84 (use with radius_km)"),
+      radius_km: z
+        .number()
+        .min(0.05)
+        .max(25)
+        .optional()
+        .describe("Radius in km around `center` or `postcode` (default 5, max 25); results carry distance_km and default to sort distance_asc"),
       asset_class: z
         .array(z.enum(ASSET_CLASSES))
         .optional()
@@ -81,7 +97,7 @@ export const TOOLS: ToolDef[] = [
       sort: z
         .enum(Object.keys(SORTS) as [SortKey, ...SortKey[]])
         .optional()
-        .describe("Sort order, default area_desc; value = estimated land value; substation_asc = nearest substation first; missing values sort last"),
+        .describe("Sort order, default area_desc (distance_asc for radius searches); value = estimated land value; substation_asc = nearest substation first; distance_asc = nearest to the radius centre; missing values sort last"),
       zoning: z
         .string()
         .optional()

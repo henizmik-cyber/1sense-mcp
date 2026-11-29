@@ -101,6 +101,13 @@ a { color: inherit; }
 .s-kind { font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; color: rgba(31,35,34,0.5); flex: none; }
 .s-empty, .s-foot { font-size: 11.5px; color: rgba(31,35,34,0.55); padding: 6px 8px 2px; }
 .s-foot a { color: inherit; }
+.radius { margin-top: 8px; }
+.radius[hidden] { display: none; }
+.radius .r-head { font-size: 12px; color: rgba(31,35,34,0.7); margin-bottom: 5px; display: flex; justify-content: space-between; gap: 6px; }
+.radius .r-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radius .r-x { border: 0; background: none; cursor: pointer; font-size: 15px; line-height: 1; color: rgba(31,35,34,0.55); padding: 0 2px; }
+.radius .r-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.radius .chip { padding: 3px 8px; font-size: 12.5px; }
 
 /* Bottom-left: view switcher + layer chips */
 .controls { bottom: 26px; left: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
@@ -274,6 +281,15 @@ a { color: inherit; }
       aria-label="Suche: Gemarkung, Gemeinde, Adresse oder Flurstückskennzeichen"
       role="combobox" aria-expanded="false" aria-controls="searchList">
     <ul class="s-list" id="searchList" role="listbox" hidden></ul>
+  </div>
+  <div class="radius" id="radiusBar" hidden>
+    <div class="r-head"><span id="radiusLabel">Umkreissuche</span><button class="r-x" id="radiusClear" type="button" aria-label="Umkreis entfernen">×</button></div>
+    <div class="r-chips" role="group" aria-label="Umkreis">
+      <button class="chip" type="button" data-km="1">1 km</button>
+      <button class="chip" type="button" data-km="5">5 km</button>
+      <button class="chip" type="button" data-km="10">10 km</button>
+      <button class="chip" type="button" data-km="25">25 km</button>
+    </div>
   </div>
   <div class="hint" id="zoomHint">Näher heranzoomen, um Flurstücke zu sehen und auszuwählen.</div>
 </header>
@@ -561,7 +577,7 @@ a { color: inherit; }
   maplibregl.addProtocol("pmtiles", protocol.tile);
 
   var PARCEL_MINZOOM = 13;
-  var state = { view: "karte", parcels: true, brw: true, b3d: false, selectedId: null };
+  var state = { view: "karte", parcels: true, brw: true, b3d: false, selectedId: null, radius: null };
 
   fetch("https://tiles.openfreemap.org/styles/liberty")
     .then(function (r) { return r.json(); })
@@ -1132,12 +1148,15 @@ a { color: inherit; }
     // Siting filters live in their own tables (OSM-derived data is kept out
     // of the parcel tiles), so they run as a server search for the view.
     function serverMode() {
-      return num("fSubKm") !== null || Object.keys(fState.excl).some(function (k) { return fState.excl[k]; }) ||
+      return !!state.radius || num("fSubKm") !== null || Object.keys(fState.excl).some(function (k) { return fState.excl[k]; }) ||
         fSort.value === "sub";
     }
     function serverQuery() {
       var b = map.getBounds();
-      var q = ["bbox=" + [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return v.toFixed(5); }).join(",")];
+      var q = state.radius
+        ? ["center=" + state.radius.center[0].toFixed(5) + "," + state.radius.center[1].toFixed(5),
+           "radius_km=" + state.radius.km]
+        : ["bbox=" + [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(function (v) { return v.toFixed(5); }).join(",")];
       var cls = Object.keys(fState.classes).filter(function (k) { return fState.classes[k]; });
       if (cls.length) q.push("cls=" + cls.join(","));
       [["fAreaMin", "min_m2"], ["fAreaMax", "max_m2"], ["fBrwMin", "min_brw"], ["fBrwMax", "max_brw"],
@@ -1149,7 +1168,8 @@ a { color: inherit; }
       if (fState.bldg) q.push("bldg=" + fState.bldg);
       var ex = Object.keys(fState.excl).filter(function (k) { return fState.excl[k]; });
       if (ex.length) q.push("exclude=" + ex.join(","));
-      var sortMap = { v: "value_desc", area_m2: "area_desc", b: "brw_desc", fa: "floor_area_desc", sub: "substation_asc" };
+      var sortMap = { v: "value_desc", area_m2: "area_desc", b: "brw_desc", fa: "floor_area_desc", sub: "substation_asc",
+                      d: "distance_asc" };
       q.push("sort=" + sortMap[fSort.value]);
       return q.join("&");
     }
@@ -1157,7 +1177,7 @@ a { color: inherit; }
       clearTimeout(serverTimer);
       serverTimer = setTimeout(function () {
         var b = map.getBounds();
-        if ((b.getEast() - b.getWest()) * (b.getNorth() - b.getSouth()) > 1) {
+        if (!state.radius && (b.getEast() - b.getWest()) * (b.getNorth() - b.getSouth()) > 1) {
           fResults.innerHTML = '<li class="f-empty">Für Standortfilter näher heranzoomen (max. ca. 70 × 110 km).</li>';
           return;
         }
@@ -1181,7 +1201,7 @@ a { color: inherit; }
               return { id: p.id, u: null, area_m2: p.size_m2, municipality: p.municipality,
                        label: p.asset_class ? ASSET_LABEL[p.asset_class] : null,
                        v: p.est_land_value_eur, b: p.brw_eur_m2,
-                       sub: p.substation_km ? p.substation_km[kv + "kv"] : null };
+                       sub: p.substation_km ? p.substation_km[kv + "kv"] : null, dist: p.distance_km };
             }), data.parcels.length === 100);
           })
           .catch(function () { fResults.innerHTML = '<li class="f-empty">Suche nicht möglich.</li>'; });
@@ -1238,7 +1258,7 @@ a { color: inherit; }
     function renderRows(rows, more) {
       fResults.innerHTML = "";
       if (!rows.length) {
-        fResults.innerHTML = '<li class="f-empty">Keine passenden Flurstücke im Ausschnitt.</li>';
+        fResults.innerHTML = '<li class="f-empty">Keine passenden Flurstücke ' + (state.radius ? "im Umkreis" : "im Ausschnitt") + ".</li>";
         return;
       }
       var key = fSort.value;
@@ -1251,7 +1271,8 @@ a { color: inherit; }
           (p.municipality ? " · " + p.municipality : "");
         var val = document.createElement("span");
         val.className = "r-val";
-        val.textContent = key === "sub" ? (p.sub !== null && p.sub !== undefined ? p.sub.toLocaleString("de-DE") + " km" : "–")
+        val.textContent = key === "d" ? (p.dist !== null && p.dist !== undefined ? p.dist.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " km" : "–")
+          : key === "sub" ? (p.sub !== null && p.sub !== undefined ? p.sub.toLocaleString("de-DE") + " km" : "–")
           : key === "v" ? (p.v ? fmtEuro(p.v) : "–") : key === "b" ? (p.b ? fmtEur(p.b) : "–")
           : key === "fa" ? fmtArea(p.fa) : fmtArea(p.area_m2);
         li.appendChild(main);
@@ -1262,7 +1283,9 @@ a { color: inherit; }
       if (more) {
         var li = document.createElement("li");
         li.className = "f-empty";
-        li.textContent = "Mehr als 100 Treffer im Ausschnitt – Filter verfeinern oder näher heranzoomen.";
+        li.textContent = state.radius
+          ? "Die 100 ersten Treffer im Umkreis – Filter verfeinern oder Umkreis verkleinern."
+          : "Mehr als 100 Treffer im Ausschnitt – Filter verfeinern oder näher heranzoomen.";
         fResults.appendChild(li);
       }
     }
@@ -1340,7 +1363,8 @@ a { color: inherit; }
     map.on("idle", function () {
       if (!filtersEl.hidden && !serverMode()) renderResults();
     });
-    map.on("moveend", function () { if (!filtersEl.hidden && serverMode()) renderResults(); });
+    // Radius results do not depend on the viewport, so panning does not re-query.
+    map.on("moveend", function () { if (!filtersEl.hidden && serverMode() && !state.radius) renderResults(); });
 
     var ZOOM_HINT = zoomHint.textContent;
     function updateZoomHint() {
@@ -1589,7 +1613,7 @@ a { color: inherit; }
     var sInput = document.getElementById("searchInput");
     var sList = document.getElementById("searchList");
     var sTimer = null, sSeq = 0, sItems = [], sActive = -1, sMarker = null;
-    var KIND_LABEL = { parcel: "Flurstück", gemeinde: "Gemeinde", gemarkung: "Gemarkung",
+    var KIND_LABEL = { parcel: "Flurstück", gemeinde: "Gemeinde", gemarkung: "Gemarkung", plz: "PLZ",
                        house: "Adresse", street: "Straße", locality: "Ort", district: "Ortsteil",
                        city: "Ort", county: "Kreis", other: "Ort" };
     function photonHit(f) {
@@ -1611,14 +1635,17 @@ a { color: inherit; }
       function done() {
         if (seq !== sSeq) return;
         var names = {};
-        ours.forEach(function (h) { if (h.kind === "gemeinde") names[h.label.toLowerCase()] = 1; });
+        ours.forEach(function (h) {
+          if (h.kind === "gemeinde" || h.kind === "plz") names[h.label.toLowerCase()] = 1;
+        });
         var seen = {};
         var extra = osm.filter(function (h) {
           // OSM often has an address twice (entrance node + building).
           var k = h.label + "|" + h.context;
           if (!h.label || seen[k]) return false;
           seen[k] = 1;
-          return !((h.kind === "city" || h.kind === "county") && names[h.label.toLowerCase()]);
+          if (names[h.label.toLowerCase()] && h.kind !== "house" && h.kind !== "street") return false;
+          return true;
         });
         renderSuggestions(ours.concat(extra), pending > 0, q);
       }
@@ -1649,10 +1676,12 @@ a { color: inherit; }
         return;
       }
       var html = items.map(function (h, i) {
-        var label = h.kind === "parcel" ? formatId(h.id) : h.label;
+        var label = h.kind === "parcel" ? formatId(h.id)
+          : h.kind === "plz" ? h.label + " — " + h.context : h.label;
+        var ctx = h.kind === "plz" ? "" : h.context;
         return '<li class="s-item' + (i === sActive ? " active" : "") + '" role="option" data-i="' + i + '">' +
           '<div class="s-main"><div class="s-label">' + esc(label) + "</div>" +
-          (h.context ? '<div class="s-ctx">' + esc(h.context) + "</div>" : "") + "</div>" +
+          (ctx ? '<div class="s-ctx">' + esc(ctx) + "</div>" : "") + "</div>" +
           '<span class="s-kind">' + esc(KIND_LABEL[h.kind] || "Ort") + "</span></li>";
       }).join("");
       if (!items.length) html = '<li class="s-empty">' + (loading ? "Suche …" : "Nichts gefunden.") + "</li>";
@@ -1671,7 +1700,8 @@ a { color: inherit; }
     function chooseSuggestion(h) {
       if (!h) return;
       closeSuggestions();
-      sInput.value = h.kind === "parcel" ? formatId(h.id) : h.label + (h.context ? ", " + h.context : "");
+      sInput.value = h.kind === "parcel" ? formatId(h.id)
+        : h.kind === "plz" ? h.label + " " + h.context : h.label + (h.context ? ", " + h.context : "");
       sInput.blur();
       if (sMarker) { sMarker.remove(); sMarker = null; }
       if (h.kind === "parcel") {
@@ -1679,6 +1709,11 @@ a { color: inherit; }
         map.once("moveend", function () { selectParcel(h.id); });
         return;
       }
+      // Any place can be the centre of a radius search; a postcode starts one.
+      var c = h.center || (h.bbox ? [(h.bbox[0] + h.bbox[2]) / 2, (h.bbox[1] + h.bbox[3]) / 2] : null);
+      if (c) offerRadius(c, h.kind === "plz" ? h.label + " " + h.context : h.label);
+      if (h.kind === "plz") { setRadius(state.radius ? state.radius.km : 5); return; }
+      if (state.radius) { setRadius(state.radius.km); return; }
       if (h.bbox && h.kind !== "house") {
         map.fitBounds([[h.bbox[0], h.bbox[1]], [h.bbox[2], h.bbox[3]]], { padding: 50, maxZoom: 17 });
         return;
@@ -1727,6 +1762,72 @@ a { color: inherit; }
       chooseSuggestion(sItems[Number(li.getAttribute("data-i"))]);
     });
     sInput.addEventListener("blur", function () { setTimeout(closeSuggestions, 150); });
+
+    // ---- Umkreissuche: circle around the chosen place; the filter card's
+    // results come from /map/api/search with center + radius_km.
+    var radiusBar = document.getElementById("radiusBar");
+    var radiusLabel = document.getElementById("radiusLabel");
+    var radiusPick = null;
+    function offerRadius(center, label) {
+      radiusPick = { center: center, label: label };
+      radiusLabel.textContent = "Umkreis um " + label;
+      radiusBar.hidden = false;
+      markRadiusChips();
+    }
+    function markRadiusChips() {
+      Array.prototype.forEach.call(radiusBar.querySelectorAll(".chip"), function (b) {
+        b.classList.toggle("active", !!state.radius && Number(b.getAttribute("data-km")) === state.radius.km);
+      });
+    }
+    function circleFeature(center, km) {
+      var dLat = km / 110.574, dLng = km / (111.32 * Math.cos(center[1] * Math.PI / 180)), ring = [];
+      for (var i = 0; i <= 72; i++) {
+        var a = (i / 72) * 2 * Math.PI;
+        ring.push([center[0] + dLng * Math.cos(a), center[1] + dLat * Math.sin(a)]);
+      }
+      return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } };
+    }
+    function ensureRadiusLayers() {
+      if (map.getSource("radius")) return;
+      map.addSource("radius", { type: "geojson", data: EMPTY_FC });
+      map.addLayer({ id: "radius-fill", type: "fill", source: "radius",
+                     paint: { "fill-color": "#C05B2E", "fill-opacity": 0.05 } });
+      map.addLayer({ id: "radius-line", type: "line", source: "radius",
+                     paint: { "line-color": "#C05B2E", "line-width": 1.6, "line-dasharray": [3, 2] } });
+    }
+    function setRadius(km) {
+      if (!radiusPick) return;
+      state.radius = { center: radiusPick.center, km: km };
+      ensureRadiusLayers();
+      map.getSource("radius").setData(circleFeature(radiusPick.center, km));
+      var dLat = km / 110.574, dLng = km / (111.32 * Math.cos(radiusPick.center[1] * Math.PI / 180));
+      map.fitBounds([[radiusPick.center[0] - dLng, radiusPick.center[1] - dLat],
+                     [radiusPick.center[0] + dLng, radiusPick.center[1] + dLat]], { padding: 40, maxZoom: 16 });
+      if (!fSort.querySelector('option[value="d"]')) {
+        var o = document.createElement("option");
+        o.value = "d";
+        o.textContent = "Entfernung, nächstes zuerst";
+        fSort.insertBefore(o, fSort.firstChild);
+      }
+      fSort.value = "d";
+      markRadiusChips();
+      filtersEl.hidden = false;
+      chipFilter.classList.add("active");
+      applyFilters();
+    }
+    function clearRadius() {
+      state.radius = null;
+      radiusPick = null;
+      radiusBar.hidden = true;
+      if (map.getSource("radius")) map.getSource("radius").setData(EMPTY_FC);
+      var o = fSort.querySelector('option[value="d"]');
+      if (o) { if (fSort.value === "d") fSort.value = "v"; o.remove(); }
+      applyFilters();
+    }
+    Array.prototype.forEach.call(radiusBar.querySelectorAll(".chip"), function (b) {
+      b.addEventListener("click", function () { setRadius(Number(b.getAttribute("data-km"))); });
+    });
+    document.getElementById("radiusClear").addEventListener("click", clearRadius);
 
     document.getElementById("panelClose").addEventListener("click", closePanel);
     document.addEventListener("keydown", function (e) {
