@@ -531,6 +531,16 @@ def iter_gml_features(pattern: str, tags: set[str]):
                 el.clear(keep_tail=True)
 
 
+# rechtscharakter values that are NOT binding Festsetzungen. Everything else
+# is kept: "Festsetzung", the XPlanung 4.x spelling "Festsetzung BPlan", and
+# "Unbekannt" — a BP_BaugebietsTeilFlaeche is a Festsetzung by object type;
+# legacy plans just leave the attribute unset.
+NOT_BINDING = {
+    "Hinweis", "NachrichtlicheUebernahme", "Vermerk", "Kennzeichnung",
+    "Darstellung",
+}
+
+
 def run_xplansyn(out: Out, src: str, srs_epsg: int = 25832) -> None:
     """xPlanBox XPlanSynWFS Länder (HH, SH, HB, ST): BP_Plan +
     BP_BaugebietsTeilFlaeche joined via xplanMgrPlanId. Only zones with
@@ -547,8 +557,8 @@ def run_xplansyn(out: Out, src: str, srs_epsg: int = 25832) -> None:
             out.skipped += 1
             continue
         charakter = own_text(el, {"rechtscharakterWert"})
-        if charakter and charakter != "Festsetzung":
-            continue  # nachrichtliche Übernahmen etc. are not Festsetzungen
+        if charakter in NOT_BINDING:
+            continue  # Hinweise, nachrichtliche Übernahmen etc. are not Festsetzungen
         geom = gml_geometry(el)
         if geom is None:
             out.skipped += 1

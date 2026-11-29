@@ -41,7 +41,7 @@ const SOURCES: Source[] = [
   { land: "Europa (Copernicus)", data: "Satellitenbild für kleine Maßstäbe (Sentinel-2, 10 m)", credit: "Europäische Union, enthält veränderte Copernicus-Sentinel-Daten, bereitgestellt durch das BKG", license: "Copernicus-Datennutzung (frei)", licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" },
   { land: "Bund (BKG)", data: "Gemeinde- und Kreisnamen (Verwaltungsgebiete VG250), Umriss Bayern", credit: "© GeoBasis-DE / BKG 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   // Bauleitpläne (Zoning-Layer; vollständiges Verzeichnis: docs/zoning-inventory.md)
-  { land: "Hamburg", data: "Bauleitpläne (XPlanung, Festsetzungen)", credit: "Freie und Hansestadt Hamburg, Behörde für Stadtentwicklung und Wohnen", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Hamburg", data: "Bauleitpläne (XPlanung; Festsetzungen für ca. 70 % der Pläne)",credit: "Freie und Hansestadt Hamburg, Behörde für Stadtentwicklung und Wohnen", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Schleswig-Holstein", data: "Bauleitpläne (XPlanung, Festsetzungen; nur an die Landesplattform gelieferte Pläne)", credit: "© GDI-SH / Gemeinden", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Bremen", data: "Bauleitpläne (XPlanung; überwiegend Umringe)", credit: "Stadtgemeinde Bremen, Die Senatorin für Bau, Mobilität und Stadtentwicklung", license: "CC-BY", licenseUrl: CC_BY },
   { land: "Sachsen-Anhalt", data: "Bauleitpläne (XPlanung, Festsetzungen)", credit: "GDI-LSA", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },

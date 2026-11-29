@@ -94,6 +94,28 @@ describe("get_zoning", () => {
     expect(body.coverage).toBe("not-covered");
   });
 
+  it("names content vs boundary Länder in the coverage note", async () => {
+    const payload = await dispatchTool(freshCtx(), toolDef("get_zoning"), {
+      lat: 53.55,
+      lng: 10.0,
+    });
+    const note = (payload.body as ToolSuccess<unknown>).coverage_note ?? "";
+    expect(note).toMatch(/vectorized plan content.*Hamburg/);
+    expect(note).toMatch(/Sachsen-Anhalt/);
+    expect(note).toMatch(/plan boundaries with links.*Nordrhein-Westfalen/);
+  });
+
+  it("explains Bavaria's license restriction instead of a bare miss", async () => {
+    const payload = await dispatchTool(freshCtx(), toolDef("get_zoning"), {
+      lat: 48.137, // München
+      lng: 11.575,
+    });
+    const body = payload.body as ToolSuccess<ZoningData>;
+    expect(body.ok).toBe(true);
+    expect(body.data.plans).toEqual([]);
+    expect(body.coverage_note).toMatch(/CC BY-ND/);
+  });
+
   it("has honest annotations and never returns person names", async () => {
     const def = toolDef("get_zoning");
     expect(def.annotations.readOnlyHint).toBe(true);

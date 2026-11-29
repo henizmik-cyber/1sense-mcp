@@ -17,7 +17,7 @@ Hard rule everywhere: missing content is stated as missing, never guessed.
 | Land | Vector source | Depth | License | Plans (live count) |
 |---|---|---|---|---|
 | 01 SH | XPlanSynWFS sh.xplanungsplattform.de | **Festsetzungen** (vectorized plans only) | dl-de/by-2.0 (© GDI-SH / Gemeinden) | 791 BP (3,915 Teilflächen) |
-| 02 HH | XPlanSynWFS hh.xplan.diplanung.de (+ OGC API api.hamburg.de) | **Festsetzungen, fully digitized** | dl-de/by-2.0 (FHH, BSW) | 3,049 BP (23,162 Teilflächen) |
+| 02 HH | XPlanSynWFS hh.xplan.diplanung.de (+ OGC API api.hamburg.de) | **Festsetzungen** for ~69% of plans (rest boundary + scan) | dl-de/by-2.0 (FHH, BSW) | 3,049 BP (23,162 Teilflächen) |
 | 03 NI | none statewide | — (per-Kommune services only; FNP via PlanDigital, dl-de/zero-2.0) | — | — |
 | 04 HB | XPlanSynWFS hb.xplanungsplattform.de | mixed: mostly boundaries + scans, 412 Teilflächen vectorized | CC-BY (Stadtgemeinde Bremen) | 1,491 BP |
 | 05 NRW | OGC API ogc-api.nrw.de/inspire-lu-bplan + nightly GeoPackage | boundaries + per-plan PDF links | dl-de/by-2.0 (NOT zero — verified in the API's license link) | 74,966 (69,431 BP) |
@@ -56,7 +56,11 @@ objects). Everything else is Layer 2.
   the open license.
 - Docs: per-plan PDFs via xplan-dokumente-api, raster/vector WMS per plan id.
 
-### 02 Hamburg — content (fully digitized)
+### 02 Hamburg — content (~69% of plans vectorized)
+- Reputedly "fully digitized"; in the open WFS 2,111 of 3,049 plans carry
+  BaugebietsTeilflächen, the other 938 (mostly older plans) are outline +
+  scan only. Many legacy plans set Z/GFZ rather than GRZ (GRZ filled on ~33%
+  of zones) — absent values stay NULL.
 - WFS: `https://hh.xplan.diplanung.de/xplansyn-wfs/services/xplansynwfs`
   — BP_Plan 3,049, BP_BaugebietsTeilFlaeche 23,162. OGC API twin (GeoJSON):
   `https://api.hamburg.de/datasets/v1/xplan` (247 collections).

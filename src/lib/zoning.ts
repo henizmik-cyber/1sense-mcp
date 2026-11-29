@@ -19,10 +19,10 @@ import { LAND_NAMES } from "./coverage.js";
  * with the source + license line returned with each answer. Verified live
  * 2026-11-29 — see docs/zoning-inventory.md. */
 export const ZONING_CONTENT_LANDS: Record<string, string> = {
-  "01": "XPlanung Schleswig-Holstein, © GDI-SH / Gemeinden (dl-de/by-2.0) — only plans delivered to the Landesplattform",
-  "02": "XPlanungsdaten Hamburg, Freie und Hansestadt Hamburg, BSW (dl-de/by-2.0) — fully digitized",
-  "04": "XPlanung Bremen, Stadtgemeinde Bremen, SBMS (CC-BY) — most plans boundary+scan, few vectorized",
-  "15": "XPlanung Sachsen-Anhalt, GDI-LSA (dl-de/zero-2.0) — mix of fully and partly vectorized plans",
+  "01": "XPlanung Schleswig-Holstein, © GDI-SH / Gemeinden (dl-de/by-2.0) — only plans delivered to the Landesplattform (791); 676 with Festsetzungen",
+  "02": "XPlanungsdaten Hamburg, Freie und Hansestadt Hamburg, BSW (dl-de/by-2.0) — 2,111 of 3,049 plans with Festsetzungen, the rest boundary+scan",
+  "04": "XPlanung Bremen, Stadtgemeinde Bremen, SBMS (CC-BY) — 56 of 1,491 plans with Festsetzungen, the rest boundary+scan",
+  "15": "XPlanung Sachsen-Anhalt, GDI-LSA (dl-de/zero-2.0) — 5,117 of 5,702 plans with Festsetzungen",
 };
 
 /** Länder with plan BOUNDARIES loaded (Geltungsbereich + name + link only). */
