@@ -34,6 +34,7 @@ from datetime import datetime
 from pathlib import Path
 
 from common import NdjsonWriter, SqlChunkWriter, round_coords, write_geojson
+from derive_attributes import tie_rank
 
 BRW_COLUMNS = [
     "zone_id", "brw_eur_m2", "stand", "nutzungsart", "entwicklungszustand",
@@ -89,6 +90,11 @@ class Out:
         self.tiles = NdjsonWriter(out / "tiles" / f"brw_{land}.ndjson")
         self.seen: dict[str, int] = {}
         self.geoms_written: set[str] = set()
+        # The map shape of the outline being written: consecutive values on
+        # the same outline (a stack) keep the best-ranked use, see
+        # derive_attributes.tie_rank (building land before farmland before
+        # forest) — the same choice the parcel attributes make.
+        self.pending: tuple[str, float, dict, dict] | None = None
         self.count = 0
         self.skipped = 0
 
@@ -129,13 +135,23 @@ class Out:
             write_geojson(self.out / "r2" / geom_key,
                           {"type": "Feature", "properties": {"zone_id": geom_id},
                            "geometry": geometry})
-            # Map shows the zone's first-listed value; the panel/tool list all.
-            self.tiles.add({"zone_id": geom_id, "brw_eur_m2": round(brw, 2),
+            # Map shows one value per outline; the panel/tool list all.
+            self.flush_pending()
+            self.pending = (geom_key, tie_rank(nutzung), {"zone_id": geom_id, "brw_eur_m2": round(brw, 2),
                             "nutzungsart": nutzung, "stand": stand}, geometry)
+        elif self.pending and self.pending[0] == geom_key and tie_rank(nutzung) < self.pending[1]:
+            self.pending = (geom_key, tie_rank(nutzung), {"zone_id": geom_id, "brw_eur_m2": round(brw, 2),
+                            "nutzungsart": nutzung, "stand": stand}, self.pending[3])
         self.count += 1
+
+    def flush_pending(self) -> None:
+        if self.pending:
+            self.tiles.add(self.pending[2], self.pending[3])
+            self.pending = None
 
     def close(self) -> None:
         files = self.sql.close()
+        self.flush_pending()
         self.tiles.close()
         print(f"Done ({self.land}): {self.count} BRW rows -> {files} SQL file(s)"
               + (f", {self.skipped} skipped (no value/geometry)" if self.skipped else ""))

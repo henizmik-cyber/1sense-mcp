@@ -5,7 +5,12 @@ already ingested (no new sources):
                        interior point falls in (BRW-zone use, not the parcel's
                        actual use — ALKIS "tatsächliche Nutzung" is a later
                        upgrade). Null where no open BRW zone covers it.
-  brw_eur_m2, brw_stand  that zone's value (first-listed, as on the map)
+  brw_eur_m2, brw_stand  that zone's value. Smallest containing zone wins;
+                       zones sharing one outline (stacked uses, e.g. Acker /
+                       Grünland / Wald in Rheinland-Pfalz) are ranked
+                       building land > public > Acker > Grünland > other
+                       farmland > other > forest, since the parcel's actual
+                       use is not in the open data
   est_land_value_eur   area_m2 × brw_eur_m2 (an estimate, not a price)
   bldg_count           LoD2 buildings whose interior point lies in the parcel
   bldg_footprint_m2    their summed footprint
@@ -59,6 +64,19 @@ KEYWORDS = [  # long labels some city sources use
     ("gemischt", "mixed"), ("kerngebiet", "mixed"), ("wohn", "residential"),
     ("gewerb", "commercial"), ("industrie", "commercial"), ("sonder", "special"),
 ]
+# Tie-break between zones with the same outline (see the docstring).
+TIE_RANK = {"residential": 0, "mixed": 0, "commercial": 0, "special": 0, "public": 1,
+            "agricultural": 2.2, "other": 3, "forest": 4}
+
+
+def tie_rank(code: str | None) -> float:
+    cls = use_class(code)
+    if cls is None:
+        return 5
+    head = re.split(r"[/\-]", code.strip().upper())[0]
+    return {"A": 2.0, "GR": 2.1}.get(head, TIE_RANK.get(cls, 3)) if cls == "agricultural" else TIE_RANK.get(cls, 3)
+
+
 SHORT = {"residential": "w", "mixed": "m", "commercial": "g", "special": "s",
          "public": "p", "agricultural": "a", "forest": "f", "other": "x"}
 
@@ -121,10 +139,12 @@ def main() -> None:
     brw_file = TILES / f"brw{sfx}.ndjson"
     if brw_file.exists():
         zprops, zgeoms = read_features(brw_file)
-        zarea = shapely.area(zgeoms)
+        zarea = np.round(shapely.area(zgeoms), 12)
+        zrank = np.array([tie_rank(zp.get("nutzungsart")) for zp in zprops])
         tree = shapely.STRtree(zgeoms)
         pi, zi = tree.query(pts, predicate="within")
-        order = np.lexsort((zarea[zi], pi))  # per parcel, smallest zone first
+        # per parcel: smallest zone first; same outline -> tie rank
+        order = np.lexsort((zrank[zi], zarea[zi], pi))
         pi, zi = pi[order], zi[order]
         first = np.ones(len(pi), bool)
         first[1:] = pi[1:] != pi[:-1]
