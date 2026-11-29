@@ -261,6 +261,11 @@ def process_job(job: dict, out_dir: str, default_epsg: int) -> tuple[str, int, s
         for attempt in range(1, 7):
             try:
                 with requests.get(job["url"], timeout=(30, 300), headers=UA, stream=True) as r:
+                    if r.status_code == 404 and job.get("may_be_absent"):
+                        # Grid-derived lists (SN, BW) include cells with no
+                        # buildings; record them as done so re-runs skip them.
+                        out_path.write_text("", encoding="utf-8")
+                        return name, 0, None
                     r.raise_for_status()
                     with open(tmp, "wb") as fh:
                         for chunk in r.iter_content(1 << 20):
@@ -406,6 +411,65 @@ def list_sl() -> list[dict]:
             for s in range(0, total, page)]
 
 
+def _grid_cells_over_land(land: str, epsg: int, size_km: int, e_odd: bool) -> list[tuple[int, int]]:
+    """2 km cells (lower-left corner in km) that intersect the Land's VG250
+    outline. Sachsen's tiles sit on even eastings, Baden-Württemberg's on odd
+    ones; northings are even in both."""
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    lan = gpd.read_file("downloads/vg250/vg250_ebenen_0101/DE_VG250.gpkg", layer="vg250_lan")
+    poly = lan[lan["AGS"].astype(str).str[:2] == land].to_crs(epsg).geometry.union_all()
+    minx, miny, maxx, maxy = (v / 1000 for v in poly.bounds)
+    e0 = int(minx) - 2
+    e0 += (e0 % 2 == 0) == e_odd  # align parity
+    n0 = int(miny) - 2
+    n0 -= n0 % 2
+    cells = []
+    for e in range(e0, int(maxx) + 2, size_km):
+        for n in range(n0, int(maxy) + 2, size_km):
+            if poly.intersects(box(e * 1000, n * 1000, (e + size_km) * 1000, (n + size_km) * 1000)):
+                cells.append((e, n))
+    return cells
+
+
+def list_sn() -> list[dict]:
+    """Sachsen: batch-download page config gives the URL pattern, 2 km
+    packages and a run-length list of cells known not to exist."""
+    html_text = requests.get("https://www.geodaten.sachsen.de/batch-download-4719.html",
+                              timeout=120, headers=UA).text
+    i = html_text.index('"LoD2_CityGML":{')
+    start = html_text.index("{", i)
+    depth = 0
+    for j in range(start, len(html_text)):
+        depth += {"{": 1, "}": -1}.get(html_text[j], 0)
+        if depth == 0:
+            break
+    prod = json.loads(html_text[start:j + 1])
+    cne = prod.get("computed_not_existing", [])
+    missing = set()
+    for cell, run in zip(cne[0::2], cne[1::2]):  # id = E_km*10000 + N_km, runs go north
+        for k in range(run):
+            missing.add((cell // 10000, cell % 10000 + 2 * k))
+    share = prod["share_id"]
+    jobs = []
+    for e, n in _grid_cells_over_land("14", 25833, 2, e_odd=False):
+        if (e, n) in missing:
+            continue
+        fname = f"lod2_33{e}_{n}_2_sn_citygml.zip"
+        jobs.append({"url": f"https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/{share}/{fname}",
+                     "name": fname, "may_be_absent": True})
+    return jobs
+
+
+def list_bw() -> list[dict]:
+    """Baden-Württemberg: 2 km zips LoD2_32_<E>_<N>_2_bw.zip (odd eastings),
+    each holding four 1 km CityGML files; cells without data return 404."""
+    return [{"url": f"https://opengeodata.lgl-bw.de/data/lod2/LoD2_32_{e}_{n}_2_bw.zip",
+             "name": f"LoD2_32_{e}_{n}_2_bw.zip", "may_be_absent": True}
+            for e, n in _grid_cells_over_land("08", 25832, 2, e_odd=True)]
+
+
 def list_fixed(urls: list[str]) -> list[dict]:
     return [{"url": u, "name": u.rsplit("/", 1)[-1]} for u in urls]
 
@@ -416,6 +480,8 @@ def list_he() -> list[dict]:
     base = ("https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"
             "?path=" + requests.utils.quote("3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2"))
     top = requests.get(base + "&navigation=all", timeout=120, headers=UA).json()
+    # ensure_ascii=False everywhere: with the default, "ä" became a literal
+    # "ä" in the extracted URLs and every download 404'd.
     kreise = sorted(set(re.findall(r'"name"\s*:\s*"([^"]+)"', json.dumps(top, ensure_ascii=False))))
     jobs: dict[str, dict] = {}
     for kreis in kreise:
@@ -428,9 +494,13 @@ def list_he() -> list[dict]:
             except Exception:  # noqa: BLE001
                 break
             new = 0
-            for uri in re.findall(r'"uri"\s*:\s*"([^"]+\.zip)"', json.dumps(data)):
+            for uri in re.findall(r'"uri"\s*:\s*"([^"]+\.zip)"',
+                                  json.dumps(data, ensure_ascii=False)):
                 full = uri if uri.startswith("http") else "https://gds.hessen.de" + uri
                 key = full.rsplit("/", 1)[-1]
+                if "PKT_" in key:
+                    continue  # Kreis package = same buildings as its Gemeinde files
+                full = requests.utils.requote_uri(full)
                 if key not in jobs:
                     jobs[key] = {"url": full, "name": f"{kreis}_{key}"}
                     new += 1
@@ -449,6 +519,8 @@ LANDS = {
          "https://gdi2.geo.bremen.de/inspire/download/LoD/data/LOD2_CITYGML_BHV.zip"]), 25832),
     "06": ("Hessen", list_he, 25832),
     "07": ("Rheinland-Pfalz", list_rp, 25832),
+    "08": ("Baden-Württemberg", list_bw, 25832),
+    "14": ("Sachsen", list_sn, 25833),
     "09": ("Bayern", list_by, 25832),
     "10": ("Saarland (INSPIRE BU-3D)", list_sl, 4326),
     "11": ("Berlin", list_be, 25833),
