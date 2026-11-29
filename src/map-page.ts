@@ -106,8 +106,11 @@ a { color: inherit; }
 .radius .r-head { font-size: 12px; color: rgba(31,35,34,0.7); margin-bottom: 5px; display: flex; justify-content: space-between; gap: 6px; }
 .radius .r-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .radius .r-x { border: 0; background: none; cursor: pointer; font-size: 15px; line-height: 1; color: rgba(31,35,34,0.55); padding: 0 2px; }
-.radius .r-chips { display: flex; gap: 4px; flex-wrap: wrap; }
-.radius .chip { padding: 3px 8px; font-size: 12.5px; }
+.radius .r-slider { display: flex; align-items: center; gap: 10px; }
+.radius input[type=range] { flex: 1; min-width: 0; accent-color: #C05B2E; margin: 0; }
+.radius .r-val { font-family: var(--font-small); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 54px; text-align: right; }
+.radius .r-note { font-size: 11px; color: rgba(31,35,34,0.55); margin-top: 3px; }
+.radius .r-note[hidden] { display: none; }
 
 /* Bottom-left: view switcher + layer chips */
 .controls { bottom: 26px; left: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
@@ -284,12 +287,11 @@ a { color: inherit; }
   </div>
   <div class="radius" id="radiusBar" hidden>
     <div class="r-head"><span id="radiusLabel">Umkreissuche</span><button class="r-x" id="radiusClear" type="button" aria-label="Umkreis entfernen">×</button></div>
-    <div class="r-chips" role="group" aria-label="Umkreis">
-      <button class="chip" type="button" data-km="1">1 km</button>
-      <button class="chip" type="button" data-km="5">5 km</button>
-      <button class="chip" type="button" data-km="10">10 km</button>
-      <button class="chip" type="button" data-km="25">25 km</button>
+    <div class="r-slider">
+      <input type="range" id="radiusRange" min="0" max="1000" step="1" value="304" aria-label="Umkreis in Kilometern" aria-valuetext="5 km">
+      <span class="r-val" id="radiusVal">5 km</span>
     </div>
+    <div class="r-note" id="radiusNote" hidden>Über 25 km nach Entfernung sortiert.</div>
   </div>
   <div class="hint" id="zoomHint">Näher heranzoomen, um Flurstücke zu sehen und auszuwählen.</div>
 </header>
@@ -1772,12 +1774,24 @@ a { color: inherit; }
       radiusPick = { center: center, label: label };
       radiusLabel.textContent = "Umkreis um " + label;
       radiusBar.hidden = false;
-      markRadiusChips();
+      showRadiusValue(state.radius ? state.radius.km : 5);
     }
-    function markRadiusChips() {
-      Array.prototype.forEach.call(radiusBar.querySelectorAll(".chip"), function (b) {
-        b.classList.toggle("active", !!state.radius && Number(b.getAttribute("data-km")) === state.radius.km);
-      });
+    // Slider 0..1000 on a log scale: 1 km .. 200 km, fine steps at the low end.
+    var radiusRange = document.getElementById("radiusRange");
+    var radiusVal = document.getElementById("radiusVal");
+    var radiusNote = document.getElementById("radiusNote");
+    var R_MAX = 200, R_WIDE = 25;
+    function sliderToKm(v) {
+      var km = Math.pow(R_MAX, v / 1000);
+      return km < 10 ? Math.round(km * 2) / 2 : Math.round(km);
+    }
+    function kmToSlider(km) { return Math.round(Math.log(Math.max(km, 1)) / Math.log(R_MAX) * 1000); }
+    function fmtKm(km) { return km.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " km"; }
+    function showRadiusValue(km) {
+      radiusRange.value = String(kmToSlider(km));
+      radiusVal.textContent = fmtKm(km);
+      radiusRange.setAttribute("aria-valuetext", fmtKm(km));
+      radiusNote.hidden = km <= R_WIDE;
     }
     function circleFeature(center, km) {
       var dLat = km / 110.574, dLng = km / (111.32 * Math.cos(center[1] * Math.PI / 180)), ring = [];
@@ -1809,8 +1823,10 @@ a { color: inherit; }
         o.textContent = "Entfernung, nächstes zuerst";
         fSort.insertBefore(o, fSort.firstChild);
       }
+      // Over 25 km only nearest-first scales (the API enforces it too).
+      Array.prototype.forEach.call(fSort.options, function (o) { o.disabled = km > R_WIDE && o.value !== "d"; });
       fSort.value = "d";
-      markRadiusChips();
+      showRadiusValue(km);
       filtersEl.hidden = false;
       chipFilter.classList.add("active");
       applyFilters();
@@ -1822,10 +1838,20 @@ a { color: inherit; }
       if (map.getSource("radius")) map.getSource("radius").setData(EMPTY_FC);
       var o = fSort.querySelector('option[value="d"]');
       if (o) { if (fSort.value === "d") fSort.value = "v"; o.remove(); }
+      Array.prototype.forEach.call(fSort.options, function (x) { x.disabled = false; });
       applyFilters();
     }
-    Array.prototype.forEach.call(radiusBar.querySelectorAll(".chip"), function (b) {
-      b.addEventListener("click", function () { setRadius(Number(b.getAttribute("data-km"))); });
+    // Dragging previews the circle; releasing runs the search.
+    radiusRange.addEventListener("input", function () {
+      var km = sliderToKm(Number(radiusRange.value));
+      radiusVal.textContent = fmtKm(km);
+      radiusNote.hidden = km <= R_WIDE;
+      if (radiusPick && map.getSource("radius")) {
+        map.getSource("radius").setData(circleFeature(radiusPick.center, km));
+      }
+    });
+    radiusRange.addEventListener("change", function () {
+      setRadius(sliderToKm(Number(radiusRange.value)));
     });
     document.getElementById("radiusClear").addEventListener("click", clearRadius);
 

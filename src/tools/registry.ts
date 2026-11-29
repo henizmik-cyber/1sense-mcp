@@ -64,9 +64,9 @@ export const TOOLS: ToolDef[] = [
       radius_km: z
         .number()
         .min(0.05)
-        .max(25)
+        .max(200)
         .optional()
-        .describe("Radius in km around `center` or `postcode` (default 5, max 25); results carry distance_km and default to sort distance_asc"),
+        .describe("Radius in km around `center` or `postcode` (default 5, max 200); results carry distance_km and default to sort distance_asc; above 25 km only distance_asc is allowed (all filters still apply)"),
       asset_class: z
         .array(z.enum(ASSET_CLASSES))
         .optional()

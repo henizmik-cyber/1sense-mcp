@@ -51,7 +51,7 @@ describe("search_parcels radius / postcode", () => {
 
   it("caps the radius and rejects unknown postcodes or a centre outside Germany", async () => {
     const res = await searchParcels(makeCtx(env), { center: C, radius_km: 500 });
-    expect(res.ok && res.coverage_note).toContain("Radius 25 km");
+    expect(res.ok && res.coverage_note).toContain("Radius 200 km");
     expect((await searchParcels(makeCtx(env), { postcode: "00000" })).ok).toBe(false);
     expect((await searchParcels(makeCtx(env), { center: [2.35, 48.85] })).ok).toBe(false);
   });
@@ -59,6 +59,15 @@ describe("search_parcels radius / postcode", () => {
   it("honours an explicit sort over the distance default", async () => {
     const ps = parcels(await searchParcels(makeCtx(env), { center: C, radius_km: 7, sort: "area_desc" }));
     expect(ps).toHaveLength(5);
+  });
+
+  it("wide radius: nearest-first only, filters still apply", async () => {
+    const bad = await searchParcels(makeCtx(env), { center: C, radius_km: 100, sort: "value_desc" });
+    expect(bad.ok).toBe(false);
+    expect(!bad.ok && bad.error.message).toContain("nearest first");
+    const near = parcels(await searchParcels(makeCtx(env), { center: C, radius_km: 200, limit: 2 }));
+    expect(near.map((p) => p.id)).toEqual(["16888800100001", "16888800100002"]);
+    expect(parcels(await searchParcels(makeCtx(env), { center: C, radius_km: 200, min_m2: 5000 }))).toHaveLength(0);
   });
 
   it("serves radius mode on the map search endpoint", async () => {

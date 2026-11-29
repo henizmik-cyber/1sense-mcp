@@ -150,8 +150,10 @@ export type SortKey = keyof typeof SORTS;
 /** Largest bbox searched without a city/Kreis: 1° × 1° (~70 × 110 km). */
 const MAX_BBOX_DEG2 = 1;
 /** Radius search around a point or postcode centre. */
-export const MAX_RADIUS_KM = 25;
+export const MAX_RADIUS_KM = 200;
 const DEFAULT_RADIUS_KM = 5;
+/** Above this radius, results are nearest-first only. */
+export const WIDE_RADIUS_KM = 25;
 const KM_PER_DEG_LAT = 110.574;
 
 export interface SearchParcelsArgs {
@@ -350,9 +352,29 @@ export async function searchParcels(
   const [sortColBase, sortDir] = SORTS[sort];
   const sortCol = sort === "substation_asc" ? distCol : sortColBase;
 
+  // Wide circles (> 25 km) hold millions of parcels: only nearest-first
+  // scales there (it widens step by step and stops at `limit` hits). Sorting
+  // a third of Germany by value or area would need per-column indexes.
+  if (radiusKm !== null && radiusKm > WIDE_RADIUS_KM && sort !== "distance_asc") {
+    return err(
+      "invalid_arguments",
+      `Radius searches above ${WIDE_RADIUS_KM} km are sorted nearest first (sort distance_asc); sort ${sort} works up to ${WIDE_RADIUS_KM} km. All filters apply at any radius.`,
+    );
+  }
+  const orderBy = `${sortCol} IS NULL, ${sortCol} ${sortDir}`;
+  // Big parcels in a wide circle: few rows pass the size filter shard-wide
+  // (~100k >= 5 ha per shard), so walk the size index instead of the
+  // centroid index, which would visit every parcel in the circle.
+  const sizeIndexFrom = (r: number) =>
+    r > WIDE_RADIUS_KM && (args.min_m2 ?? 0) >= 50_000
+      ? select.replace("FROM parcels p", "FROM parcels p INDEXED BY idx_parcels_area")
+      : select;
+
   // Parcels are sharded by Länder group: fan the search out and merge.
   const key = (r: ParcelRow) => (r as unknown as Record<string, number | null>)[sortCol];
+  let failedShards = 0;
   const runAt = async (r: number | null): Promise<ParcelRow[]> => {
+    failedShards = 0;
     const rc = r === null ? { conds: [], binds: [] } : radiusClause(r);
     const perShard = await Promise.all(
       targets.map(({ db, names }) => {
@@ -366,14 +388,18 @@ export async function searchParcels(
           b.push(args.city.trim(), args.city.trim());
         }
         b.push(...rc.binds, ...binds, limit);
-        const sql = `${select} WHERE ${conds.join(" AND ")}
-           ORDER BY ${sortCol} IS NULL, ${sortCol} ${sortDir} LIMIT ?`;
+        const sql = `${r === null ? select : sizeIndexFrom(r)} WHERE ${conds.join(" AND ")}
+           ORDER BY ${orderBy} LIMIT ?`;
         return db
           .prepare(sql)
           .bind(...b)
           .all<ParcelRow>()
           .then((res) => res.results)
-          .catch(() => [] as ParcelRow[]);
+          .catch((e: unknown) => {
+            console.error("search_parcels shard query failed", String(e).slice(0, 300));
+            failedShards++;
+            return [] as ParcelRow[];
+          });
       }),
     );
     return perShard
@@ -394,7 +420,8 @@ export async function searchParcels(
   if (radiusKm === null) {
     results = await runAt(null);
   } else if (sort === "distance_asc") {
-    for (const r of [radiusKm / 16, radiusKm / 4, radiusKm].filter((x, i, a) => x >= 0.5 || i === a.length - 1)) {
+    const steps = [1, 3, 10, 25, 50, 100, 200].filter((x) => x < radiusKm).concat([radiusKm]);
+    for (const r of steps) {
       results = await runAt(r);
       if (results.length >= limit) break;
     }
@@ -423,6 +450,11 @@ export async function searchParcels(
   if (siting) {
     notes.push(
       `Siting filters apply to parcels of at least 0.5 ha only. ${CAPACITY_NOTE} Substation distances derive from OpenStreetMap (ODbL) and can miss unmapped or untagged substations; protected-area data is not for planning purposes.`,
+    );
+  }
+  if (failedShards > 0) {
+    notes.push(
+      "Part of the search area could not be searched in time (too many parcels); results may be incomplete. Use a smaller radius or add filters (size, asset class, value).",
     );
   }
   if (center && radiusKm !== null) {
