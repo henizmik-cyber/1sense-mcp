@@ -22,6 +22,7 @@ import {
 } from "../lib/geo.js";
 import { parseParcelId } from "../lib/parcel-id.js";
 import { dbForLand } from "../lib/shards.js";
+import { orderStacked } from "../lib/brw-rank.js";
 
 interface BrwRow {
   zone_id: string;
@@ -151,6 +152,9 @@ export async function getBodenrichtwert(
     );
   }
 
+  // Stacked uses on one outline: building land first, forest last (same
+  // choice as the map and the parcel attributes).
+  matches.splice(0, matches.length, ...orderStacked(matches));
   const land = matches[0].land ?? "05";
   return ok(
     coverageStatusForLand(land),

@@ -713,22 +713,7 @@ a { color: inherit; }
         attribution: "Flurkarte Bayern (Bild): © Bayerische Vermessungsverwaltung, CC BY 4.0"
       });
 
-      // Rheinland-Pfalz publishes Bodenrichtwerte openly only as a map image
-      // (VBORIS Basisdienst, dl-de/by-2.0): values are readable as labels in
-      // the image, but there is no data for the panel or the tools.
-      map.addSource("rp-brw", {
-        type: "raster",
-        // 512 px tiles: the service burns its copyright line into every image
-        // and cuts labels at image edges — bigger tiles mean both far less often.
-        tiles: ["https://geo5.service24.rlp.de/wms/RLP_VBORISFREE2026.fcgi?" +
-                WMS.replace("WIDTH=256&HEIGHT=256", "WIDTH=512&HEIGHT=512") +
-                "&LAYERS=RLP_1,RLP_0"],
-        tileSize: 512, bounds: [6.102, 48.957, 8.518, 50.952], minzoom: 16, maxzoom: 19,
-        attribution: "Bodenrichtwerte RLP (Bild): ©GeoBasis-DE / LVermGeoRP (2026), dl-de/by-2-0, " +
-                     '<a href="http://www.lvermgeo.rlp.de">www.lvermgeo.rlp.de</a> [Daten bearbeitet]'
-      });
-
-      // Sachsen likewise: the BORIS WMS image is free to use and embed
+      // Sachsen publishes Bodenrichtwerte openly only as a map image: the BORIS WMS image is free to use and embed
       // ("erlaubnis- und gebührenfrei"); the zone data is a paid extract.
       map.addSource("sn-brw", {
         type: "raster",
@@ -750,9 +735,10 @@ a { color: inherit; }
       });
       map.addSource("brw", {
         type: "vector",
-        url: "pmtiles://" + origin + "/map/tiles/brw_v2.pmtiles",
-        attribution: 'Bodenrichtwerte: amtliche Gutachterausschüsse der Länder; Stadt Leipzig, Stadt Chemnitz 2026, ' +
-                     'Landeshauptstadt Dresden; (c) Stadt Trier (2026) / dl-de/by-2-0, www.trier.de'
+        url: "pmtiles://" + origin + "/map/tiles/brw_v3.pmtiles",
+        attribution: 'Bodenrichtwerte: amtliche Gutachterausschüsse der Länder; ©GeoBasis-DE / LVermGeoRP (2026), ' +
+                     'dl-de/by-2-0, <a href="http://www.lvermgeo.rlp.de">www.lvermgeo.rlp.de</a> [Daten bearbeitet]; ' +
+                     'Stadt Leipzig, Stadt Chemnitz 2026, Landeshauptstadt Dresden'
       });
       // Stromnetz: OpenStreetMap (ODbL), its own tileset — kept apart from the
       // cadastral data. Siting: BfN/BfG areas and MaStR generation.
@@ -771,7 +757,7 @@ a { color: inherit; }
       }
       map.addSource("parcels", {
         type: "vector",
-        url: "pmtiles://" + origin + "/map/tiles/parcels_v4.pmtiles",
+        url: "pmtiles://" + origin + "/map/tiles/parcels_v5.pmtiles",
         promoteId: "id",
         attribution: 'Flurstücke: ALKIS © GeoBasis-DE / Vermessungsverwaltungen der Länder, © GeoBasis-DE / BKG · <a href="/map/quellen">Quellen &amp; Lizenzen</a>'
       });
@@ -843,14 +829,6 @@ a { color: inherit; }
         });
       });
 
-      map.addLayer({
-        id: "rp-brw-layer",
-        type: "raster",
-        source: "rp-brw",
-        minzoom: 16,
-        layout: { visibility: "none" },
-        paint: { "raster-opacity": 0.6 }
-      });
 
       map.addLayer({
         id: "sn-brw-layer",
@@ -1053,7 +1031,6 @@ a { color: inherit; }
     }).concat([
       { layer: "dop-layer", bounds: [5.69, 50.26, 9.69, 52.58], sat: true },
       { layer: "by-parcels-layer", bounds: [8.966, 47.26, 13.85, 50.574], sat: false },
-      { layer: "rp-brw-layer", bounds: [6.102, 48.957, 8.518, 50.952], sat: false, brw: true },
       { layer: "sn-brw-layer", bounds: [11.87, 50.17, 15.04, 51.69], sat: false, brw: true }
     ]);
     // Bavaria's box reaches west to 8.97°E and would switch its layers on in
@@ -1551,7 +1528,7 @@ a { color: inherit; }
         }
       } else if (data.brw_unavailable) {
         var brwLand = String(p.id || "").slice(0, 2);
-        html += factRow("Bodenrichtwert", brwLand === "07" || brwLand === "14"
+        html += factRow("Bodenrichtwert", brwLand === "14"
           ? "nur als Kartenbild (ab Zoom 16 in der Karte)"
           : "nicht offen veröffentlicht");
       }

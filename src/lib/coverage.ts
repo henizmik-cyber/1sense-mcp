@@ -52,6 +52,7 @@ export const BRW_LANDS: Record<string, string> = {
   "04": "2026-01-01", // Bremen (incl. Bremerhaven, served by LGLN)
   "05": "2026-01-01", // Nordrhein-Westfalen
   "06": "2026-01-01", // Hessen — 2026 values from the BORIS WMS onto the open 2024 zones; ~22% of zones keep 2024 (each zone states its Stand)
+  "07": "2026-01-01", // Rheinland-Pfalz — rebuilt from the open BORIS RP map service (outlines + GetFeatureInfo, dl-de/by-2.0)
   "11": "2026-01-01", // Berlin
   "12": "2026-01-01", // Brandenburg
   "13": "2026-01-01", // Mecklenburg-Vorpommern (OGC API, CC BY 4.0)
@@ -66,7 +67,6 @@ export const BRW_LANDS: Record<string, string> = {
  */
 export const BRW_NOT_OPEN: Record<string, string> = {
   "01": "Schleswig-Holstein publishes Bodenrichtwerte for viewing only (DANord viewer); there is no open dataset.",
-  "07": "Rheinland-Pfalz publishes Bodenrichtwerte openly only as a map image (shown on 1sensedata.com/map from zoom 16); the data itself is a paid service.",
   "08": "Baden-Württemberg has no Land-wide open Bodenrichtwert dataset (BORIS-BW is a viewer; licensing is per Gutachterausschuss).",
   "09": "Bayern provides Bodenrichtwerte only as paid extracts.",
   "10": "Saarland's Bodenrichtwerte may be viewed but not reused (BORIS Saarland terms).",
@@ -80,6 +80,7 @@ export const BRW_SOURCES: Record<string, string> = {
   "04": "BORIS.NI (Bremen), © GDI-NI (dl-de/by-2.0)",
   "05": "BORIS-NRW (dl-de/zero-2.0)",
   "06": "BORIS-Hessen (dl-de/zero-2.0); zone shapes from the 2024 dataset, values from the 2026 BORIS service where the zone is unchanged — check each zone's stand",
+  "07": "©GeoBasis-DE / LVermGeoRP (2026), dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet] — rebuilt from the open BORIS map service; zones the service could not answer unambiguously are left out",
   "11": "Bodenrichtwerte Berlin (dl-de/zero-2.0)",
   "12": "BORIS Brandenburg, © GeoBasis-DE/LGB (dl-de/by-2.0)",
   "13": "BORIS.MV, Gutachterausschüsse Mecklenburg-Vorpommern (CC BY 4.0)",
@@ -93,9 +94,6 @@ export const BRW_SOURCES: Record<string, string> = {
  * each. Keyed by Land, then by the municipality stored with the zones.
  */
 export const BRW_CITIES: Record<string, Record<string, string>> = {
-  "07": {
-    Trier: "Bodenrichtwerte Trier, (c) Stadt Trier 2026 / dl-de/by-2-0, www.trier.de",
-  },
   "14": {
     Leipzig: "Bodenrichtwerte Stadt Leipzig (dl-de/by-2.0)",
     Chemnitz: "Bodenrichtwerte Stadt Chemnitz, 2026 (dl-de/by-2.0)",

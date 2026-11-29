@@ -13,9 +13,9 @@ Germany.
   `coverage: "not-available"`); Länder are added as their data is loaded (see
   `INGESTED_LANDS` in `src/lib/coverage.ts`). Bodenrichtwerte only where a Land
   publishes them openly: NRW, Niedersachsen, Bremen, Hamburg, Hessen (2026, partly 2024),
-  Berlin, Brandenburg, Mecklenburg-Vorpommern,
-  Sachsen-Anhalt, Thüringen, plus the cities Leipzig, Chemnitz, Dresden (2024)
-  and Trier, which publish their own. Every response states its coverage; for
+  Rheinland-Pfalz (rebuilt from the open BORIS map service), Berlin, Brandenburg,
+  Mecklenburg-Vorpommern, Sachsen-Anhalt, Thüringen, plus the cities Leipzig,
+  Chemnitz and Dresden (2024), which publish their own. Every response states its coverage; for
   Länder without open Bodenrichtwerte it says why. City search matches official
   Gemeinde names with or without suffix ("Hannover" finds "Hannover,
   Landeshauptstadt").
