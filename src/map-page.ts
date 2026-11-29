@@ -176,6 +176,36 @@ a { color: inherit; }
 }
 .locked-cta:hover { opacity: 0.92; }
 
+/* Filter card (opens from the Filter chip) */
+.filters { top: 14px; left: 280px; width: 320px; max-height: calc(100% - 140px); overflow-y: auto; padding: 14px 16px 16px; }
+.filters[hidden] { display: none; }
+.filters h3 { font-family: var(--font-text); font-size: 18px; font-weight: 600; margin: 0 0 2px; }
+.filters .sub { font-size: 12px; color: rgba(31,35,34,0.6); margin-bottom: 8px; }
+.f-group { border-top: 1px solid rgba(31,35,34,0.09); padding: 9px 0 7px; }
+.f-label { font-size: 12px; font-weight: 500; color: rgba(31,35,34,0.7); margin-bottom: 6px; display: flex; justify-content: space-between; }
+.f-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.f-chips .chip { padding: 4px 10px; font-size: 12px; }
+.f-range { display: flex; gap: 6px; align-items: center; font-size: 12px; color: rgba(31,35,34,0.6); }
+.f-range input, .f-sort { width: 100%; font-family: var(--font-small); font-size: 13px; padding: 5px 7px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink); }
+.f-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
+.f-link { border: 0; background: none; font-family: var(--font-small); font-size: 12.5px; color: rgba(31,35,34,0.65); text-decoration: underline; cursor: pointer; padding: 0; }
+.chip.lock { color: rgba(31,35,34,0.55); border-style: dashed; }
+.chip.lock svg { vertical-align: -1px; margin-right: 4px; }
+.f-locked-msg { font-size: 12.5px; line-height: 1.45; background: var(--sand-100); border: 1px solid var(--sand-400); border-radius: 8px; padding: 9px 11px; margin-top: 8px; }
+.f-locked-msg[hidden] { display: none; }
+.f-locked-msg a { color: var(--accent); font-weight: 600; }
+.f-results { list-style: none; margin: 4px 0 0; padding: 0; }
+.f-results li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(31,35,34,0.07); font-size: 12.5px; cursor: pointer; }
+.f-results li:hover { color: var(--accent); }
+.f-results .r-main { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-results .r-val { font-weight: 500; white-space: nowrap; }
+.f-empty { font-size: 12.5px; color: rgba(31,35,34,0.55); padding: 4px 0; }
+.f-note { font-size: 11px; color: rgba(31,35,34,0.5); margin-top: 8px; line-height: 1.4; }
+.chip.has-filter { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 719px) {
+  .filters { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
+}
+
 /* MapLibre chrome in our look */
 .maplibregl-ctrl-group { border-radius: 8px; box-shadow: var(--shadow); }
 .maplibregl-ctrl-attrib { font-family: var(--font-small); font-size: 11px; }
@@ -224,6 +254,7 @@ a { color: inherit; }
     <button id="chipParcels" class="chip active" type="button"><span class="dot"></span>Flurstücke</button>
     <button id="chipBrw" class="chip active" type="button"><span class="dot"></span>Bodenrichtwerte</button>
     <button id="chip3d" class="chip" type="button"><span class="dot"></span>3D</button>
+    <button id="chipFilter" class="chip" type="button">Filter</button>
   </div>
 </div>
 
@@ -231,6 +262,70 @@ a { color: inherit; }
   <div class="legend-title">Bodenrichtwert (€/m²)</div>
   <div id="legendRows"></div>
 </div>
+
+<aside class="card filters" id="filters" hidden aria-label="Filter">
+  <button class="panel-close" id="filtersClose" type="button" aria-label="Schließen">×</button>
+  <h3>Filter</h3>
+  <div class="sub">Markiert passende Flurstücke im Kartenausschnitt (ab Zoom 13).</div>
+  <div class="f-group">
+    <div class="f-label">Nutzung <span title="Nutzungsart der Bodenrichtwertzone, nicht die tatsächliche Nutzung">(BRW-Zone)</span></div>
+    <div class="f-chips" id="fClasses">
+      <button class="chip" type="button" data-u="w">Wohnen</button>
+      <button class="chip" type="button" data-u="m">Gemischt</button>
+      <button class="chip" type="button" data-u="g">Gewerbe</button>
+      <button class="chip" type="button" data-u="s">Sondergebiet</button>
+      <button class="chip" type="button" data-u="p">Gemeinbedarf</button>
+      <button class="chip" type="button" data-u="a">Landwirtschaft</button>
+      <button class="chip" type="button" data-u="f">Wald</button>
+      <button class="chip" type="button" data-u="x">Sonstige</button>
+    </div>
+  </div>
+  <div class="f-group">
+    <div class="f-label">Fläche (m²)</div>
+    <div class="f-range"><input id="fAreaMin" inputmode="numeric" placeholder="min"> – <input id="fAreaMax" inputmode="numeric" placeholder="max"></div>
+  </div>
+  <div class="f-group">
+    <div class="f-label">Bodenrichtwert (€/m²)</div>
+    <div class="f-range"><input id="fBrwMin" inputmode="numeric" placeholder="min"> – <input id="fBrwMax" inputmode="numeric" placeholder="max"></div>
+  </div>
+  <div class="f-group">
+    <div class="f-label">Bodenwert geschätzt (€) <span title="Fläche × Bodenrichtwert – eine Schätzung, kein Preis">ⓘ</span></div>
+    <div class="f-range"><input id="fValMin" inputmode="numeric" placeholder="min"> – <input id="fValMax" inputmode="numeric" placeholder="max"></div>
+  </div>
+  <div class="f-group">
+    <div class="f-label">Bebauung (3D-Gebäudemodelle)</div>
+    <div class="f-chips" id="fBldg">
+      <button class="chip active" type="button" data-b="">Alle</button>
+      <button class="chip" type="button" data-b="1">Bebaut</button>
+      <button class="chip" type="button" data-b="0">Unbebaut</button>
+    </div>
+  </div>
+  <div class="f-group">
+    <div class="f-label">Eigentümer <span>Early Access</span></div>
+    <div class="f-chips" id="fLocked">
+      <button class="chip lock" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Eigentümertyp</button>
+      <button class="chip lock" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Objektgesellschaft (SPV)</button>
+      <button class="chip lock" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Portfoliogröße</button>
+      <button class="chip lock" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Registerstatus</button>
+    </div>
+    <div class="f-locked-msg" id="fLockedMsg" hidden>Eigentümerfilter – Gesellschaftsform, Objektgesellschaften, Portfolios und Registerstatus – sind Teil des Early Access. <a href="https://1sensedata.com/access">Early Access anfordern</a></div>
+  </div>
+  <div class="f-group">
+    <div class="f-label">Sortierung im Ausschnitt</div>
+    <select class="f-sort" id="fSort">
+      <option value="v">Bodenwert geschätzt, absteigend</option>
+      <option value="area_m2">Fläche, absteigend</option>
+      <option value="b">Bodenrichtwert, absteigend</option>
+      <option value="fa">Geschossfläche geschätzt, absteigend</option>
+    </select>
+    <ul class="f-results" id="fResults"></ul>
+  </div>
+  <div class="f-actions">
+    <button class="f-link" id="fReset" type="button">Zurücksetzen</button>
+    <button class="chip lock" id="fExport" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Liste exportieren (CSV)</button>
+  </div>
+  <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Saarland und Thüringen noch nicht verfügbar.</div>
+</aside>
 
 <aside class="card panel" id="panel" hidden aria-label="Flurstück-Details">
   <button class="panel-close" id="panelClose" type="button" aria-label="Schließen">×</button>
@@ -692,6 +787,16 @@ a { color: inherit; }
           "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.3, 17, 1.4]
         }
       });
+      // Parcels matching the filter card (tile attributes u/b/v/bc/fa).
+      map.addLayer({
+        id: "parcel-match",
+        type: "fill",
+        source: "parcels",
+        "source-layer": "parcels",
+        layout: { visibility: "none" },
+        filter: ["==", ["get", "id"], ""],
+        paint: { "fill-color": "#C05B2E", "fill-opacity": 0.32 }
+      });
       map.addLayer({
         id: "parcel-selected",
         type: "line",
@@ -822,7 +927,7 @@ a { color: inherit; }
       });
       ["brw-fill", "brw-line"].forEach(function (id) {
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis(state.brw));
-      });
+      });      applyFilters();
     }
     chipParcels.addEventListener("click", function () {
       state.parcels = !state.parcels; syncLayers();
@@ -844,6 +949,125 @@ a { color: inherit; }
         map.easeTo({ pitch: 0, duration: 600 });
       }
     });
+
+    // ---- Filter card: tints matching parcels and lists the top ones in view.
+    // Works on the tile attributes (u class, b BRW, v land value, bc buildings,
+    // fa floor area), so filtering costs no API calls.
+    var filtersEl = document.getElementById("filters");
+    var chipFilter = document.getElementById("chipFilter");
+    var fResults = document.getElementById("fResults");
+    var fSort = document.getElementById("fSort");
+    var fState = { classes: {}, bldg: "" };
+    var CLASS_LABEL = { w: "Wohnen", m: "Gemischt", g: "Gewerbe", s: "Sondergebiet", p: "Gemeinbedarf",
+                        a: "Landwirtschaft", f: "Wald", x: "Sonstige" };
+    function num(id) {
+      var v = document.getElementById(id).value.replace(/\./g, "").replace(",", ".").trim();
+      return v === "" || isNaN(Number(v)) ? null : Number(v);
+    }
+    function filterExpr() {
+      var all = ["all"];
+      var cls = Object.keys(fState.classes).filter(function (k) { return fState.classes[k]; });
+      if (cls.length) all.push(["in", ["get", "u"], ["literal", cls]]);
+      [["fAreaMin", "area_m2", ">="], ["fAreaMax", "area_m2", "<="], ["fBrwMin", "b", ">="],
+       ["fBrwMax", "b", "<="], ["fValMin", "v", ">="], ["fValMax", "v", "<="]].forEach(function (r) {
+        var v = num(r[0]);
+        if (v !== null) all.push(["all", ["has", r[1]], [r[2], ["get", r[1]], v]]);
+      });
+      if (fState.bldg === "1") all.push(["all", ["has", "bc"], [">", ["get", "bc"], 0]]);
+      if (fState.bldg === "0") all.push(["all", ["has", "bc"], ["==", ["get", "bc"], 0]]);
+      return all.length > 1 ? all : null;
+    }
+    function fmtEuro(v) {
+      return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " €";
+    }
+    function renderResults() {
+      fResults.innerHTML = "";
+      if (!map.getLayer("parcel-match") || map.getZoom() < 13) {
+        fResults.innerHTML = '<li class="f-empty">Zum Auflisten näher heranzoomen.</li>';
+        return;
+      }
+      var expr = filterExpr();
+      var feats = map.queryRenderedFeatures({ layers: [expr ? "parcel-match" : "parcel-fill"] });
+      var seen = {}, rows = [];
+      feats.forEach(function (f) {
+        var p = f.properties || {};
+        if (!p.id || seen[p.id]) return;
+        seen[p.id] = true;
+        rows.push(p);
+      });
+      var key = fSort.value;
+      rows = rows.filter(function (p) { return p[key] !== undefined && p[key] !== null; })
+        .sort(function (a, b) { return b[key] - a[key]; }).slice(0, 20);
+      if (!rows.length) {
+        fResults.innerHTML = '<li class="f-empty">Keine passenden Flurstücke im Ausschnitt.</li>';
+        return;
+      }
+      rows.forEach(function (p) {
+        var li = document.createElement("li");
+        var main = document.createElement("span");
+        main.className = "r-main";
+        main.textContent = (p.u ? CLASS_LABEL[p.u] + " · " : "") + fmtArea(p.area_m2) +
+          (p.municipality ? " · " + p.municipality : "");
+        var val = document.createElement("span");
+        val.className = "r-val";
+        val.textContent = key === "v" ? fmtEuro(p.v) : key === "b" ? fmtEur(p.b)
+          : key === "fa" ? fmtArea(p.fa) : fmtArea(p.area_m2);
+        li.appendChild(main);
+        li.appendChild(val);
+        li.addEventListener("click", function () { selectParcel(p.id); });
+        fResults.appendChild(li);
+      });
+    }
+    function applyFilters() {
+      var expr = filterExpr();
+      chipFilter.classList.toggle("has-filter", !!expr);
+      if (map.getLayer("parcel-match")) {
+        map.setFilter("parcel-match", expr || ["==", ["get", "id"], ""]);
+        map.setLayoutProperty("parcel-match", "visibility", expr && state.parcels ? "visible" : "none");
+      }
+      if (!filtersEl.hidden) renderResults();
+    }
+    chipFilter.addEventListener("click", function () {
+      filtersEl.hidden = !filtersEl.hidden;
+      chipFilter.classList.toggle("active", !filtersEl.hidden);
+      if (!filtersEl.hidden) renderResults();
+    });
+    document.getElementById("filtersClose").addEventListener("click", function () {
+      filtersEl.hidden = true;
+      chipFilter.classList.remove("active");
+    });
+    document.querySelectorAll("#fClasses .chip").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var u = b.getAttribute("data-u");
+        fState.classes[u] = !fState.classes[u];
+        b.classList.toggle("active", fState.classes[u]);
+        applyFilters();
+      });
+    });
+    document.querySelectorAll("#fBldg .chip").forEach(function (b) {
+      b.addEventListener("click", function () {
+        fState.bldg = b.getAttribute("data-b");
+        document.querySelectorAll("#fBldg .chip").forEach(function (o) { o.classList.toggle("active", o === b); });
+        applyFilters();
+      });
+    });
+    ["fAreaMin", "fAreaMax", "fBrwMin", "fBrwMax", "fValMin", "fValMax"].forEach(function (id) {
+      document.getElementById(id).addEventListener("change", applyFilters);
+    });
+    fSort.addEventListener("change", renderResults);
+    document.querySelectorAll("#fLocked .chip, #fExport").forEach(function (b) {
+      b.addEventListener("click", function () { document.getElementById("fLockedMsg").hidden = false; });
+    });
+    document.getElementById("fReset").addEventListener("click", function () {
+      fState = { classes: {}, bldg: "" };
+      document.querySelectorAll("#fClasses .chip").forEach(function (b) { b.classList.remove("active"); });
+      document.querySelectorAll("#fBldg .chip").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-b") === ""); });
+      ["fAreaMin", "fAreaMax", "fBrwMin", "fBrwMax", "fValMin", "fValMax"].forEach(function (id) {
+        document.getElementById(id).value = "";
+      });
+      applyFilters();
+    });
+    map.on("moveend", function () { if (!filtersEl.hidden) renderResults(); });
 
     var ZOOM_HINT = zoomHint.textContent;
     function updateZoomHint() {

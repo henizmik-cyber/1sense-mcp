@@ -53,6 +53,20 @@ def search_keys(name: str) -> list[str]:
     return keys
 
 
+KREIS_PREFIX = re.compile(r"^(landkreis|kreisfreie stadt|stadtkreis|kreis|region|"
+                          r"städteregion|regionalverband|bezirk) ")
+
+
+def kreis_keys(name: str) -> list[str]:
+    """'Landkreis Region Hannover' -> also 'region hannover', 'hannover'."""
+    keys = [normalize(name)]
+    while True:
+        bare = KREIS_PREFIX.sub("", keys[-1])
+        if bare == keys[-1] or not bare:
+            return keys
+        keys.append(bare)
+
+
 def parse_values_line(line: str) -> list[str | None] | None:
     line = line.strip()
     if not line.startswith("("):
@@ -91,6 +105,7 @@ def main() -> None:
     args = ap.parse_args()
 
     munis: set[tuple[str, str]] = set()
+    kreise: set[tuple[str, str, str]] = set()  # (land, kreis, municipality)
     gem_names: dict[tuple[str, str], Counter] = defaultdict(Counter)
     missing: Counter = Counter()
     dirs = sorted(p for p in OUT.iterdir() if p.is_dir() and (p.name == "sql" or (p.name.startswith("sql-") and p.name[4:].isdigit())))
@@ -104,6 +119,8 @@ def main() -> None:
                     land, gnr, gname, muni = row[1], row[2], row[3], row[7]
                     if muni:
                         munis.add((land, muni))
+                        if row[8]:
+                            kreise.add((land, row[8], muni))
                     if gname:
                         gem_names[(land, gnr)][gname] += 1
                     else:
@@ -122,6 +139,14 @@ def main() -> None:
         f"({q(land)}, {q(nr)}, {q(c.most_common(1)[0][0])})"
         for (land, nr), c in sorted(gem_names.items())
     ]
+    k_rows = sorted(
+        f"({q(land)}, {q(kreis)}, {q(muni)}, {q(k)})"
+        for land, kreis, muni in kreise for k in kreis_keys(kreis)
+    )
+    write_chunks(
+        "kreise",
+        "INSERT OR REPLACE INTO kreise (land, kreis, municipality, search_key) VALUES", k_rows,
+    )
     nm = write_chunks(
         "municipalities",
         "INSERT OR REPLACE INTO municipalities (land, name, search_key) VALUES", m_rows,

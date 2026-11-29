@@ -15,7 +15,7 @@ import {
 import { mapLink } from "../lib/geo.js";
 import { parseParcelId } from "../lib/parcel-id.js";
 import { allParcelDbs, dbForLand } from "../lib/shards.js";
-import { fillGemarkungNames, resolveMunicipalities } from "../lib/places.js";
+import { fillGemarkungNames, resolveKreis, resolveMunicipalities } from "../lib/places.js";
 import { parcelGeometry } from "../lib/geometry.js";
 
 interface ParcelRow {
@@ -36,6 +36,15 @@ interface ParcelRow {
   maxx: number | null;
   maxy: number | null;
   geometry_key: string | null;
+  // Derived filter attributes (migration 0004 main / 0002 shards).
+  use_class?: string | null;
+  brw_eur_m2?: number | null;
+  brw_stand?: string | null;
+  est_land_value_eur?: number | null;
+  bldg_count?: number | null;
+  bldg_footprint_m2?: number | null;
+  bldg_floor_area_m2?: number | null;
+  bldg_height_m?: number | null;
 }
 
 export interface ParcelSummary {
@@ -45,6 +54,19 @@ export interface ParcelSummary {
   kreis: string | null;
   gemarkung: string | null;
   flur: string;
+  /** Use of the Bodenrichtwert zone the parcel lies in, not its actual use. */
+  asset_class: string | null;
+  brw_eur_m2: number | null;
+  brw_stand: string | null;
+  /** area × Bodenrichtwert: an estimate, not a price. */
+  est_land_value_eur: number | null;
+  /** From LoD2 3D buildings; null where the Land has no LoD2 data loaded. */
+  buildings: {
+    count: number;
+    footprint_m2: number;
+    est_floor_area_m2: number;
+    max_height_m: number;
+  } | null;
   centroid: { lat: number; lng: number } | null;
   map_link: string | null;
 }
@@ -58,6 +80,19 @@ function toSummary(row: ParcelRow): ParcelSummary {
     kreis: row.kreis,
     gemarkung: row.gemarkung_name ?? row.gemarkung_nr,
     flur: row.flur,
+    asset_class: row.use_class ?? null,
+    brw_eur_m2: row.brw_eur_m2 ?? null,
+    brw_stand: row.brw_stand ?? null,
+    est_land_value_eur: row.est_land_value_eur ?? null,
+    buildings:
+      row.bldg_count === null || row.bldg_count === undefined
+        ? null
+        : {
+            count: row.bldg_count,
+            footprint_m2: row.bldg_footprint_m2 ?? 0,
+            est_floor_area_m2: row.bldg_floor_area_m2 ?? 0,
+            max_height_m: row.bldg_height_m ?? 0,
+          },
     centroid: hasCentroid
       ? { lat: row.centroid_lat as number, lng: row.centroid_lng as number }
       : null,
@@ -67,23 +102,71 @@ function toSummary(row: ParcelRow): ParcelSummary {
   };
 }
 
+export const ASSET_CLASSES = [
+  "residential",
+  "mixed",
+  "commercial",
+  "special",
+  "public",
+  "agricultural",
+  "forest",
+  "other",
+] as const;
+
+/** Sort keys -> column, direction. NULLs always sort last. */
+export const SORTS = {
+  area_desc: ["area_m2", "DESC"],
+  area_asc: ["area_m2", "ASC"],
+  brw_desc: ["brw_eur_m2", "DESC"],
+  brw_asc: ["brw_eur_m2", "ASC"],
+  value_desc: ["est_land_value_eur", "DESC"],
+  value_asc: ["est_land_value_eur", "ASC"],
+  floor_area_desc: ["bldg_floor_area_m2", "DESC"],
+  floor_area_asc: ["bldg_floor_area_m2", "ASC"],
+} as const;
+export type SortKey = keyof typeof SORTS;
+
+/** Largest bbox searched without a city/Kreis: 1° × 1° (~70 × 110 km). */
+const MAX_BBOX_DEG2 = 1;
+
 export interface SearchParcelsArgs {
   city?: string;
+  kreis?: string;
   bbox?: number[];
   min_m2?: number;
   max_m2?: number;
+  asset_class?: string[];
+  min_brw_eur_m2?: number;
+  max_brw_eur_m2?: number;
+  min_land_value_eur?: number;
+  max_land_value_eur?: number;
+  min_floor_area_m2?: number;
+  max_floor_area_m2?: number;
+  has_building?: boolean;
+  sort?: SortKey;
   zoning?: string;
   limit?: number;
 }
+
+const RANGES: [keyof SearchParcelsArgs, string, ">=" | "<="][] = [
+  ["min_m2", "area_m2", ">="],
+  ["max_m2", "area_m2", "<="],
+  ["min_brw_eur_m2", "brw_eur_m2", ">="],
+  ["max_brw_eur_m2", "brw_eur_m2", "<="],
+  ["min_land_value_eur", "est_land_value_eur", ">="],
+  ["max_land_value_eur", "est_land_value_eur", "<="],
+  ["min_floor_area_m2", "bldg_floor_area_m2", ">="],
+  ["max_floor_area_m2", "bldg_floor_area_m2", "<="],
+];
 
 export async function searchParcels(
   ctx: ToolContext,
   args: SearchParcelsArgs,
 ): Promise<Envelope<unknown>> {
-  if (!args.city && !args.bbox) {
+  if (!args.city && !args.bbox && !args.kreis) {
     return err(
       "invalid_arguments",
-      "Provide either `city` (e.g. \"Köln\") or `bbox` [minLng, minLat, maxLng, maxLat].",
+      "Provide `city` (e.g. \"Köln\"), `kreis` (e.g. \"Region Hannover\") or `bbox` [minLng, minLat, maxLng, maxLat].",
     );
   }
   if (args.bbox && args.bbox.length !== 4) {
@@ -92,22 +175,48 @@ export async function searchParcels(
       "`bbox` must be [minLng, minLat, maxLng, maxLat] in WGS84.",
     );
   }
+  if (args.bbox && !args.city && !args.kreis) {
+    const [minLng, minLat, maxLng, maxLat] = args.bbox;
+    if ((maxLng - minLng) * (maxLat - minLat) > MAX_BBOX_DEG2) {
+      return err(
+        "invalid_arguments",
+        "`bbox` is too large (max 1° × 1°, about 70 × 110 km). Narrow it, or search by `city` or `kreis`.",
+      );
+    }
+  }
+  const sort: SortKey = args.sort && args.sort in SORTS ? args.sort : "area_desc";
+  const classes = (args.asset_class ?? []).filter((c) =>
+    (ASSET_CLASSES as readonly string[]).includes(c),
+  );
 
-  if (args.city) {
-    const verdict = coverageForCity(args.city);
+  for (const place of [args.city, args.kreis]) {
+    if (!place) continue;
+    const verdict = coverageForCity(place);
     if (verdict) {
       return ok(verdict.coverage, { count: 0, parcels: [] }, verdict.note);
     }
   }
 
-  // City: resolve to the exact stored Gemeinde names (suffix-proof, e.g.
-  // "Hannover" -> "Hannover, Landeshauptstadt") and search only the shards
-  // that hold them, through the municipality index. Unknown names fall back
-  // to the old case-insensitive Gemeinde/Gemarkung match on every shard.
+  // City / Kreis: resolve to the exact stored Gemeinde names (suffix-proof,
+  // e.g. "Hannover" -> "Hannover, Landeshauptstadt"; a Kreis -> its
+  // Gemeinden) and search only the shards that hold them, through the
+  // municipality index. An unknown city falls back to the old
+  // case-insensitive Gemeinde/Gemarkung match on every shard.
   let targets: { db: D1Database; names: string[] | null }[] =
     allParcelDbs(ctx.env).map((db) => ({ db, names: null }));
-  if (args.city) {
-    const matches = await resolveMunicipalities(ctx.env, args.city).catch(() => []);
+  let unresolvedKreis = false;
+  const place = args.city ?? args.kreis;
+  if (place) {
+    let matches = args.city
+      ? await resolveMunicipalities(ctx.env, args.city).catch(() => [])
+      : await resolveKreis(ctx.env, args.kreis as string).catch(() => []);
+    if (args.city && args.kreis && matches.length > 0) {
+      // Both given: the city, restricted to that Kreis.
+      const inKreis = new Set(
+        (await resolveKreis(ctx.env, args.kreis).catch(() => [])).map((m) => `${m.land}|${m.name}`),
+      );
+      matches = matches.filter((m) => inKreis.has(`${m.land}|${m.name}`));
+    }
     if (matches.length > 0) {
       const byDb = new Map<D1Database, string[]>();
       for (const m of matches) {
@@ -116,6 +225,9 @@ export async function searchParcels(
         byDb.set(db, [...(byDb.get(db) ?? []), m.name]);
       }
       targets = [...byDb.entries()].map(([db, names]) => ({ db, names }));
+    } else if (!args.city) {
+      unresolvedKreis = true;
+      targets = [];
     }
   }
 
@@ -128,15 +240,21 @@ export async function searchParcels(
     );
     binds.push(minLng, maxLng, minLat, maxLat);
   }
-  if (args.min_m2 !== undefined) {
-    conditions.push("area_m2 >= ?");
-    binds.push(args.min_m2);
+  for (const [arg, col, op] of RANGES) {
+    const v = args[arg];
+    if (typeof v === "number") {
+      conditions.push(`${col} ${op} ?`);
+      binds.push(v);
+    }
   }
-  if (args.max_m2 !== undefined) {
-    conditions.push("area_m2 <= ?");
-    binds.push(args.max_m2);
+  if (classes.length > 0) {
+    conditions.push(`use_class IN (${classes.map(() => "?").join(", ")})`);
+    binds.push(...classes);
   }
+  if (args.has_building === true) conditions.push("bldg_count > 0");
+  if (args.has_building === false) conditions.push("bldg_count = 0");
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 100);
+  const [sortCol, sortDir] = SORTS[sort];
 
   // Parcels are sharded by Länder group: fan the search out and merge.
   const perShard = await Promise.all(
@@ -152,7 +270,7 @@ export async function searchParcels(
       }
       b.push(...binds, limit);
       const sql = `SELECT * FROM parcels WHERE ${conds.join(" AND ")}
-         ORDER BY area_m2 DESC LIMIT ?`;
+         ORDER BY ${sortCol} IS NULL, ${sortCol} ${sortDir} LIMIT ?`;
       return db
         .prepare(sql)
         .bind(...b)
@@ -161,9 +279,16 @@ export async function searchParcels(
         .catch(() => [] as ParcelRow[]);
     }),
   );
+  const key = (r: ParcelRow) => (r as unknown as Record<string, number | null>)[sortCol];
   const results = perShard
     .flat()
-    .sort((a, b) => (b.area_m2 ?? 0) - (a.area_m2 ?? 0))
+    .sort((a, b) => {
+      const x = key(a);
+      const y = key(b);
+      if (x === null || x === undefined) return y === null || y === undefined ? 0 : 1;
+      if (y === null || y === undefined) return -1;
+      return sortDir === "DESC" ? y - x : x - y;
+    })
     .slice(0, limit);
   await fillGemarkungNames(ctx.env, results);
 
@@ -172,24 +297,36 @@ export async function searchParcels(
   const searchCoverage =
     lands.length === 1 ? coverageStatusForLand(lands[0]) : "DE";
 
-  const notes: string[] = [COVERED_NOTE];
+  const notes: string[] = [COVERED_NOTE, DERIVED_NOTE];
   if (args.zoning) {
     notes.push(
       "`zoning` filter was ignored: zoning (XPlanung/B-Plan) data is not part of v1 — no result was filtered by it.",
     );
   }
-  if (results.length === 0 && args.city) {
+  if (args.has_building !== undefined || args.min_floor_area_m2 !== undefined ||
+      args.max_floor_area_m2 !== undefined || sort.startsWith("floor_area")) {
     notes.push(
-      `No parcels found for "${args.city}". Either the name does not match a Gemeinde/Gemarkung in the ingested data, or that area is not loaded yet.`,
+      "Building filters only match Länder with LoD2 data loaded (all covered Länder except Saarland and Thüringen for now); parcels there have buildings = null and are excluded.",
+    );
+  }
+  if (unresolvedKreis) {
+    notes.push(`No Kreis named "${args.kreis}" in the ingested data.`);
+  } else if (results.length === 0 && place) {
+    notes.push(
+      `No parcels found for "${place}" with these filters. Either the name does not match a Gemeinde/Gemarkung/Kreis in the ingested data, the filters exclude everything, or that area is not loaded yet.`,
     );
   }
 
   return ok(
     searchCoverage,
-    { count: results.length, parcels: results.map(toSummary) },
+    { count: results.length, sort, parcels: results.map(toSummary) },
     notes.join(" "),
   );
 }
+
+/** Explains the derived fields every search result carries. */
+export const DERIVED_NOTE =
+  "asset_class is the use of the Bodenrichtwert zone the parcel lies in (BRW-zone use, not the parcel's actual use) and is null where no open BRW exists; est_land_value_eur = size × Bodenrichtwert, an estimate, not a price; buildings come from LoD2 3D models, with floor area estimated at 3 m per storey.";
 
 export interface GetParcelArgs {
   parcel_id: string;

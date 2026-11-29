@@ -43,6 +43,30 @@ export async function resolveMunicipalities(env: Env, city: string): Promise<Pla
   return results;
 }
 
+const KREIS_PREFIX =
+  /^(landkreis|kreisfreie stadt|stadtkreis|kreis|region|städteregion|regionalverband|bezirk) /;
+
+/** Gemeinden of a Kreis ("Region Hannover", "Landkreis Görlitz", "Görlitz"). */
+export async function resolveKreis(env: Env, kreis: string): Promise<PlaceMatch[]> {
+  let key = normalizePlace(kreis);
+  const keys = new Set([key]);
+  for (let bare = key.replace(KREIS_PREFIX, ""); bare && bare !== key; ) {
+    keys.add(bare);
+    key = bare;
+    bare = key.replace(KREIS_PREFIX, "");
+  }
+  // The most specific key that matches wins ("landkreis görlitz" before "görlitz").
+  for (const k of keys) {
+    const { results } = await env.DB.prepare(
+      "SELECT DISTINCT land, municipality AS name FROM kreise WHERE search_key = ?",
+    )
+      .bind(k)
+      .all<PlaceMatch>();
+    if (results.length > 0) return results;
+  }
+  return [];
+}
+
 /** Fills gemarkung_name in place for rows that lack it, with one query. */
 export async function fillGemarkungNames<
   T extends { land: string; gemarkung_nr: string; gemarkung_name: string | null },

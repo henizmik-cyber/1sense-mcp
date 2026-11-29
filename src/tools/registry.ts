@@ -1,6 +1,13 @@
 import { z, type ZodRawShape } from "zod";
 import type { ToolContext } from "../lib/types.js";
-import { estimateBuildable, getParcel, searchParcels } from "./parcels.js";
+import {
+  ASSET_CLASSES,
+  SORTS,
+  type SortKey,
+  estimateBuildable,
+  getParcel,
+  searchParcels,
+} from "./parcels.js";
 import { getBodenrichtwert } from "./bodenrichtwert.js";
 import { findCompany } from "./companies.js";
 import { companyProperties, getOwnerChain } from "./gated.js";
@@ -28,23 +35,42 @@ export const TOOLS: ToolDef[] = [
     name: "search_parcels",
     annotations: { title: "Search parcels", readOnlyHint: true },
     description:
-      "Search German land parcels (Flurstücke) by city or bounding box, with optional size filters. Coverage: most of Germany from the Länder's open cadastre data — Bavaria publishes none; the response's coverage_note lists the Länder loaded. Returns parcel ids, sizes, municipality, centroid and map links.",
+      "Search German land parcels (Flurstücke) by city, Kreis or bounding box, filter by asset class, size, Bodenrichtwert, estimated land value and buildings, and sort. Coverage: most of Germany from the Länder's open cadastre data — Bavaria publishes none; the response's coverage_note lists the Länder loaded. Each result carries parcel id, size, location, asset class (the Bodenrichtwert zone's use), Bodenrichtwert, estimated land value (size × BRW, not a price), LoD2 building figures and a map link.",
     schema: {
       city: z
         .string()
         .optional()
-        .describe('Gemeinde or Gemarkung name, e.g. "Köln" or "Düsseldorf"'),
+        .describe('Gemeinde or Gemarkung name, e.g. "Köln" or "Hannover"'),
+      kreis: z
+        .string()
+        .optional()
+        .describe('Kreis / kreisfreie Stadt, e.g. "Region Hannover" or "Landkreis Görlitz" (alone, or to narrow `city`)'),
       bbox: z
         .array(z.number())
         .length(4)
         .optional()
-        .describe("WGS84 bounding box [minLng, minLat, maxLng, maxLat]"),
+        .describe("WGS84 bounding box [minLng, minLat, maxLng, maxLat], at most 1° × 1° without city/kreis"),
+      asset_class: z
+        .array(z.enum(ASSET_CLASSES))
+        .optional()
+        .describe("Asset classes to include (use of the parcel's Bodenrichtwert zone; parcels outside open BRW coverage have none)"),
       min_m2: z.number().min(0).optional().describe("Minimum parcel size in m²"),
       max_m2: z.number().min(0).optional().describe("Maximum parcel size in m²"),
+      min_brw_eur_m2: z.number().min(0).optional().describe("Minimum Bodenrichtwert in EUR/m²"),
+      max_brw_eur_m2: z.number().min(0).optional().describe("Maximum Bodenrichtwert in EUR/m²"),
+      min_land_value_eur: z.number().min(0).optional().describe("Minimum estimated land value (size × Bodenrichtwert) in EUR"),
+      max_land_value_eur: z.number().min(0).optional().describe("Maximum estimated land value (size × Bodenrichtwert) in EUR"),
+      min_floor_area_m2: z.number().min(0).optional().describe("Minimum estimated building floor area from LoD2 in m²"),
+      max_floor_area_m2: z.number().min(0).optional().describe("Maximum estimated building floor area from LoD2 in m²"),
+      has_building: z.boolean().optional().describe("true: only parcels with a LoD2 building; false: only parcels without"),
+      sort: z
+        .enum(Object.keys(SORTS) as [SortKey, ...SortKey[]])
+        .optional()
+        .describe("Sort order, default area_desc; value = estimated land value; missing values sort last"),
       zoning: z
         .string()
         .optional()
-        .describe("Zoning keyword — NOT applied in v1 (no XPlanung data yet); stated in the response if passed"),
+        .describe("Zoning keyword — NOT applied (no XPlanung data yet); stated in the response if passed"),
       limit: z.number().int().min(1).max(100).optional().describe("Max results, default 20"),
     },
     handler: searchParcels,
