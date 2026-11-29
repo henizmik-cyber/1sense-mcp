@@ -7,10 +7,11 @@ No unit names are kept: units may be registered under private persons.
 
 The register publishes no coordinates for most large combustion units
 (about 70 GW, e.g. the Neurath lignite blocks). Those units are placed at an
-matching OSM power=plant polygon in their municipality (loc="osm_plant"), else
-at the municipality (Gemeindeschlüssel -> VG250, © GeoBasis-DE / BKG,
-dl-de/by-2-0; loc="gemeinde"); units with coordinates have loc="unit". Good
-enough for the 10 km totals, not for pinpointing a plant.
+matching OSM power=plant polygon in their municipality or, where the register
+gives only the Kreis, their Kreis (loc="osm_plant"), else at the centre of that
+area (VG250, © GeoBasis-DE / BKG, dl-de/by-2-0; loc="gemeinde" / "kreis");
+units with coordinates have loc="unit". Good enough for area totals, not for
+pinpointing a plant.
 
   python dc_mastr.py downloads/dc/mastr/Gesamtdatenexport.zip
     -> out/dc/generation.geojsonl  {group: wind|solar|other, mw, carrier, loc}
@@ -57,24 +58,28 @@ SOURCE_MATCH = {
 
 
 class Locator:
-    """Places units without coordinates: the largest OSM power=plant polygon
-    in their municipality with a matching fuel (loc="osm_plant"), else the
-    municipality centroid, or a point on its surface if the centroid falls
-    outside (loc="gemeinde")."""
+    """Places units without coordinates by the area key the register gives
+    (8-digit Gemeinde or, for many large units, only the 5-digit Kreis): the
+    largest OSM power=plant polygon in that area with a matching fuel
+    (loc="osm_plant"), else the area's centroid, or a point on its surface if
+    the centroid falls outside (loc="gemeinde" / "kreis")."""
 
     def __init__(self) -> None:
         import shapely
         self.shapely = shapely
-        res = subprocess.run(
-            ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", str(VG250), "-t_srs", "EPSG:4326",
-             "-where", "GF = 4", "-select", "AGS", "vg250_gem"],
-            check=True, capture_output=True, text=True)
+        # Keys: 8-digit Gemeinde (vg250_gem) and 5-digit Kreis (vg250_krs); the
+        # register gives only the Kreis for many large units.
         self.gem: dict[str, object] = {}
-        for line in res.stdout.splitlines():
-            f = json.loads(line)
-            ags = f["properties"]["AGS"]
-            g = shapely.from_geojson(json.dumps(f["geometry"]))
-            self.gem[ags] = shapely.union(self.gem[ags], g) if ags in self.gem else g
+        for layer in ("vg250_gem", "vg250_krs"):
+            res = subprocess.run(
+                ["ogr2ogr", "-f", "GeoJSONSeq", "/vsistdout/", str(VG250), "-t_srs", "EPSG:4326",
+                 "-where", "GF = 4", "-select", "AGS", layer],
+                check=True, capture_output=True, text=True)
+            for line in res.stdout.splitlines():
+                f = json.loads(line)
+                ags = f["properties"]["AGS"]
+                g = shapely.from_geojson(json.dumps(f["geometry"]))
+                self.gem[ags] = shapely.union(self.gem[ags], g) if ags in self.gem else g
         self.plants, self.sources = [], []
         if PLANTS.exists():
             for line in PLANTS.open(encoding="utf-8"):
@@ -100,7 +105,7 @@ class Locator:
         c = self.shapely.centroid(area)
         if not self.shapely.contains(area, c):
             c = self.shapely.point_on_surface(area)
-        return "gemeinde", c.x, c.y
+        return ("gemeinde" if len(ags) == 8 else "kreis"), c.x, c.y
 
 
 def main() -> None:
@@ -111,7 +116,7 @@ def main() -> None:
     print(f"{len(loc8.gem)} municipalities, {len(loc8.plants)} OSM plants", flush=True)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     n = 0
-    placed = {"osm_plant": 0, "gemeinde": 0}
+    placed = {"osm_plant": 0, "gemeinde": 0, "kreis": 0}
     with OUT.open("w", encoding="utf-8") as out:
         for name in sorted(zf.namelist()):
             m = UNIT_FILES.match(name)
@@ -153,7 +158,8 @@ def main() -> None:
                     el.clear()
             print(f"{name}: {n} units so far", flush=True)
     print(f"done: {n} units >= 1 MW in operation; without coordinates, placed at an OSM "
-          f"plant: {placed['osm_plant']}, at the municipality: {placed['gemeinde']}")
+          f"plant: {placed['osm_plant']}, at the municipality: {placed['gemeinde']}, "
+          f"at the Kreis: {placed['kreis']}")
 
 
 if __name__ == "__main__":

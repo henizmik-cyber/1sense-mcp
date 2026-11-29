@@ -348,7 +348,7 @@ a { color: inherit; }
 
 <aside class="card panel" id="panel" hidden aria-label="Flurstück-Details">
   <button class="panel-close" id="panelClose" type="button" aria-label="Schließen">×</button>
-  <div class="panel-kicker">Flurstück</div>
+  <div class="panel-kicker" id="panelKicker">Flurstück</div>
   <h2 class="panel-id" id="panelId"></h2>
   <div id="panelBody"></div>
   <div class="locked">
@@ -369,6 +369,7 @@ a { color: inherit; }
   "use strict";
 
   var INK = "#1f2322";
+  var EMPTY_FC = { type: "FeatureCollection", features: [] };
   var SITING = ${SITING_LIVE ? "true" : "false"};
   var BRW_STOPS = [
     [0, "#efe4d0"],
@@ -769,6 +770,22 @@ a { color: inherit; }
           "fill-extrusion-vertical-gradient": true
         }
       });
+      // Hovered / selected building part. The LoD2 tiles carry no feature ids,
+      // so the highlight is a copy of the clicked geometry, extruded a hair
+      // higher than the model so it draws on top.
+      map.addSource("bldg-hl", { type: "geojson", data: EMPTY_FC });
+      [["bldg-hover", "#e2a585", 0.95], ["bldg-sel", "#C05B2E", 0.95]].forEach(function (l) {
+        map.addLayer({
+          id: l[0], type: "fill-extrusion", source: "bldg-hl",
+          filter: ["==", ["get", "role"], l[0]],
+          paint: {
+            "fill-extrusion-color": l[1],
+            "fill-extrusion-height": ["+", ["get", "h"], 0.4],
+            "fill-extrusion-opacity": l[2],
+            "fill-extrusion-vertical-gradient": true
+          }
+        });
+      });
 
       map.addLayer({
         id: "rp-brw-layer",
@@ -883,11 +900,28 @@ a { color: inherit; }
       });
       }
 
-      map.on("click", "parcel-fill", function (e) {
-        if (!state.parcels || !e.features || !e.features.length) return;
-        var id = e.features[0].properties && e.features[0].properties.id;
+      // In the 3D view a click on a building wins over the parcel below it.
+      map.on("click", function (e) {
+        var b = buildingAt(e.point);
+        if (b) { selectBuilding(b); return; }
+        if (!state.parcels) return;
+        var pf = map.queryRenderedFeatures(e.point, { layers: ["parcel-fill"] });
+        var id = pf.length && pf[0].properties && pf[0].properties.id;
         if (id) selectParcel(id);
       });
+      map.on("mousemove", function (e) {
+        var b = buildingAt(e.point);
+        setBuildingHighlight("bldg-hover", b);
+        if (b) {
+          clearHover();
+          map.getCanvas().style.cursor = "pointer";
+        } else if (overBuilding) {
+          map.getCanvas().style.cursor = "";  // the parcel handler re-sets it over a parcel
+        }
+        overBuilding = !!b;
+      });
+      var overBuilding = false;
+      map.on("mouseout", function () { setBuildingHighlight("bldg-hover", null); });
       var hoverId = null;
       function clearHover() {
         if (hoverId !== null) {
@@ -899,6 +933,7 @@ a { color: inherit; }
         }
       }
       map.on("mousemove", "parcel-fill", function (e) {
+        if (buildingAt(e.point)) return;
         map.getCanvas().style.cursor = "pointer";
         if (!e.features || !e.features.length) return;
         var fid = e.features[0].id;
@@ -934,6 +969,7 @@ a { color: inherit; }
     var legend = document.getElementById("legend");
     var panel = document.getElementById("panel");
     var panelId = document.getElementById("panelId");
+    var panelKicker = document.getElementById("panelKicker");
     var panelBody = document.getElementById("panelBody");
     var zoomHint = document.getElementById("zoomHint");
 
@@ -1023,6 +1059,8 @@ a { color: inherit; }
         var z = map.getZoom();
         map.easeTo({ pitch: 55, zoom: z < 14 ? 15.5 : z, duration: 800 });
       } else {
+        setBuildingHighlight("bldg-hover", null);
+        setBuildingHighlight("bldg-sel", null);
         map.easeTo({ pitch: 0, duration: 600 });
       }
     });
@@ -1304,7 +1342,98 @@ a { color: inherit; }
       return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
-    function selectParcel(id) {
+    // ---- 3D buildings: hover, click, facts from the LoD2 tile ----
+    var hl = { "bldg-hover": null, "bldg-sel": null };
+    function buildingAt(point) {
+      if (!state.b3d || !map.getLayer("buildings-3d") || map.getZoom() < 13.5) return null;
+      var f = map.queryRenderedFeatures(point, { layers: ["buildings-3d"] });
+      return f.length ? f[0] : null;
+    }
+    function setBuildingHighlight(role, f) {
+      var src = map.getSource("bldg-hl");
+      if (!src) return;
+      var next = f ? { type: "Feature", geometry: f.geometry,
+                       properties: { role: role, h: Number(f.properties && f.properties.h) || 0 } } : null;
+      var prev = hl[role];
+      if (!prev && !next) return;
+      if (prev && next && JSON.stringify(prev.geometry) === JSON.stringify(next.geometry)) return;
+      hl[role] = next;
+      src.setData({ type: "FeatureCollection",
+                    features: [hl["bldg-hover"], hl["bldg-sel"]].filter(Boolean) });
+    }
+    // Polygon rings in lng/lat -> m² (local equirectangular; fine at building scale).
+    function ringArea(ring, lat0) {
+      var kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540, a = 0;
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        a += (ring[j][0] * kx) * (ring[i][1] * ky) - (ring[i][0] * kx) * (ring[j][1] * ky);
+      }
+      return Math.abs(a) / 2;
+    }
+    function inRing(pt, ring) {
+      var inside = false;
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        var xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+        if ((yi > pt[1]) !== (yj > pt[1]) &&
+            pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    }
+    function buildingFacts(f) {
+      var g = f.geometry || {};
+      var polys = g.type === "MultiPolygon" ? g.coordinates : g.type === "Polygon" ? [g.coordinates] : [];
+      if (!polys.length || !polys[0][0] || !polys[0][0].length) return null;
+      var outer = polys[0][0];
+      var lat0 = outer[0][1], area = 0;
+      polys.forEach(function (rings) {
+        rings.forEach(function (r, k) { area += (k === 0 ? 1 : -1) * ringArea(r, lat0); });
+      });
+      // A point inside the footprint, to find the parcel underneath: the
+      // vertex mean, else the middle of a short chord near the first corner.
+      var sx = 0, sy = 0;
+      outer.forEach(function (c) { sx += c[0]; sy += c[1]; });
+      var inside = [sx / outer.length, sy / outer.length];
+      if (!inRing(inside, outer) && outer.length > 2) {
+        inside = [(outer[0][0] + outer[1][0] + outer[2][0]) / 3, (outer[0][1] + outer[1][1] + outer[2][1]) / 3];
+      }
+      var h = Number(f.properties && f.properties.h) || 0;
+      var floors = Math.max(1, Math.round(h / 3));
+      return { h: h, footprint: area, floors: floors, gfa: area * floors, at: inside };
+    }
+    function selectBuilding(f) {
+      var b = buildingFacts(f);
+      if (!b) return;
+      setBuildingHighlight("bldg-sel", f);
+      var pid = null;
+      if (state.parcels && map.getLayer("parcel-fill")) {
+        var pf = map.queryRenderedFeatures(map.project(b.at), { layers: ["parcel-fill"] });
+        pid = pf.length && pf[0].properties ? pf[0].properties.id : null;
+      }
+      if (pid) { selectParcel(pid, b); return; }
+      state.selectedId = null;
+      state.building = b;
+      if (map.getLayer("parcel-selected")) map.setFilter("parcel-selected", ["==", ["get", "id"], ""]);
+      panel.hidden = false;
+      panelKicker.textContent = "Gebäude";
+      panelId.textContent = "LoD2-Gebäudeteil";
+      panelBody.innerHTML = buildingHtml(b) + '<div class="panel-note">' +
+        (state.parcels ? "Kein Flurstück unter diesem Gebäude gefunden."
+                       : "Flurstücke einblenden, um das Flurstück unter dem Gebäude zu sehen.") + "</div>";
+    }
+    function buildingHtml(b) {
+      var m = function (v) { return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " m"; };
+      return '<div class="f-group"><div class="f-label">Gebäude (ausgewählt)</div><dl class="facts">' +
+        factRow("Höhe (LoD2)", m(b.h)) +
+        factRow("Geschosse", "ca. " + b.floors) +
+        factRow("Grundfläche", "ca. " + fmtArea(b.footprint)) +
+        factRow("Geschossfläche", "ca. " + fmtArea(b.gfa)) +
+        '</dl><div class="panel-note" style="margin-top:4px">Gebäudeteil aus dem amtlichen LoD2-Modell; ' +
+        "Geschosse bei 3 m je Geschoss geschätzt, Geschossfläche = Grundfläche × Geschosse.</div></div>";
+    }
+
+    function selectParcel(id, building) {
+      state.building = building || null;
+      if (!building) setBuildingHighlight("bldg-sel", null);
+      panelKicker.textContent = building ? "Flurstück · Gebäude" : "Flurstück";
       state.selectedId = id;
       if (map.getLayer("parcel-selected")) {
         map.setFilter("parcel-selected", ["==", ["get", "id"], id]);
@@ -1332,7 +1461,9 @@ a { color: inherit; }
         return;
       }
       var p = data.parcel || {};
-      var html = '<dl class="facts">';
+      var html = state.building ? buildingHtml(state.building) +
+        '<div class="f-label" style="margin-top:10px">Flurstück</div>' : "";
+      html += '<dl class="facts">';
       html += factRow("Fläche", fmtArea(p.area_m2));
       html += factRow("Gemeinde", p.municipality ? esc(p.municipality) : null);
       html += factRow("Kreis", p.kreis ? esc(p.kreis) : null);
@@ -1396,7 +1527,10 @@ a { color: inherit; }
         out += factRow("Erzeugung ≤ 10 km", "Wind " + Math.round(g.wind) + " · PV " + Math.round(g.solar) +
           " · sonst. " + Math.round(g.other) + " MW");
       }
-      if (!si) out += factRow("Standortdaten", "für Flurstücke ab 0,5 ha");
+      if (!si) {
+        // Small parcels carry no siting data: one line, no operator note.
+        return out + factRow("Standortdaten", "für Flurstücke ab 0,5 ha") + "</dl></div>";
+      }
       out += "</dl>";
       var tso = data.tso || {};
       var links = Object.keys(tso.links || {}).map(function (k) {
@@ -1418,6 +1552,8 @@ a { color: inherit; }
     function closePanel() {
       panel.hidden = true;
       state.selectedId = null;
+      state.building = null;
+      setBuildingHighlight("bldg-sel", null);
       if (map.getLayer("parcel-selected")) {
         map.setFilter("parcel-selected", ["==", ["get", "id"], ""]);
       }
