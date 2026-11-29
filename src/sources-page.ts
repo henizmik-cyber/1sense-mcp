@@ -88,6 +88,7 @@ ${rows}
   </div>
   <p style="margin-top:24px">Grundkarte: OpenFreeMap, © OpenMapTiles, Daten © OpenStreetMap-Mitwirkende.</p>
   <p>Adresssuche: <a href="https://photon.komoot.io/">Photon</a> (komoot), Daten © OpenStreetMap-Mitwirkende (ODbL). Eingegebene Adressen gehen direkt vom Browser an Photon; Flurstücks-, Gemeinde- und Gemarkungssuche laufen über 1Sense.</p>
+  <p>Postleitzahlgebiete (Suche und Umkreissuche): © OpenStreetMap-Mitwirkende (ODbL), Postfach- und Großkunden-PLZ als Punkt aus <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0); Ortsnamen aus VG250 (© GeoBasis-DE / BKG, dl-de/by-2.0).</p>
 </main>
 </body>
 </html>`;
