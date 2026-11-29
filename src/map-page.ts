@@ -563,8 +563,8 @@ a { color: inherit; }
       });
       map.addSource("buildings", {
         type: "vector",
-        url: "pmtiles://" + origin + "/map/tiles/buildings.pmtiles",
-        attribution: "3D-Gebäude: LoD2 © Geobasis NRW (dl-de/zero-2.0)"
+        url: "pmtiles://" + origin + "/map/tiles/buildings_v2.pmtiles",
+        attribution: '3D-Gebäude: LoD2 © GeoBasis-DE / Vermessungsverwaltungen der Länder · <a href="/map/quellen">Quellen &amp; Lizenzen</a>'
       });
 
       map.addLayer({
@@ -692,6 +692,10 @@ a { color: inherit; }
       map.on("moveend", updateZoomHint);
       map.on("moveend", syncRegionalLayers);
       syncRegionalLayers();
+      // A tap on 3D or Satellit during a slow first load changed state before
+      // these layers existed: apply that state now.
+      map.setLayoutProperty("buildings-3d", "visibility", state.b3d ? "visible" : "none");
+      if (state.view === "satellit") setView("satellit");
     });
 
     // ---- UI state ----
