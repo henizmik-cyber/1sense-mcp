@@ -288,8 +288,58 @@ def read_boris_gml_records(out: Out, pattern: str, land_filter: str | None = Non
 
 
 def run_he(out: Out) -> None:
-    """BORIS-Hessen WFS 2024 as zipped CSV pages."""
-    read_boris_csv_zips(out, "downloads/brw_he/page_*.zip")
+    """BORIS-Hessen: zone polygons from the open 2024 WFS (zipped CSV pages);
+    where harvest_he_brw2026.py found the same zone (number + extent) in the
+    2026 service, its 2026 value replaces the 2024 one. Both dl-de/zero-2.0."""
+    import hashlib
+
+    from shapely import wkt
+
+    cache = Path("out/he2026/gfi.jsonl")
+    gfi = {}
+    if cache.exists():
+        for line in cache.open(encoding="utf-8"):
+            r = json.loads(line)
+            gfi[r["h"]] = r["f"]
+    to4326 = transformer(25832)
+    updated = kept = 0
+    for z in sorted(glob.glob("downloads/brw_he/page_*.zip")):
+        with zipfile.ZipFile(z) as zf:
+            for n in zf.namelist():
+                if not n.lower().endswith(".csv"):
+                    continue
+                with zf.open(n) as fh:
+                    reader = csv.DictReader(io.TextIOWrapper(fh, "latin-1"), delimiter="|",
+                                            quoting=csv.QUOTE_NONE)
+                    for r in reader:
+                        extra = r.get(None) or []
+                        text = find_wkt(list(r.values())[:-1] + list(extra)
+                                        if None in r else list(r.values()))
+                        if not text:
+                            out.skipped += 1
+                            continue
+                        geom = wkt.loads(text)
+                        num = str(r.get("bodenrichtwertNummer") or "")
+                        brw, stand, entw = r.get("bodenrichtwert"), r.get("stichtag"), \
+                            r.get("entwicklungszustand")
+                        h = hashlib.sha1(text.encode()).hexdigest()[:16]
+                        x0, y0, x1, y1 = geom.bounds
+                        for f in gfi.get(h, []):
+                            b = f.get("bbox")
+                            if f.get("WNUM") == num and b and max(
+                                    abs(b[0] - x0), abs(b[1] - y0), abs(b[2] - x1), abs(b[3] - y1)) < 20:
+                                brw = (f.get("BRW") or "").split(" ")[0]
+                                stand = f.get("STAG")
+                                entw = code_for(f.get("ENTW_KLART"), ENTW_CODES) or entw
+                                updated += 1
+                                break
+                        else:
+                            kept += 1
+                        key = f"{num}-{r.get('nutzungArt') or ''}"
+                        out.add(key, brw, stand, r.get("nutzungArt"), entw,
+                                r.get("gemeindename"), to4326(geom))
+    print(f"Hessen: {updated} values updated to 2026, {kept} kept at 2024 "
+          f"(zone not found unchanged in 2026)")
 
 
 def run_ni(out: Out) -> None:
@@ -452,8 +502,32 @@ def run_sn(out: Out) -> None:
 
 
 def run_rp(out: Out) -> None:
-    """Rheinland-Pfalz has no open Land-wide dataset; Trier publishes its
-    zones (WFS, EPSG:25832, dl-de/by-2.0 "(c) Stadt Trier / dl-de/by2-0")."""
+    """Rheinland-Pfalz 2026 from the open Basisdienst (harvest_rp_brw2026.py:
+    vector-tile outlines + GetFeatureInfo attributes; dl-de/by-2.0,
+    "©GeoBasis-DE / LVermGeoRP (2026), dl-de/by-2-0 [Daten bearbeitet]").
+    Zones whose answer could not be tied to them unambiguously are left out.
+    Without a harvest, falls back to the Trier city dataset."""
+    import pickle
+
+    zones_path, gfi_path = Path("out/rp2026/zones.pkl"), Path("out/rp2026/gfi.jsonl")
+    if zones_path.exists() and gfi_path.exists():
+        zones = pickle.loads(zones_path.read_bytes())
+        dropped = 0
+        for line in gfi_path.open(encoding="utf-8"):
+            r = json.loads(line)
+            info = r.get("info") or []
+            geom = zones.get((r["layer"], r["fid"]))
+            if geom is None or len(info) != 1 or not r.get("exclusive"):
+                dropped += 1
+                continue
+            a = info[0]
+            brw = (a.get("Bodenrichtwert") or "").replace("€/m²", "").strip()
+            nuta = a.get("Nutzungsart") or None
+            out.add(f"RP-{r['layer']}-{r['fid']}-{nuta or ''}", brw, a.get("Wertermittlungsstichtag"),
+                    nuta, a.get("Entwicklungszustand") or None, a.get("Gemeinde"), geom,
+                    zone_no=f"{r['layer']}-{r['fid']}")
+        print(f"Rheinland-Pfalz: {dropped} zones left out (no unambiguous attributes)")
+        return
     import geopandas as gpd
 
     gdf = gpd.read_file("downloads/brw_rp/trier_2026.gml")
