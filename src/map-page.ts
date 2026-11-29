@@ -16,9 +16,9 @@ import { BAVARIA_RING } from "./lib/bavaria.js";
  * parcel_site tables are loaded, so the page never offers empty layers. */
 export const SITING_LIVE = false;
 
-/** Zoning UI (B-Plan layer + panel section). Off until the bplan_v1 tileset
- * and the DB_ZONING tables are loaded, so the page never offers empty layers. */
-export const ZONING_LIVE = false;
+/** Zoning UI (B-Plan layer + panel section). On: the bplan_v1 tileset and
+ * the DB_ZONING tables are loaded (12 Länder, see docs/zoning-inventory.md). */
+export const ZONING_LIVE = true;
 
 export function mapPage(): string {
   return `<!doctype html>

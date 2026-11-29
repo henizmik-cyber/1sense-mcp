@@ -40,6 +40,19 @@ const SOURCES: Source[] = [
   { land: "Bayern", data: "Luftbilder, 3D-Gebäude, Flurkarte als Kartenbild (keine Flurstücksdaten)", credit: "© Bayerische Vermessungsverwaltung; Europäische Union, enthält Copernicus Sentinel-2 Daten, verarbeitet durch das BKG", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Europa (Copernicus)", data: "Satellitenbild für kleine Maßstäbe (Sentinel-2, 10 m)", credit: "Europäische Union, enthält veränderte Copernicus-Sentinel-Daten, bereitgestellt durch das BKG", license: "Copernicus-Datennutzung (frei)", licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" },
   { land: "Bund (BKG)", data: "Gemeinde- und Kreisnamen (Verwaltungsgebiete VG250), Umriss Bayern", credit: "© GeoBasis-DE / BKG 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  // Bauleitpläne (Zoning-Layer; vollständiges Verzeichnis: docs/zoning-inventory.md)
+  { land: "Hamburg", data: "Bauleitpläne (XPlanung, Festsetzungen)", credit: "Freie und Hansestadt Hamburg, Behörde für Stadtentwicklung und Wohnen", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Schleswig-Holstein", data: "Bauleitpläne (XPlanung, Festsetzungen; nur an die Landesplattform gelieferte Pläne)", credit: "© GDI-SH / Gemeinden", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Bremen", data: "Bauleitpläne (XPlanung; überwiegend Umringe)", credit: "Stadtgemeinde Bremen, Die Senatorin für Bau, Mobilität und Stadtentwicklung", license: "CC-BY", licenseUrl: CC_BY },
+  { land: "Sachsen-Anhalt", data: "Bauleitpläne (XPlanung, Festsetzungen)", credit: "GDI-LSA", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
+  { land: "Nordrhein-Westfalen", data: "Bauleitpläne (Umringe + Plandokument-Links)", credit: "© Land NRW", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Rheinland-Pfalz", data: "Bebauungsplan-Umringe + Scan-Links", credit: "Zentrale Stelle GDI-RP", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Baden-Württemberg", data: "Bebauungsplan-Umringe (Teilabdeckung)", credit: "© Daten aus dem Geoportal Raumordnung Baden-Württemberg", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Berlin", data: "Bebauungsplanverfahren (Umringe + Scan-PDF)", credit: "Geoportal Berlin", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
+  { land: "Brandenburg", data: "Rechtswirksame Bebauungspläne (Umringe)", credit: "Gemeinsame Landesplanungsabteilung Berlin-Brandenburg", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Mecklenburg-Vorpommern", data: "Bauleitpläne (Umringe + Bauportal-Link)", credit: "Ministerium für Inneres und Bau M-V", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Sachsen", data: "Bebauungsplan-Umringe", credit: "RAPIS Sachsen, Landesdirektion Sachsen", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Thüringen", data: "Bauleitpläne (Umringe + Plandokumente)", credit: "© GDI-Th", license: "CC BY 4.0", licenseUrl: CC_BY },
 ];
 
 function esc(s: string): string {

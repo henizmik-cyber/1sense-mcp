@@ -23,8 +23,8 @@ Hard rule everywhere: missing content is stated as missing, never guessed.
 | 05 NRW | OGC API ogc-api.nrw.de/inspire-lu-bplan + nightly GeoPackage | boundaries + per-plan PDF links | dl-de/by-2.0 (NOT zero — verified in the API's license link) | 74,966 (69,431 BP) |
 | 06 HE | none statewide | per-Kreis/Kommune only (e.g. Hochtaunuskreis XPlanGML 6.0 umringe, dl-de/by-2.0; LK Fulda cc-zero; some services non-commercial) | mixed | — |
 | 07 RP | WFS geoportal.rlp.de "Metadaten Bebauungspläne RP" | metadata umringe + deterministic scan URLs (komserv4gdi…plan.pdf) | dl-de/by-2.0 | 14,950 |
-| 08 BW | (pending final verification) | — | — | — |
-| 09 BY | (pending final verification; DiPlan migration from 10/2026) | — | — | — |
+| 08 BW | WFS "XPlanung BPL landesweit", Geoportal Raumordnung BW | boundaries only (BP_Plan/BP_Bereich; no links in data) — partial coverage | dl-de/by-2.0 ("© Daten aus dem Geoportal Raumordnung Baden-Württemberg") | 31,554 (of ~91.7k known plan areas) |
+| 09 BY | statewide WMS only (Umringe + DiPlan mirror) | GetFeatureInfo has rich attrs + scan links, but license forbids derived data | **CC BY-ND 4.0** (no derivatives) / DiPlanPortal API unlicensed → **not loaded** | 44,826 in DiPlanPortal (43,573 fixed) |
 | 10 SL | per-Gemeinde INSPIRE PLU WFS (state-hosted) + statewide raster WMS | outlines + docs | **unclear** ("Viewing kostenfrei", Urheberrecht retained; no dl-de) → not loaded | ~35 Gemeinde services |
 | 11 BE | WFS gdi.berlin.de/services/wfs/bplan | boundaries + per-plan scan PDF (`scan_www`) | dl-de/zero-2.0 | 2,852 festgesetzt + 1,196 im Verfahren + 72 außer Kraft |
 | 12 BB | WFS plis-bb.de (GL Berlin-Brandenburg) | boundaries, coarse Hauptnutzung, **no links** | dl-de/by-2.0 | 7,903 (incl. Berlin rows, filtered out at ingest) |
@@ -184,9 +184,44 @@ objects). Everything else is Layer 2.
   www.geoproxy.geoportal-th.de (and follow the www. redirect). The georef.
   raster ZIPs make TH the best Layer-3 (AI digitization) candidate later.
 
-### Aggregators
-- (pending final verification of the Minonexus GeoPackage repo and national
-  INSPIRE PLU aggregation — see the summary row once verified.)
+### 08 Baden-Württemberg — boundaries (partial statewide aggregation)
+- WFS: `https://www.geoportal-raumordnung-bw.de/ows/services/org.1.e1abbdc5-f886-406b-b3f7-64fe9152d024_wfs`
+  (hale connect), XPlanGML 6.0, BP_Plan + BP_Bereich only; 31,554 plans.
+  ATOM bulk GML exists. dl-de/by-2.0, attribution "© Daten aus dem Geoportal
+  Raumordnung Baden-Württemberg" (stated inside GetCapabilities Fees).
+- Coverage caveat: fed by municipalities; roughly a third of BW's known plan
+  areas — the rest sit in ~795 municipal services (Komm.ONE, hale connect).
+  No document links in the data.
+
+### 09 Bayern — not loaded (license forbids derived data)
+- The old Bauleitplanungsportal is switched off (redirects to DiPlan;
+  BayernAtlas legacy access ends 31.12.2026). Statewide channels today:
+  - WMS "Bauleitpläne Bayern (Umringe)" `gdiserv.bayern.de/bauleitplanung/wms`
+    and the DiPlan mirror WMS — both **CC BY-ND 4.0** (GetFeatureInfo carries
+    planname, scanurl/texturl etc., but ND forbids derivative datasets).
+  - DiPlanPortal JSON API (`portal.diplanung.de/backend/api/plans/?filter[federalState]=BY`,
+    44,826 plans, GeoJSON Geltungsbereich per plan) — **no stated license**.
+  - A by.xplan.diplanung.de XPlanWMS proves vector Festsetzungen exist
+    server-side; no public WFS ids.
+- Consequence: nothing ingested. Revisit when StMB states an open license
+  (contact: xplanung@stmb.bayern.de) or DiPlan publishes licensed downloads.
+
+### Aggregators (evaluated, not used)
+- **Minonexus `bauleitplan-geltungsbereiche-deutschland`** (GitHub, data via
+  data.minonexus.com, per-Land GeoPackages, stand 2026-11-12, weekly):
+  layered licensing — Minonexus's compilation share CC BY 4.0, but **each
+  geometry keeps its source license** (incl. CC BY-ND for Bavaria and
+  `keine-angabe` sources relying on a §5 UrhG theory), and the public edition
+  masks name/nummer/rechtsstand/gemeinde/links. Verdict: not used — per-feature
+  license bookkeeping plus masked attributes (we need name + link) make our
+  direct per-Land harvest both cleaner and legally clearer. Possible later
+  gap-filler for NI/HE after per-source review.
+- **National INSPIRE PLU service: does not exist** (only per-Land/municipal;
+  the sole Germany-wide PLU dataset is the maritime EEZ plan).
+- **XLeitstelle** publishes the standard/validator/test data, no aggregated
+  plan data and no service registry.
+- **portal.diplanung.de** is becoming the national portal (BY fully loaded,
+  BB starting) but states no open-data license for its API today.
 
 ## What the product says (honesty contract)
 

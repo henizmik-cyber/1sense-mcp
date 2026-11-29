@@ -27,6 +27,10 @@ Shared fields:
 >   Nutzungsart) for any parcel or coordinate, from BORIS-NRW.
 > - **Companies:** German register data — court, seat, status, SPV indicator,
 >   officers (legal entities only), related entities (OffeneRegister).
+> - **Zoning (Bauleitpläne):** the B-Plan(s) covering a parcel or point with
+>   name, status and document link; vectorized Festsetzungen (Art der Nutzung,
+>   GRZ/GFZ) where a Land publishes plan content openly — coverage is partial
+>   and every response says which Länder have content, boundaries or nothing.
 > - **Buildable estimate:** rough GFA from default density values, clearly
 >   labeled as an estimate.
 > - **Owner chains & company property holdings:** available via early access —

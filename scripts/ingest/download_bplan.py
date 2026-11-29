@@ -189,8 +189,18 @@ def dl_sn(out: Path, resume: bool) -> None:
         time.sleep(1)
 
 
+def dl_bw(out: Path, resume: bool) -> None:
+    """Baden-Württemberg: statewide XPlanung WFS (hale connect), dl-de/by-2.0,
+    © Geoportal Raumordnung BW. BP_Plan outlines only (XPlanGML 6.0)."""
+    base = ("https://www.geoportal-raumordnung-bw.de/ows/services/"
+            "org.1.e1abbdc5-f886-406b-b3f7-64fe9152d024_wfs")
+    page_wfs(out, "bp_plan", base, "xplan:BP_Plan", count=500, resume=resume,
+             srs="EPSG:4326")
+
+
 DOWNLOADERS = {
     "01": dl_sh,
+    "08": dl_bw,
     "02": dl_hh,
     "04": dl_hb,
     "05": dl_nrw,

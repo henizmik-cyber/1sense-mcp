@@ -491,10 +491,248 @@ def run_mv(out: Out) -> None:
             )
 
 
+def auto4326(geom):
+    """Reprojects/fixes a geometry to lng,lat WGS84: EPSG:25832/25833 values
+    are detected by magnitude, swapped lat,lng by Germany's disjoint ranges."""
+    from shapely.ops import transform
+
+    if geom.is_empty:
+        return geom
+    x, y = next(iter(geom.representative_point().coords))
+    if abs(x) > 1000 or abs(y) > 1000:  # projected: TH/BW serve EPSG:25832
+        return transformer(25832)(geom)
+    if 46 < x < 57 and 4 < y < 17:
+        return transform(lambda a, b, z=None: (b, a), geom)
+    return geom
+
+
+def parse_bracket(text: str | None, key: str) -> str | None:
+    """'[Gemeindeschlüssel: 02000000|Gemeinde: Hamburg|…]' -> value for key."""
+    if not text:
+        return None
+    for part in str(text).strip("[]").split("|"):
+        k, _, v = part.partition(":")
+        if k.strip() == key and v.strip():
+            return v.strip()
+    return None
+
+
+def iter_gml_features(pattern: str, tags: set[str]):
+    """Streams features with the given local names from GML pages."""
+    import glob
+
+    from lxml import etree
+
+    for path in sorted(glob.glob(pattern)):
+        ctx = etree.iterparse(path, events=("end",))
+        for _, el in ctx:
+            if local(el.tag) in tags:
+                yield el
+                el.clear(keep_tail=True)
+
+
+def run_xplansyn(out: Out, src: str, srs_epsg: int = 25832) -> None:
+    """xPlanBox XPlanSynWFS Länder (HH, SH, HB, ST): BP_Plan +
+    BP_BaugebietsTeilFlaeche joined via xplanMgrPlanId. Only zones with
+    rechtscharakter 'Festsetzung' (or none stated) are kept."""
+    to4326 = transformer(srs_epsg)
+    d = f"downloads/bplan_{out.land}"
+
+    # Pass 1: zones, grouped by xplanMgrPlanId.
+    zones_by_plan: dict[str, list[dict]] = {}
+    for el in iter_gml_features(f"{d}/bp_baugebiet_page_*.gml",
+                                {"BP_BaugebietsTeilFlaeche"}):
+        mgr = own_text(el, {"xplanMgrPlanId"})
+        if not mgr:
+            out.skipped += 1
+            continue
+        charakter = own_text(el, {"rechtscharakterWert"})
+        if charakter and charakter != "Festsetzung":
+            continue  # nachrichtliche Übernahmen etc. are not Festsetzungen
+        geom = gml_geometry(el)
+        if geom is None:
+            out.skipped += 1
+            continue
+        bes_code = own_text(el, {"besondereArtDerBaulNutzung"})
+        allg = own_text(el, {"allgArtDerBaulNutzungWert"}) or \
+            ALLG_NUTZUNG.get(own_text(el, {"allgArtDerBaulNutzung"}) or "")
+        floors = own_text(el, {"Z"})
+        zones_by_plan.setdefault(mgr, []).append(dict(
+            source_id=own_text(el, {"gmlId"}) or f"{mgr}-{out.zone_count}",
+            geom=to4326(geom),
+            art=BESONDERE_NUTZUNG.get(bes_code or "",
+                                      own_text(el, {"besondereArtDerBaulNutzungWert"})),
+            allg=allg,
+            grz=parse_number(own_text(el, {"GRZ"})),
+            gfz=parse_number(own_text(el, {"GFZ"})),
+            max_floors=int(floors) if floors and floors.isdigit() else None,
+        ))
+
+    # Pass 2: plans; emit each with its zones.
+    for el in iter_gml_features(f"{d}/bp_plan_page_*.gml", {"BP_Plan"}):
+        mgr = own_text(el, {"xplanMgrPlanId"})
+        geom = gml_geometry(el)
+        if geom is None:
+            out.skipped += 1
+            continue
+        name = own_text(el, {"name"}) or own_text(el, {"xpPlanName"})
+        muni = parse_bracket(own_text(el, {"gemeinde"}), "Gemeinde")
+        status = own_text(el, {"rechtsstandWert"}) or \
+            RECHTSSTAND_BP.get(own_text(el, {"rechtsstand"}) or "")
+        zones = zones_by_plan.pop(mgr, []) if mgr else []
+        plan_id = out.add_plan(
+            own_text(el, {"gmlId"}) or name or f"p{out.plan_count}",
+            to4326(geom), name=name, municipality=muni, plan_type="BP",
+            status=status, stichtag=own_text(el, {"inkrafttretensDatum"}),
+            level="content" if zones else "boundary", link=None, source=src,
+        )
+        if plan_id:
+            for z in zones:
+                out.add_zone(plan_id, z["source_id"], z["geom"], art=z["art"],
+                             allg=z["allg"], grz=z["grz"], gfz=z["gfz"],
+                             max_floors=z["max_floors"])
+    orphans = sum(len(v) for v in zones_by_plan.values())
+    if orphans:
+        print(f"  note ({out.land}): {orphans} Teilflächen without a matching "
+              f"BP_Plan (left out — never guess)")
+
+
+def run_hh(out: Out) -> None:
+    run_xplansyn(out, "XPlanungsdaten Hamburg, Freie und Hansestadt Hamburg, "
+                      "BSW (dl-de/by-2.0)")
+
+
+def run_sh(out: Out) -> None:
+    run_xplansyn(out, "XPlanung Schleswig-Holstein, © GDI-SH / Gemeinden "
+                      "(dl-de/by-2.0)")
+
+
+def run_hb(out: Out) -> None:
+    run_xplansyn(out, "XPlanung Bremen, Stadtgemeinde Bremen, SBMS (CC-BY)")
+
+
+def run_st(out: Out) -> None:
+    run_xplansyn(out, "XPlanung Sachsen-Anhalt, GDI-LSA (dl-de/zero-2.0)")
+
+
+NRW_PLANTYP = {"1000": "BP", "2000": "FP", "3000": "SO", "4000": "SO"}
+
+
+def run_nrw(out: Out) -> None:
+    """NRW: statewide GeoPackage 'Räumliche Pläne nach BauGB' (dl-de/by-2.0,
+    © Land NRW) — outlines + per-plan scan/text links."""
+    import geopandas as gpd
+
+    src = "Räumliche Pläne nach BauGB, © Land NRW (dl-de/by-2.0)"
+    gdf = gpd.read_file("downloads/bplan_05/bplan.gpkg", layer="PlaeneNachBauGB")
+    gdf = gdf.to_crs(4326)
+    none = {None, "None", "nan", ""}
+    for _, r in gdf.iterrows():
+        get = lambda k: (None if str(r.get(k)) in none else str(r.get(k)))  # noqa: E731
+        datum = get("datum")
+        link = get("scanurl") or get("texturl") or get("sonsturl")
+        out.add_plan(
+            get("planid") or f"p{out.plan_count}",
+            r.geometry,
+            name=get("name") or get("nr"),
+            municipality=get("kommune"),
+            plan_type=NRW_PLANTYP.get(get("plantyp") or "", "BP"),
+            status=RECHTSSTAND_BP.get(get("stand") or "", get("stand")),
+            stichtag=datum[:10] if datum else None,
+            level="boundary",
+            link=link,
+            source=src,
+        )
+
+
+def run_th(out: Out) -> None:
+    """Thüringen: statewide bulk XPlanGML 6.1 (CC BY 4.0, © GDI-Th) —
+    outlines + PDF/georeferenced raster links."""
+    parse_xplan_gml(
+        Path("downloads/bplan_16/Bauleitplanung_XPlanung.gml"), out,
+        to4326=lambda g: auto4326(g),
+        source="Bauleitplanung Thüringen, © GDI-Th (CC BY 4.0)",
+    )
+
+
+def epoch_date(v) -> str | None:
+    """ArcGIS epoch-millis -> ISO date."""
+    try:
+        ms = float(v)
+    except (TypeError, ValueError):
+        return None
+    if ms <= 0:
+        return None
+    return datetime.utcfromtimestamp(ms / 1000).date().isoformat()
+
+
+def run_sn(out: Out) -> None:
+    """Sachsen: RAPIS ArcGIS REST (dl-de/by-2.0) — Geltungsbereiche in Kraft.
+    Attribution per rapis.sachsen.de: 'RAPIS Sachsen'."""
+    src = "RAPIS Sachsen, Landesdirektion Sachsen (dl-de/by-2.0)"
+    for f in geojson_features("downloads/bplan_14/bplan_page_*.json"):
+        p = f.get("properties") or {}
+        name = p.get("NAME")
+        standort = p.get("STANDORT")
+        if name and standort and str(standort).strip() not in ("", " "):
+            name = f"{name} ({standort})"
+        out.add_plan(
+            f"rapis-{p.get('OBJECTID')}",
+            shape_of(f),
+            name=name,
+            municipality=p.get("GEMEINDE"),
+            plan_type="BP",
+            status=p.get("STATUS"),
+            stichtag=epoch_date(p.get("DAT_BEKANN")) or epoch_date(p.get("DAT_SATZ")),
+            level="boundary",
+            link=None,
+            source=src,
+        )
+
+
+def run_bw(out: Out) -> None:
+    """Baden-Württemberg: statewide XPlanung WFS (dl-de/by-2.0, © Geoportal
+    Raumordnung BW) — BP_Plan outlines only; partial statewide coverage."""
+    src = ("XPlanung BPL landesweit, © Daten aus dem Geoportal Raumordnung "
+           "Baden-Württemberg (dl-de/by-2.0)")
+    for el in iter_gml_features("downloads/bplan_08/bp_plan_page_*.gml",
+                                {"BP_Plan"}):
+        geom = gml_geometry(el)
+        if geom is None:
+            out.skipped += 1
+            continue
+        gml_id = next((v for k, v in el.attrib.items() if local(k) == "id"), None)
+        name = own_text(el, {"name"})
+        nummer = own_text(el, {"nummer"})
+        if name and nummer and nummer not in name:
+            name = f"{name} ({nummer})"
+        out.add_plan(
+            gml_id or name or f"p{out.plan_count}",
+            auto4326(geom),
+            name=name,
+            municipality=first_text(el, {"gemeindeName"}),
+            plan_type="BP",
+            status=RECHTSSTAND_BP.get(own_text(el, {"rechtsstand"}) or "",
+                                      own_text(el, {"rechtsstand"})),
+            stichtag=own_text(el, {"inkrafttretensDatum", "genehmigungsDatum"}),
+            level="boundary",
+            link=None,
+            source=src,
+        )
+
+
 READERS: dict[str, callable] = {
+    "01": run_sh,
+    "02": run_hh,
+    "04": run_hb,
+    "05": run_nrw,
+    "08": run_bw,
     "11": run_be,
     "12": run_bb,
     "13": run_mv,
+    "14": run_sn,
+    "15": run_st,
+    "16": run_th,
 }
 
 

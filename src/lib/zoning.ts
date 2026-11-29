@@ -29,6 +29,7 @@ export const ZONING_CONTENT_LANDS: Record<string, string> = {
 export const ZONING_BOUNDARY_LANDS: Record<string, string> = {
   "05": "Räumliche Pläne nach BauGB NRW, © Land NRW (dl-de/by-2.0) — Umringe + Plan-PDF-Links",
   "07": "Metadaten Bebauungspläne RP, Zentrale Stelle GDI-RP (dl-de/by-2.0) — Umringe + Scan-Links",
+  "08": "XPlanung BPL landesweit, © Geoportal Raumordnung Baden-Württemberg (dl-de/by-2.0) — Umringe (Teilabdeckung)",
   "11": "Bebauungsplanverfahren Berlin, Geoportal Berlin (dl-de/zero-2.0) — Umringe + Scan-PDF je Plan",
   "12": "Rechtswirksame Bebauungspläne, GL Berlin-Brandenburg (dl-de/by-2.0) — Umringe, keine Dokumentlinks",
   "13": "Bauleitpläne M-V, Ministerium für Inneres und Bau M-V (dl-de/by-2.0) — Umringe + Bauportal-Link",
@@ -42,6 +43,7 @@ export const ZONING_BOUNDARY_LANDS: Record<string, string> = {
 export const ZONING_NOT_OPEN: Record<string, string> = {
   "03": "Niedersachsen has no statewide open Bauleitplan dataset — plans are published per municipality only.",
   "06": "Hessen has no statewide open Bauleitplan dataset — only scattered per-Kreis/Kommune services with mixed licenses.",
+  "09": "Bayern publishes statewide Bauleitplan layers only under CC BY-ND 4.0 (no derivatives) or without a stated license — nothing may be loaded into a derived dataset.",
   "10": "Saarland publishes Bauleitpläne for viewing only (no open license) — nothing is loaded.",
 };
 
