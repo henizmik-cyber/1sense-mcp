@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -31,6 +32,10 @@ def normalize(s: str) -> str:
     return " ".join(s.strip().lower().split())
 
 
+PREFIX = re.compile(r"^(stadtgemeinde|stadt|gemeinde|hansestadt|universitätsstadt|"
+                    r"landeshauptstadt|flecken|markt|samtgemeinde) ")
+
+
 def search_keys(name: str) -> list[str]:
     """Mirror of src/lib/places.ts searchKeys."""
     full = normalize(name)
@@ -41,6 +46,10 @@ def search_keys(name: str) -> list[str]:
     paren = comma.split(" (")[0].strip()
     if paren and paren not in keys:
         keys.append(paren)
+    for k in list(keys):
+        bare = PREFIX.sub("", k)
+        if bare and bare not in keys:
+            keys.append(bare)
     return keys
 
 

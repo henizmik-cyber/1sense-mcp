@@ -8,6 +8,9 @@ export function normalizePlace(s: string): string {
   return s.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+const PREFIX =
+  /^(stadtgemeinde|stadt|gemeinde|hansestadt|universitätsstadt|landeshauptstadt|flecken|markt|samtgemeinde) /;
+
 /** Search keys for a stored name: the full name, the part before a comma
  * and the part before a parenthesis ("halle (saale), stadt" -> also
  * "halle (saale)" and "halle"). */
@@ -18,6 +21,11 @@ export function searchKeys(name: string): string[] {
   if (comma) keys.add(comma);
   const paren = comma.split(" (")[0].trim();
   if (paren) keys.add(paren);
+  // "Stadtgemeinde Bremerhaven", "Hansestadt Rostock" -> also the bare name.
+  for (const k of [...keys]) {
+    const bare = k.replace(PREFIX, "");
+    if (bare) keys.add(bare);
+  }
   return [...keys];
 }
 
