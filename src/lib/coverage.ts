@@ -70,7 +70,7 @@ export const BRW_NOT_OPEN: Record<string, string> = {
   "08": "Baden-Württemberg has no Land-wide open Bodenrichtwert dataset (BORIS-BW is a viewer; licensing is per Gutachterausschuss).",
   "09": "Bayern provides Bodenrichtwerte only as paid extracts.",
   "10": "Saarland's Bodenrichtwerte may be viewed but not reused (BORIS Saarland terms).",
-  "14": "Sachsen publishes Bodenrichtwerte openly only as a map image; datasets are supplied on paid request.",
+  "14": "Sachsen publishes Bodenrichtwerte openly only as a map image (shown on 1sensedata.com/map from zoom 16); datasets are supplied on paid request.",
 };
 
 /** Source + license line returned with each Land's Bodenrichtwerte. */
@@ -87,13 +87,33 @@ export const BRW_SOURCES: Record<string, string> = {
   "16": "BORIS Thüringen, © GDI-Th (CC BY 4.0)",
 };
 
+/**
+ * Cities that publish their own open Bodenrichtwerte in Länder without an
+ * open Land-wide dataset (verified 2026-11-29), with the source line for
+ * each. Keyed by Land, then by the municipality stored with the zones.
+ */
+export const BRW_CITIES: Record<string, Record<string, string>> = {
+  "07": {
+    Trier: "Bodenrichtwerte Trier, (c) Stadt Trier 2026 / dl-de/by-2-0, www.trier.de",
+  },
+  "14": {
+    Leipzig: "Bodenrichtwerte Stadt Leipzig (dl-de/by-2.0)",
+    Chemnitz: "Bodenrichtwerte Stadt Chemnitz, 2026 (dl-de/by-2.0)",
+    Dresden: "Bodenrichtwerte Landeshauptstadt Dresden, Stichtag 2024-01-01 — newest published (dl-de/by-2.0)",
+  },
+};
+
+/** "Leipzig, Chemnitz, Dresden" for a Land, or "" when it has none. */
+export function brwCitiesFor(prefix: string): string {
+  return Object.keys(BRW_CITIES[prefix] ?? {}).join(", ");
+}
+
 /** Human note for a Land without loaded Bodenrichtwerte. */
 export function brwNoteForLand(prefix: string): string {
   const name = LAND_NAMES[prefix] ?? `Bundesland prefix ${prefix}`;
-  return (
-    BRW_NOT_OPEN[prefix] ??
-    `Bodenrichtwerte for ${name} are not loaded yet.`
-  );
+  const base = BRW_NOT_OPEN[prefix] ?? `Bodenrichtwerte for ${name} are not loaded yet.`;
+  const cities = brwCitiesFor(prefix);
+  return cities ? `${base} Open city values are loaded for ${cities} only.` : base;
 }
 
 export const COVERED_NOTE = `Parcel coverage: ${[...INGESTED_LANDS]
@@ -102,6 +122,8 @@ export const COVERED_NOTE = `Parcel coverage: ${[...INGESTED_LANDS]
   .join(", ")}. Bodenrichtwerte: ${Object.keys(BRW_LANDS)
   .map((p) => LAND_NAMES[p] ?? p)
   .sort()
+  .join(", ")}, plus the cities ${Object.values(BRW_CITIES)
+  .flatMap((c) => Object.keys(c))
   .join(", ")}. Bavaria publishes no open parcel data (not-available); further Länder are being ingested.`;
 
 export const BAVARIA_NOTE =

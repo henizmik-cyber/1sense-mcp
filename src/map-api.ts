@@ -11,6 +11,7 @@ import { parseParcelId } from "./lib/parcel-id.js";
 import { dbForLand } from "./lib/shards.js";
 import { getBodenrichtwert } from "./tools/bodenrichtwert.js";
 import { sha256Hex } from "./lib/hash.js";
+import { fillGemarkungNames } from "./lib/places.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
 import type { ToolContext } from "./lib/types.js";
 
@@ -190,6 +191,7 @@ async function cachedRange(
 
 interface PanelParcelRow {
   id: string;
+  land: string;
   area_m2: number | null;
   municipality: string | null;
   kreis: string | null;
@@ -253,7 +255,7 @@ export async function handleParcelApi(
     );
   }
   const row = await db.prepare(
-    `SELECT id, area_m2, municipality, kreis, gemarkung_name, gemarkung_nr,
+    `SELECT id, land, area_m2, municipality, kreis, gemarkung_name, gemarkung_nr,
             flur, zaehler, nenner, centroid_lat, centroid_lng
      FROM parcels WHERE id = ?`,
   )
@@ -268,6 +270,7 @@ export async function handleParcelApi(
       { status: 404 },
     );
   }
+  await fillGemarkungNames(env, [row]);
 
   // Bodenrichtwert via the existing tool logic (bbox candidates from D1,
   // exact point-in-polygon against the zone geometry in R2).

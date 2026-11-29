@@ -2,8 +2,10 @@ import { type Envelope, type ToolContext, err, ok } from "../lib/types.js";
 import {
   BAVARIA_NOTE,
   BRW_LANDS,
+  BRW_CITIES,
   BRW_NOT_OPEN,
   BRW_SOURCES,
+  brwCitiesFor,
   COVERED_NOTE,
   LAND_NAMES,
   brwNoteForLand,
@@ -43,6 +45,9 @@ export async function getBodenrichtwert(
   args: GetBodenrichtwertArgs,
 ): Promise<Envelope<unknown>> {
   let point: { lat: number; lng: number } | null = null;
+  // Set when a parcel lies in a Land with city-only values: a miss then
+  // gets the Land's honest note instead of a generic "no zone".
+  let cityOnlyLand: { land: string; coverage: string } | null = null;
 
   if (args.parcel_id) {
     const parsed = parseParcelId(args.parcel_id);
@@ -57,7 +62,9 @@ export async function getBodenrichtwert(
     if (coverage === "not-available" || coverage === "not-covered" || !db) {
       return ok(coverage, null, coverageNoteForLandPrefix(parsed.land));
     }
-    if (!(parsed.land in BRW_LANDS)) {
+    if (parsed.land in BRW_CITIES) {
+      cityOnlyLand = { land: parsed.land, coverage };
+    } else if (!(parsed.land in BRW_LANDS)) {
       // Parcel is covered, but its Land publishes no open BRW (or not yet
       // loaded): say so instead of a bare "no data".
       return ok(coverage, null, brwNoteForLand(parsed.land));
@@ -127,6 +134,9 @@ export async function getBodenrichtwert(
   }
 
   if (matches.length === 0) {
+    if (cityOnlyLand) {
+      return ok(cityOnlyLand.coverage, null, brwNoteForLand(cityOnlyLand.land));
+    }
     if (inBavaria(point)) {
       return ok("not-available", null, `${BAVARIA_NOTE} ${BRW_NOT_OPEN["09"]}`);
     }
@@ -134,9 +144,10 @@ export async function getBodenrichtwert(
       .map((p) => LAND_NAMES[p] ?? p)
       .sort()
       .join(", ");
+    const cities = Object.keys(BRW_CITIES).map(brwCitiesFor).join(", ");
     return err(
       "no_data",
-      `No Bodenrichtwert zone covers (${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}). Open Bodenrichtwerte are loaded for: ${loaded}. Several Länder publish none openly (viewer or paid only).`,
+      `No Bodenrichtwert zone covers (${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}). Open Bodenrichtwerte are loaded for: ${loaded}, and the cities ${cities}. Several Länder publish none openly (viewer or paid only).`,
     );
   }
 
@@ -153,7 +164,10 @@ export async function getBodenrichtwert(
         entwicklungszustand: m.entwicklungszustand,
         municipality: m.municipality,
       })),
-      source: BRW_SOURCES[land] ?? "Bodenrichtwerte (open data)",
+      source:
+        BRW_CITIES[land]?.[matches[0].municipality ?? ""] ??
+        BRW_SOURCES[land] ??
+        "Bodenrichtwerte (open data)",
     },
     COVERED_NOTE,
   );

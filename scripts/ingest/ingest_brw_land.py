@@ -393,8 +393,82 @@ def run_th(out: Out) -> None:
                 g(r, "ENTWICKLUNGSZUSTAND"), g(r, "GEMEINDENAME"), r.geometry)
 
 
-READERS = {"02": run_hh, "03": run_ni, "04": run_hb, "06": run_he, "11": run_be,
-           "12": run_bb, "13": run_mv, "15": run_st, "16": run_th}
+# VBORIS long labels -> the short codes the other sources use.
+NUTA_CODES = {
+    "wohnbaufläche": "W", "gemischte baufläche": "M", "gewerbliche baufläche": "G",
+    "sonderbaufläche": "S", "gemeinbedarfsfläche": "GB", "ackerland": "A",
+    "grünland": "GR", "forstwirtschaftliche fläche": "F", "landwirtschaftliche fläche": "LW",
+    "sonstige fläche": "SF", "verkehrsfläche": "V", "grünfläche": "GF",
+}
+ENTW_CODES = {
+    "baureifes land": "B", "rohbauland": "R", "bauerwartungsland": "E",
+    "fläche der land- oder forstwirtschaft": "LF", "sonstige fläche": "SF",
+}
+
+
+def code_for(label, table: dict[str, str]):
+    if label is None:
+        return None
+    text = str(label).strip()
+    return table.get(text.lower(), short_code(text))
+
+
+def run_sn(out: Out) -> None:
+    """Sachsen has no open Land-wide dataset; three cities publish theirs
+    (dl-de/by-2.0, verified 2026-11-29): Leipzig 2026 (WFS GeoJSON, WGS84),
+    Chemnitz 2026 (ArcGIS FeatureServer GeoJSON, WGS84), Dresden 2024 (WFS
+    GML, EPSG:25833; the newest Stichtag Dresden publishes)."""
+    import geopandas as gpd
+    from shapely.geometry import shape
+
+    for f in json.load(open("downloads/brw_sn/leipzig_2026.json", encoding="utf-8"))["features"]:
+        p = f["properties"]
+        nuta = code_for(p.get("nuta"), NUTA_CODES)
+        out.add(f"L-{p.get('wnum')}-{nuta or ''}", p.get("brw"), p.get("stag"), nuta,
+                code_for(p.get("entw"), ENTW_CODES), "Leipzig", shape(f["geometry"]),
+                zone_no=p.get("wnum"))
+    for path in sorted(glob.glob("downloads/brw_sn/chemnitz_2026_*.json")):
+        for f in json.load(open(path, encoding="utf-8"))["features"]:
+            p = f["properties"]
+            if not f.get("geometry"):
+                out.skipped += 1
+                continue
+            nuta = (p.get("NUTZUNGSART") or "").strip() or None
+            out.add(f"C-{p.get('ID')}-{nuta or ''}", p.get("BRW"), p.get("STICHTAG"), nuta,
+                    None, "Chemnitz", shape(f["geometry"]))
+    gdf = gpd.read_file("downloads/brw_sn/dresden_2024.gml")
+    if gdf.crs is None:
+        gdf = gdf.set_crs(25833)
+    gdf = gdf.to_crs(4326)
+    for _, r in gdf.iterrows():
+        # Some zones carry a second value (wert_2 …) for an overlapping use.
+        for sfx in ("", "_2"):
+            wert = r.get(f"wert{sfx}")
+            if wert is None or wert != wert:
+                continue
+            nuta = r.get(f"art1{sfx}") or None
+            out.add(f"D-{r.get(f'nr{sfx}')}-{nuta or ''}{sfx}", wert, r.get("stand"), nuta,
+                    None, "Dresden", r.geometry)
+
+
+def run_rp(out: Out) -> None:
+    """Rheinland-Pfalz has no open Land-wide dataset; Trier publishes its
+    zones (WFS, EPSG:25832, dl-de/by-2.0 "(c) Stadt Trier / dl-de/by2-0")."""
+    import geopandas as gpd
+
+    gdf = gpd.read_file("downloads/brw_rp/trier_2026.gml")
+    if gdf.crs is None:
+        gdf = gdf.set_crs(25832)
+    gdf = gdf.to_crs(4326)
+    for _, r in gdf.iterrows():
+        nuta = r.get("NUTZUNG") or None
+        out.add(f"T-{r.get('WERTZONE')}-{r.get('OBJZONE') or ''}-{nuta or ''}", r.get("BORIWERT"),
+                r.get("STICHTAG"), nuta, r.get("ENTWZUST") or None,
+                r.get("GEMEINDE") or "Trier", r.geometry, zone_no=r.get("WERTZONE"))
+
+
+READERS = {"02": run_hh, "03": run_ni, "04": run_hb, "06": run_he, "07": run_rp, "11": run_be,
+           "12": run_bb, "13": run_mv, "14": run_sn, "15": run_st, "16": run_th}
 
 
 def main() -> None:

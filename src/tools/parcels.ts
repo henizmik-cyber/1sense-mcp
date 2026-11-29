@@ -15,6 +15,8 @@ import {
 import { mapLink } from "../lib/geo.js";
 import { parseParcelId } from "../lib/parcel-id.js";
 import { allParcelDbs, dbForLand } from "../lib/shards.js";
+import { fillGemarkungNames, resolveMunicipalities } from "../lib/places.js";
+import { parcelGeometry } from "../lib/geometry.js";
 
 interface ParcelRow {
   id: string;
@@ -98,14 +100,27 @@ export async function searchParcels(
     }
   }
 
+  // City: resolve to the exact stored Gemeinde names (suffix-proof, e.g.
+  // "Hannover" -> "Hannover, Landeshauptstadt") and search only the shards
+  // that hold them, through the municipality index. Unknown names fall back
+  // to the old case-insensitive Gemeinde/Gemarkung match on every shard.
+  let targets: { db: D1Database; names: string[] | null }[] =
+    allParcelDbs(ctx.env).map((db) => ({ db, names: null }));
+  if (args.city) {
+    const matches = await resolveMunicipalities(ctx.env, args.city).catch(() => []);
+    if (matches.length > 0) {
+      const byDb = new Map<D1Database, string[]>();
+      for (const m of matches) {
+        const db = dbForLand(ctx.env, m.land);
+        if (!db) continue;
+        byDb.set(db, [...(byDb.get(db) ?? []), m.name]);
+      }
+      targets = [...byDb.entries()].map(([db, names]) => ({ db, names }));
+    }
+  }
+
   const conditions: string[] = [];
   const binds: (string | number)[] = [];
-  if (args.city) {
-    conditions.push(
-      "(municipality = ?" + " COLLATE NOCASE OR gemarkung_name = ? COLLATE NOCASE)",
-    );
-    binds.push(args.city.trim(), args.city.trim());
-  }
   if (args.bbox) {
     const [minLng, minLat, maxLng, maxLat] = args.bbox;
     conditions.push(
@@ -122,25 +137,35 @@ export async function searchParcels(
     binds.push(args.max_m2);
   }
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 100);
-  binds.push(limit);
 
   // Parcels are sharded by Länder group: fan the search out and merge.
-  const sql = `SELECT * FROM parcels WHERE ${conditions.join(" AND ")}
-     ORDER BY area_m2 DESC LIMIT ?`;
   const perShard = await Promise.all(
-    allParcelDbs(ctx.env).map((db) =>
-      db
+    targets.map(({ db, names }) => {
+      const conds = [...conditions];
+      const b: (string | number)[] = [];
+      if (names) {
+        conds.unshift(`municipality IN (${names.map(() => "?").join(", ")})`);
+        b.push(...names);
+      } else if (args.city) {
+        conds.unshift("(municipality = ? COLLATE NOCASE OR gemarkung_name = ? COLLATE NOCASE)");
+        b.push(args.city.trim(), args.city.trim());
+      }
+      b.push(...binds, limit);
+      const sql = `SELECT * FROM parcels WHERE ${conds.join(" AND ")}
+         ORDER BY area_m2 DESC LIMIT ?`;
+      return db
         .prepare(sql)
-        .bind(...binds)
+        .bind(...b)
         .all<ParcelRow>()
         .then((r) => r.results)
-        .catch(() => [] as ParcelRow[]),
-    ),
+        .catch(() => [] as ParcelRow[]);
+    }),
   );
   const results = perShard
     .flat()
     .sort((a, b) => (b.area_m2 ?? 0) - (a.area_m2 ?? 0))
     .slice(0, limit);
+  await fillGemarkungNames(ctx.env, results);
 
   // One Land in the result set → its status; several (or none) → "DE".
   const lands = [...new Set(results.map((r) => r.land))];
@@ -216,29 +241,14 @@ export async function getParcel(
         (row.miny as number) - pad,
       )
       .all<ParcelRow>();
+    await fillGemarkungNames(ctx.env, [row, ...results]);
     neighbors = results.map(toSummary);
+  } else {
+    await fillGemarkungNames(ctx.env, [row]);
   }
 
   // Geometry: stored per Flur in R2; pick this parcel's feature out of the file.
-  let geometry: unknown = null;
-  let geometryNote: string | undefined;
-  if (row.geometry_key) {
-    const obj = await ctx.env.GEO.get(row.geometry_key);
-    if (obj) {
-      try {
-        const fc = (await obj.json()) as {
-          features?: { properties?: { id?: string }; geometry?: unknown }[];
-        };
-        geometry =
-          fc.features?.find((f) => f.properties?.id === row.id)?.geometry ?? null;
-      } catch {
-        geometryNote = "Stored geometry file could not be parsed.";
-      }
-    }
-  }
-  if (geometry === null && !geometryNote) {
-    geometryNote = "No geometry ingested for this parcel yet.";
-  }
+  const { geometry, note: geometryNote } = await parcelGeometry(ctx.env, row);
 
   return ok(
     coverage,

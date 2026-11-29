@@ -1,0 +1,65 @@
+# Refreshing the data
+
+The Land sources update on their own schedules (ALKIS extracts every few
+weeks to months, Bodenrichtwerte with each Stichtag, LoD2 about yearly). The
+update dates are listed per source in [germany-sources.md](germany-sources.md).
+Nothing here runs on a schedule; whether and how often to automate this is an
+owner's decision.
+
+All commands run from `scripts/ingest/`.
+
+## Parcels, one Land
+
+```bash
+./refresh.sh 07
+```
+
+This runs `download ingest diff load upload` for Rheinland-Pfalz:
+
+| Stage | What it does |
+|---|---|
+| download | Fetches the source again: `download_lands.py` for SH, HE, BW, SL, BE and TH. For the other Länder it prints where the files go, and the URLs are in germany-sources.md. |
+| ingest | Runs `ingest_land.py` with that Land's flags (CRS, axis order, GML/OGR). It keeps the previous SQL output as `out/sql-NN.prev`. |
+| diff | Writes `out/sql-NN-prune/prune.sql`, which deletes parcels that were in the previous load but are no longer in the source (merged or split Flurstücke). It applies nothing. |
+| load | Loads `out/sql-NN` into the Land's D1 shard with `INSERT OR REPLACE`. |
+| upload | Uploads the geometry files this run wrote to R2. For BW it also rebuilds the Zähler buckets. It needs `.r2.env`. |
+| prune | Not part of the default run. Applies `prune.sql`. Review the file first, because these deletes are permanent. |
+
+Stages can be run on their own, for example `./refresh.sh 07 load`. Each one
+is safe to re-run.
+
+## Germany-wide steps after a Land refresh
+
+```bash
+./refresh.sh all places   # Gemeinde search keys + Gemarkung names
+./refresh.sh all tiles    # next parcels_vN.pmtiles, uploaded to R2
+```
+
+After `tiles`, change `src/map-page.ts` from `parcels_vN` to the new version
+and deploy. A new file name is what makes browsers and the edge cache stop
+serving the old tiles.
+
+### Gemarkung names
+
+The `places` stage reads its names from `out/gem/*.csv`. Five Länder carry
+only the Gemarkung number in their parcel source, so their names come from
+`extract_gemarkungen.py`:
+
+```bash
+.venv/bin/python extract_gemarkungen.py nas downloads/hh -o out/gem/hh.csv       # AX_Gemarkung catalog
+.venv/bin/python extract_gemarkungen.py nas downloads/he_nas -o out/gem/he.csv
+.venv/bin/python extract_gemarkungen.py nas downloads/sn_nas -o out/gem/sn.csv
+.venv/bin/python extract_gemarkungen.py inspire downloads/rp/dlkm_cp.zip -o out/gem/rp.csv
+.venv/bin/python extract_gemarkungen.py thfeed -o out/gem/th.csv                 # ATOM entry titles
+xargs .venv/bin/python extract_gemarkungen.py slwfs -o out/gem/sl.csv < out/gem/sl_numbers.txt
+```
+
+## Bodenrichtwerte and 3D buildings
+
+- **Bodenrichtwerte:** run `ingest_brw_land.py --land NN`, then
+  `./load_d1.sh remote out/sql-brw-NN` against the main DB. Then rebuild
+  `brw_vN.pmtiles` from `out/tiles/brw*.ndjson`. When the Stichtag changes,
+  update it in `BRW_LANDS` (`src/lib/coverage.ts`).
+- **3D buildings:** run `ingest_lod2_land.py --land NN`. Then rebuild
+  `buildings_vN.pmtiles` from `out/tiles/lod2*` and switch the version in
+  `src/map-page.ts`.

@@ -86,22 +86,47 @@ def upload_s3(root: Path, workers: int, newer_than: float | None = None) -> None
         raise SystemExit(1)
 
 
-def upload_wrangler(root: Path, local: bool) -> None:
-    files = list(iter_files(root))
+def upload_wrangler(root: Path, local: bool, workers: int = 1) -> None:
+    """One wrangler process per object (slow). Keys already uploaded are
+    logged to <root>/.uploaded so an interrupted run resumes where it left."""
+    import time
+
+    done_log = root / ".uploaded"
+    done = set(done_log.read_text().split()) if done_log.exists() else set()
+    files = [(p, k) for p, k in iter_files(root) if k not in done]
     flag = ["--local"] if local else ["--remote"]
     print(
-        f"uploading {len(files)} objects via wrangler ({'local' if local else 'remote'}) — "
-        "sequential and slow; use the S3 mode for large runs."
+        f"uploading {len(files)} objects via wrangler ({'local' if local else 'remote'}), "
+        f"{workers} at a time, {len(done)} already done — use the S3 mode for large runs."
     )
-    for i, (path, key) in enumerate(files, 1):
-        subprocess.run(
-            ["npx", "wrangler", "r2", "object", "put", f"{BUCKET}/{key}",
-             "--file", str(path), "--content-type", "application/json", *flag],
-            check=True,
-            capture_output=True,
-        )
-        if i % 50 == 0 or i == len(files):
-            print(f"  {i}/{len(files)}")
+
+    def put(path: Path, key: str) -> str | None:
+        for attempt in range(1, 6):
+            r = subprocess.run(
+                ["npx", "wrangler", "r2", "object", "put", f"{BUCKET}/{key}",
+                 "--file", str(path), "--content-type", "application/json", *flag],
+                capture_output=True,
+            )
+            if r.returncode == 0:
+                return None
+            time.sleep(min(60, 2 ** attempt))
+        return key
+
+    failures: list[str] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool, done_log.open("a") as log:
+        futs = {pool.submit(put, p, k): k for p, k in files}
+        for i, fut in enumerate(as_completed(futs), 1):
+            key = futs[fut]
+            if fut.result() is None:
+                log.write(key + "\n")
+                log.flush()
+            else:
+                failures.append(key)
+            if i % 200 == 0 or i == len(files):
+                print(f"  {i}/{len(files)} ({len(failures)} failed)", flush=True)
+    if failures:
+        print(f"{len(failures)} objects failed; re-run to retry them.", file=sys.stderr)
+        raise SystemExit(1)
 
 
 def main() -> None:
@@ -122,7 +147,8 @@ def main() -> None:
         raise SystemExit(f"ERROR: {root} does not exist — run the ingest scripts first.")
 
     if args.wrangler or args.wrangler_local:
-        upload_wrangler(root, local=args.wrangler_local)
+        upload_wrangler(root, local=args.wrangler_local,
+                        workers=args.workers if args.workers != 16 else 1)
         return
 
     missing = [v for v in ("CLOUDFLARE_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY")

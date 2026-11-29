@@ -14,8 +14,11 @@ Germany.
   `INGESTED_LANDS` in `src/lib/coverage.ts`). Bodenrichtwerte only where a Land
   publishes them openly: NRW, Niedersachsen, Bremen, Hamburg, Hessen (2024),
   Berlin, Brandenburg, Mecklenburg-Vorpommern,
-  Sachsen-Anhalt, Thüringen. Every response states its coverage; for Länder
-  without open Bodenrichtwerte it says why.
+  Sachsen-Anhalt, Thüringen, plus the cities Leipzig, Chemnitz, Dresden (2024)
+  and Trier, which publish their own. Every response states its coverage; for
+  Länder without open Bodenrichtwerte it says why. City search matches official
+  Gemeinde names with or without suffix ("Hannover" finds "Hannover,
+  Landeshauptstadt").
 - **Access tiers:** anonymous use is limited to 10 tool calls per day per IP;
   `request_access` (always available) is how you get early access and higher
   limits.
@@ -208,7 +211,7 @@ python3 ingest_land.py --land 07 --src downloads/rp --mode gml --crs 4258 --axis
 python3 ingest_land.py --land 02 --src downloads/hh --mode gml --crs 25832   # raw NAS
 DB_NAME=onesense-p-north ./load_d1.sh remote out/sql-03
 
-python3 ingest_brw_land.py --land 06  # Bodenrichtwerte: 02 06 11 12 15 16
+python3 ingest_brw_land.py --land 06  # Bodenrichtwerte: 02 03 04 06 11 12 13 15 16; 07/14 = city sources
 ./load_d1.sh remote out/sql-brw-06    # main DB (bodenrichtwerte.land, migration 0002)
 ```
 
@@ -219,6 +222,9 @@ deploy. Format gotchas the ingesters handle: Hamburg pads the empty Flur with
 (`40a` → Nenner `000a`), Hessen's NAS update deliveries wrap features in
 `wfs:Insert`, INSPIRE Länder in EPSG:4258 list latitude first, and Hamburg's
 BRW CSV gives each of ~7 values per zone its own number (grouped by polygon).
+
+Refreshing a Land later (download, ingest, diff of vanished parcels, load,
+upload) is `scripts/ingest/refresh.sh`; see [docs/refresh.md](docs/refresh.md).
 
 ## Architecture
 
