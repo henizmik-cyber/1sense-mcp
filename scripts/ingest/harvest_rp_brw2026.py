@@ -10,7 +10,10 @@ GetFeatureInfo (HTML). This joins the two:
   2. zones   per layer + feature id, the parts merged across tiles
   3. info    one GetFeatureInfo per zone at a point no other zone of the
              layer covers -> out/rp2026/gfi.jsonl (resumable)
-  4. ingest_brw_land.py --land 07 reads zones + info.
+  4. stacks   zones with no area of their own share an identical outline
+             with others (stacked Nutzungsarten): one GetFeatureInfo per
+             stack with FEATURE_COUNT=50 -> out/rp2026/gfi_stacks.jsonl
+  5. ingest_brw_land.py --land 07 reads zones + info + stacks.
 
   python harvest_rp_brw2026.py [--rate 2.0]
 """
@@ -164,6 +167,56 @@ def stage_info(zones: dict, pace: Pacer) -> None:
                 print(f"  info {i}/{len(keys)}", flush=True)
 
 
+def stacks(zones: dict) -> list[tuple[str, list[int]]]:
+    """Zones sharing one outline (stacked Nutzungsarten, e.g. Acker /
+    Grünland / Wald on the same area): groups of identical geometry per
+    layer, found through the zones that have no area of their own."""
+    nonex = [(r["layer"], r["fid"]) for r in map(json.loads, (OUT / "gfi.jsonl").open(encoding="utf-8"))
+             if not r.get("exclusive")]
+    by_layer: dict[str, list] = {}
+    for k, g in zones.items():
+        by_layer.setdefault(k[0], []).append((k, g))
+    trees = {l: (shapely.STRtree([g for _, g in v]), v) for l, v in by_layer.items()}
+    seen, groups = set(), []
+    for key in nonex:
+        if key in seen:
+            continue
+        g = zones[key]
+        tree, items = trees[key[0]]
+        same = [k for j in tree.query(g, predicate="intersects")
+                for k, o in [items[j]]
+                if abs(o.area - g.area) <= 0.02 * g.area and g.symmetric_difference(o).area <= 0.02 * g.area]
+        seen.update(same)
+        groups.append((key[0], sorted(k[1] for k in same)))
+    return groups
+
+
+def stage_stacks(zones: dict, pace: Pacer) -> None:
+    """One GetFeatureInfo per stack with FEATURE_COUNT=50: every zone of the
+    stack answers at the shared point -> out/rp2026/gfi_stacks.jsonl."""
+    out_path = OUT / "gfi_stacks.jsonl"
+    done = set()
+    if out_path.exists():
+        done = {(r["layer"], tuple(r["fids"])) for r in map(json.loads, out_path.open(encoding="utf-8"))}
+    groups = [(l, f) for l, f in stacks(zones) if (l, tuple(f)) not in done]
+    print(f"stacks: {len(groups)} to query ({len(done)} cached)", flush=True)
+    with out_path.open("a", encoding="utf-8") as out:
+        for i, (layer, fids) in enumerate(groups, 1):
+            pt = zones[(layer, fids[0])].representative_point()
+            x = pt.x * R / 180
+            y = math.log(math.tan((90 + pt.y) * math.pi / 360)) * R / math.pi
+            pace.wait()
+            text = get(dict(SERVICE="WMS", VERSION="1.3.0", REQUEST="GetFeatureInfo", LAYERS=layer,
+                            QUERY_LAYERS=layer, STYLES="", CRS="EPSG:3857",
+                            BBOX=f"{x - 2},{y - 2},{x + 2},{y + 2}", WIDTH=5, HEIGHT=5, I=2, J=2,
+                            FORMAT="image/png", INFO_FORMAT="text/html", FEATURE_COUNT=50))
+            out.write(json.dumps({"layer": layer, "fids": fids, "info": parse_html(text)},
+                                 ensure_ascii=False) + "\n")
+            if i % 500 == 0:
+                out.flush()
+                print(f"  stacks {i}/{len(groups)}", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rate", type=float, default=2.0)
@@ -172,6 +225,7 @@ def main() -> None:
     stage_tiles(pace)
     zones = stage_zones()
     stage_info(zones, pace)
+    stage_stacks(zones, pace)
     print("done", flush=True)
 
 

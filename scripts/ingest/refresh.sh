@@ -137,6 +137,10 @@ stage_upload() {
 stage_places() {
   $PY build_place_names.py --gemarkungen out/gem/*.csv
   ./load_d1.sh remote out/sql-places
+  # Search-bar index: Gemeinden (VG250) + Gemarkungen (from D1), then PLZ.
+  $PY build_places.py --refresh && DB_NAME=onesense ./load_d1.sh remote out/sql-search-places
+  $PY build_plz.py && DB_NAME=onesense ./load_d1.sh remote out/sql-plz
+  echo "Bump PLACES_VERSION in src/map-api.ts and deploy, so the edge cache drops old suggestions."
 }
 
 stage_tiles() {
@@ -145,7 +149,7 @@ stage_tiles() {
   next=$((cur + 1))
   (cd out/tiles && mkdir -p tmp && tippecanoe -o "parcels_v$next.pmtiles" -l parcels -Z13 -z16 -q --force \
      --read-parallel --drop-densest-as-needed --coalesce-densest-as-needed \
-     --detect-shared-borders --temporary-directory tmp parcels*.ndjson)
+     --detect-shared-borders --temporary-directory tmp parcels_attr_*.ndjson)
   set -a; . ./.r2.env; set +a
   $PY upload_tiles.py "out/tiles/parcels_v$next.pmtiles"
   echo "Uploaded parcels_v$next.pmtiles — switch src/map-page.ts from parcels_v$cur, then deploy."

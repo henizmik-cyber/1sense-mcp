@@ -11,7 +11,7 @@ search_key is folded the same way as src/lib/place-search.ts (lowercase,
 ä->ae ö->oe ü->ue ß->ss, '-' -> ' ', whitespace collapsed), with the
 prefix/suffix-stripped variants of build_place_names.search_keys.
 
-  python build_places.py            -> out/places/places.csv, out/sql-places/*.sql
+  python build_places.py            -> out/places/places.csv, out/sql-search-places/*.sql
   python build_places.py --refresh  (re-query D1 instead of the cached chunks)
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ HERE = Path(__file__).parent
 ROOT = HERE.parent.parent
 VG250 = HERE / "downloads" / "vg250" / "vg250_ebenen_0101" / "DE_VG250.gpkg"
 OUT = HERE / "out" / "places"
-SQL = HERE / "out" / "sql-places"
+SQL = HERE / "out" / "sql-search-places"
 SHARDS = {"05": "onesense", "01": "onesense-p-north", "02": "onesense-p-north",
           "03": "onesense-p-north", "04": "onesense-p-north", "13": "onesense-p-north",
           "06": "onesense-p-west", "07": "onesense-p-west", "10": "onesense-p-west",
@@ -163,7 +163,7 @@ def main() -> None:
             "minx, miny, maxx, maxy) VALUES\n")
     stmts = [head + ",\n".join(values[i : i + ROWS_PER_STATEMENT]) + ";\n"
              for i in range(0, len(values), ROWS_PER_STATEMENT)]
-    stmts.insert(0, "DELETE FROM places;\n")
+    stmts.insert(0, "DELETE FROM places WHERE kind IN ('gemeinde', 'gemarkung');\n")
     for n, i in enumerate(range(0, len(stmts), 25), 1):
         (SQL / f"places_{n:04d}.sql").write_text("".join(stmts[i : i + 25]), encoding="utf-8")
     kinds = {}

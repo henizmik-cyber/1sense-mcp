@@ -37,7 +37,24 @@ is safe to re-run.
 
 After `tiles`, change `src/map-page.ts` from `parcels_vN` to the new version
 and deploy. A new file name is what makes browsers and the edge cache stop
-serving the old tiles.
+serving the old tiles. The tileset is built from `out/tiles/parcels_attr_*.ndjson`
+(parcels with filter attributes, written by `derive_attributes.py`), so run
+that for every refreshed Land first.
+
+### Search bar index
+
+`places` also rebuilds the map's search index (table `places`, main DB):
+
+- `build_places.py`: Gemeinden from VG250 and Gemarkungen aggregated from
+  the parcel shards (name + bounding box). It writes `out/sql-search-places`.
+- `build_plz.py`: postcode areas from OpenStreetMap `boundary=postal_code`
+  (extract command in the script header) and GeoNames points for PO-box and
+  bulk-recipient codes. Labels come from VG250 Gemeinde names. The GeoNames
+  place names are never used, because for business postcodes they list
+  recipients. It writes `out/sql-plz`.
+
+After loading, bump `PLACES_VERSION` in `src/map-api.ts` and deploy. The
+suggestions are edge-cached for a day under a versioned key.
 
 ### Gemarkung names
 

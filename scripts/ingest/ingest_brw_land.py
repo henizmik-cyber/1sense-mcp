@@ -550,7 +550,28 @@ def run_rp(out: Out) -> None:
             out.add(f"RP-{r['layer']}-{r['fid']}-{nuta or ''}", brw, a.get("Wertermittlungsstichtag"),
                     nuta, a.get("Entwicklungszustand") or None, a.get("Gemeinde"), geom,
                     zone_no=f"{r['layer']}-{r['fid']}")
-        print(f"Rheinland-Pfalz: {dropped} zones left out (no unambiguous attributes)")
+        # Stacked zones (one outline, several Nutzungsarten): every answer at
+        # the shared point is one zone of the stack. Kept only when the
+        # answers match the stack size one to one.
+        stacks_path, stacked, stack_dropped = Path("out/rp2026/gfi_stacks.jsonl"), 0, 0
+        if stacks_path.exists():
+            for line in stacks_path.open(encoding="utf-8"):
+                r = json.loads(line)
+                info, fids = r.get("info") or [], r["fids"]
+                geom = zones.get((r["layer"], fids[0]))
+                if geom is None or len(info) != len(fids):
+                    stack_dropped += len(fids)
+                    continue
+                for k, a in enumerate(info):
+                    brw = (a.get("Bodenrichtwert") or "").replace("€/m²", "").strip()
+                    nuta = a.get("Nutzungsart") or None
+                    out.add(f"RP-{r['layer']}-{fids[0]}-s{k}-{nuta or ''}", brw,
+                            a.get("Wertermittlungsstichtag"), nuta, a.get("Entwicklungszustand") or None,
+                            a.get("Gemeinde"), geom, zone_no=f"{r['layer']}-{fids[0]}-s{k}")
+                    stacked += 1
+        dropped -= stacked
+        print(f"Rheinland-Pfalz: {stacked} stacked zones added; {stack_dropped} in stacks whose "
+              f"answers did not match one to one, {dropped} zones left out in all")
         return
     import geopandas as gpd
 
