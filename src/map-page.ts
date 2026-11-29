@@ -1259,7 +1259,12 @@ a { color: inherit; }
       if (map.getLayer("parcel-match")) map.setLayoutProperty("parcel-match", "visibility", "none");
       applyFilters();
     });
-    map.on("moveend", function () { if (!filtersEl.hidden) renderResults(); });
+    // Tiles arrive after a filter change or a move: list again once the map
+    // has finished rendering, so the list never shows a half-loaded view.
+    map.on("idle", function () {
+      if (!filtersEl.hidden && !serverMode()) renderResults();
+    });
+    map.on("moveend", function () { if (!filtersEl.hidden && serverMode()) renderResults(); });
 
     var ZOOM_HINT = zoomHint.textContent;
     function updateZoomHint() {
