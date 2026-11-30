@@ -91,6 +91,7 @@ ${rows}
   Erzeugungseinheiten ab 1 MW: Datenquelle: Marktstammdatenregister, © Bundesnetzagentur (<a href="${DL_BY}">dl-de/by-2.0</a>); Einheiten ohne Koordinaten im Register sind beim zugehörigen Kraftwerk aus OpenStreetMap oder ungefähr in der Mitte ihrer Gemeinde bzw. ihres Kreises (VG250) eingezeichnet.
   Schutzgebiete © BfN 2026; Wasserschutz- und Überschwemmungsgebiete © WasserBLIcK/BfG und Länder (<a href="${CC_BY}">CC BY 4.0</a>).
   Freie Netzanschlusskapazität ist nicht öffentlich und nicht Teil dieser Daten.</p>
+  <p>Straßenansicht im Flurstücksfenster: <a href="https://panoramax.fr/">Panoramax</a> (offene, föderierte Straßenbilder; Gesichter und Kennzeichen macht der jeweilige Betreiber unkenntlich). Lizenz je Bild, meist <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.de">CC BY-SA 4.0</a>; Urheber und Lizenz stehen auf der verlinkten Bildseite. Das nächstgelegene Bild sucht 1Sense; das Bild selbst lädt Ihr Browser direkt vom Panoramax-Server. Wo im Umkreis von 80 m kein offenes Bild existiert, zeigt die Karte keines.</p>
   <p>Postleitzahlgebiete (Suche und Umkreissuche): © OpenStreetMap-Mitwirkende (ODbL), Postfach- und Großkunden-PLZ als Punkt aus <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0); Ortsnamen aus VG250 (© GeoBasis-DE / BKG, dl-de/by-2.0).</p>
 </main>
 </body>

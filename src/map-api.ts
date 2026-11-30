@@ -13,6 +13,7 @@ import { getBodenrichtwert } from "./tools/bodenrichtwert.js";
 import { sha256Hex } from "./lib/hash.js";
 import { fillGemarkungNames } from "./lib/places.js";
 import { searchPlaces } from "./lib/place-search.js";
+import { nearestStreetImage } from "./lib/street-imagery.js";
 import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./lib/siting.js";
 import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
@@ -393,6 +394,43 @@ const PLACES_VERSION = "5";
 /** GET /map/api/places?q= — search-bar suggestions: parcel ids and our
  * Gemeinde/Gemarkung index. Same answer for everyone, so edge-cached for a
  * day and not counted against the per-IP map limit. */
+/**
+ * GET /map/api/streetview?lat=&lng= — nearest open street-level photo
+ * (src/lib/street-imagery.ts). Looked up server-side so the viewer's address
+ * is not sent to the image catalogues; the photo itself loads from the
+ * publisher. Edge-cached a day per ~10 m cell.
+ */
+const STREETVIEW_VERSION = "2";
+export async function handleStreetViewApi(
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContext,
+): Promise<Response> {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  const url = new URL(request.url);
+  const lat = Number(url.searchParams.get("lat"));
+  const lng = Number(url.searchParams.get("lng"));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 47 || lat > 55.2 || lng < 5.5 || lng > 15.3) {
+    return Response.json({ ok: false, error: "lat/lng in Germany required" }, { status: 400 });
+  }
+  const token = (env as unknown as { MAPILLARY_TOKEN?: string }).MAPILLARY_TOKEN;
+  const cell = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const cacheKey = new Request(
+    `${url.origin}/map/api/streetview?v=${STREETVIEW_VERSION}${token ? "m" : ""}&at=${cell}`,
+  );
+  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
+  const hit = cache ? await cache.match(cacheKey) : undefined;
+  if (hit) return hit;
+  const [la, ln] = cell.split(",").map(Number);
+  const { image, checked } = await nearestStreetImage(la, ln, { mapillaryToken: token });
+  const res = Response.json(
+    { ok: true, image, checked },
+    { headers: { "cache-control": "public, max-age=86400" } },
+  );
+  if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, res.clone()));
+  return res;
+}
+
 export async function handlePlacesApi(
   request: Request,
   env: Env,

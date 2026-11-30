@@ -242,6 +242,8 @@ a { color: inherit; }
   .filters { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
 }
 
+.street img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; margin-top: 4px; background: var(--sand-100); }
+
 /* Stromnetz: what a line / substation is (hover on desktop, tap on touch) */
 .grid-pop .maplibregl-popup-content { font-family: var(--font-small); font-size: 12.5px; padding: 9px 12px 8px; border-radius: 8px; box-shadow: var(--shadow); color: #1f2322; }
 .grid-pop .gp-title { font-weight: 500; margin-bottom: 4px; }
@@ -1897,8 +1899,48 @@ a { color: inherit; }
           : "keine");
       }
       html += "</dl>";
+      html += '<div class="f-group street" id="streetImg" style="margin-top:10px"></div>';
       html += sitingHtml(data, p);
       panelBody.innerHTML = html;
+      loadStreetImage(p);
+    }
+
+    // ---- Street-level photo near the parcel (open imagery, looked up by our
+    // API; the photo loads from its publisher). Says so when there is none.
+    function licenseName(l) {
+      return String(l || "").replace(/^CC-/, "CC ").replace(/-(\\d)/, " $1");
+    }
+    function loadStreetImage(p) {
+      var box = document.getElementById("streetImg");
+      if (!box || !p.centroid) { if (box) box.remove(); return; }
+      var id = p.id;
+      box.innerHTML = '<div class="f-label">Straßenansicht</div><div class="panel-note" style="margin-top:2px">Suche Straßenbilder …</div>';
+      fetch("/map/api/streetview?lat=" + p.centroid.lat + "&lng=" + p.centroid.lng)
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (state.selectedId !== id || !document.body.contains(box)) return;
+          var im = d && d.image;
+          if (!im) {
+            box.innerHTML = '<div class="f-label">Straßenansicht</div><div class="panel-note" style="margin-top:2px">' +
+              "Keine offenen Straßenbilder im Umkreis von 80 m" +
+              (d && d.checked ? " (geprüft: " + esc(d.checked.join(", ")) + ")" : "") + ".</div>";
+            return;
+          }
+          var url = function (u) {  // attribute-safe, https only
+            return /^https:\\/\\//.test(String(u)) ? esc(u).replace(/"/g, "&quot;") : "#";
+          };
+          im.thumb = url(im.thumb); im.license_url = url(im.license_url);
+          var page = url(im.page);
+          box.innerHTML = '<div class="f-label">Straßenansicht</div>' +
+            '<a href="' + page + '" target="_blank" rel="noopener"><img src="' + im.thumb + '" alt="Straßenbild nahe dem Flurstück" ' +
+            'loading="lazy" referrerpolicy="no-referrer"></a>' +
+            '<div class="panel-note" style="margin-top:4px">Foto ca. ' + im.distance_m + " m vom Flurstücksmittelpunkt" +
+            (im.taken ? ", aufgenommen " + esc(im.taken.split("-").reverse().join(".")) : "") +
+            ". Zeigt die Umgebung, nicht unbedingt das Flurstück selbst. Quelle: " +
+            '<a href="' + page + '" target="_blank" rel="noopener">' + esc(im.source) + "</a> (Urheber auf der Bildseite), " +
+            '<a href="' + im.license_url + '" target="_blank" rel="noopener">' + esc(licenseName(im.license)) + "</a>.</div>";
+        })
+        .catch(function () { if (document.body.contains(box)) box.remove(); });
     }
 
     function pctText(v) { return v ? v + " % der Fläche" : "nicht betroffen"; }

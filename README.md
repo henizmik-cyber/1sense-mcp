@@ -111,6 +111,19 @@ owner card that funnels to `/access`. No personal data is rendered anywhere.
   (static range reads); the parcel API has its own budget of 300 lookups per
   day per IP (`MAP_API_DAILY_LIMIT`), counted under a `map:`-prefixed key so
   map use never consumes the MCP tool budget (10/day anonymous) or vice versa.
+- **Street view in the parcel panel:** `GET /map/api/streetview?lat=&lng=`
+  (`src/lib/street-imagery.ts`) returns the nearest open street-level photo
+  within 80 m of the parcel centroid, or `null` (the panel then says no open
+  imagery was found). Sources: Panoramax (no key; thin German coverage, mostly
+  city centres; MapComplete close-ups skipped) and, once the Worker secret
+  `MAPILLARY_TOKEN` exists, Mapillary (much better coverage). Attribution is
+  the photo-page link plus the licence; author names are never rendered.
+  To switch Mapillary on, the owner creates a client token
+  (mapillary.com/dashboard/developers → register an app → "Client Token")
+  and runs `npx wrangler secret put MAPILLARY_TOKEN`; then bump
+  `STREETVIEW_VERSION` in `src/map-api.ts` and deploy. Google Street View is
+  not used: its terms forbid showing Google Maps content alongside a
+  non-Google map, and it needs a billing account.
 
 Build & upload the tilesets after an ingest run:
 

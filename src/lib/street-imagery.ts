@@ -1,0 +1,166 @@
+/**
+ * Street-level photo near a parcel, for the map panel.
+ *
+ * Sources (openly licensed, privacy-processed by the publisher):
+ *  - Panoramax (federated open street imagery; faces and number plates are
+ *    blurred by the hosting instance). No key needed. German coverage is thin:
+ *    mostly city centres. MapComplete uploads (point-of-interest close-ups)
+ *    are skipped.
+ *  - Mapillary (CC BY-SA 4.0, blurred by Mapillary). Best German coverage, but
+ *    the Graph API needs a client token: only used when the Worker secret
+ *    MAPILLARY_TOKEN is set (created by the owner, not by this code).
+ *
+ * KartaView was evaluated and left out: its API does not say per image
+ * whether the served thumbnail is the blurred version.
+ *
+ * Attribution: the photo page link (author + licence live there) plus the
+ * licence name. Author names are never put on our page — some are personal
+ * names. CC BY(-SA) 4.0 §3(a)(2) allows attribution via a link to a resource
+ * that carries the required information.
+ */
+
+export interface StreetImage {
+  source: "Panoramax" | "Mapillary";
+  thumb: string;
+  page: string;
+  taken: string | null;
+  distance_m: number;
+  license: string;
+  license_url: string;
+}
+
+/** A photo further than this from the point says little about the parcel. */
+export const MAX_DISTANCE_M = 80;
+const TIMEOUT_MS = 4000;
+
+const LICENSES: Record<string, string> = {
+  "CC-BY-SA-4.0": "https://creativecommons.org/licenses/by-sa/4.0/deed.de",
+  "CC-BY-4.0": "https://creativecommons.org/licenses/by/4.0/deed.de",
+  "CC0-1.0": "https://creativecommons.org/publicdomain/zero/1.0/deed.de",
+  "etalab-2.0": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+};
+
+export function distanceM(lat: number, lng: number, lat2: number, lng2: number): number {
+  const kx = 111320 * Math.cos((lat * Math.PI) / 180);
+  return Math.hypot((lng2 - lng) * kx, (lat2 - lat) * 110540);
+}
+
+function bbox(lat: number, lng: number, m: number): [number, number, number, number] {
+  const dLat = m / 110540;
+  const dLng = m / (111320 * Math.cos((lat * Math.PI) / 180));
+  return [lng - dLng, lat - dLat, lng + dLng, lat + dLat].map((v) => Math.round(v * 1e6) / 1e6) as [
+    number, number, number, number,
+  ];
+}
+
+async function getJson(url: string, init: RequestInit, fetchFn: typeof fetch): Promise<unknown> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  try {
+    const r = await fetchFn(url, { ...init, signal: ctl.signal });
+    if (!r.ok) return null;
+    // Some Panoramax answers carry raw control characters inside strings.
+    return JSON.parse((await r.text()).replace(/[\u0000-\u001f]+/g, " "));
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+interface PanoramaxFeature {
+  id?: string;
+  geometry?: { coordinates?: [number, number] };
+  properties?: { datetime?: string; license?: string; "geovisio:status"?: string; "geovisio:producer"?: string };
+  assets?: { thumb?: { href?: string }; sd?: { href?: string } };
+  links?: { rel?: string; href?: string; instance_name?: string }[];
+}
+
+export function panoramaxCandidates(data: unknown, lat: number, lng: number): StreetImage[] {
+  const feats = ((data as { features?: PanoramaxFeature[] } | null)?.features ?? []);
+  const out: StreetImage[] = [];
+  for (const f of feats) {
+    const c = f.geometry?.coordinates;
+    const p = f.properties ?? {};
+    const img = f.assets?.thumb?.href ?? f.assets?.sd?.href;
+    const license = p.license ?? "";
+    if (!f.id || !c || !img || !LICENSES[license]) continue;
+    if (p["geovisio:status"] && p["geovisio:status"] !== "ready") continue;
+    const via = (f.links ?? []).find((l) => l.rel === "via");
+    // MapComplete uploads are close-ups of shops, benches, signs — not a view
+    // of the street, so they say nothing about a parcel.
+    if (via?.instance_name === "mapcomplete" || p["geovisio:producer"] === "mapcomplete") continue;
+    const instance = via?.href ?? "https://api.panoramax.xyz";
+    out.push({
+      source: "Panoramax",
+      thumb: img,
+      page: `${instance.replace(/\/$/, "")}/?focus=pic&pic=${encodeURIComponent(f.id)}`,
+      taken: p.datetime ? p.datetime.slice(0, 10) : null,
+      distance_m: Math.round(distanceM(lat, lng, c[1], c[0])),
+      license,
+      license_url: LICENSES[license],
+    });
+  }
+  return out;
+}
+
+interface MapillaryImage {
+  id?: string;
+  thumb_1024_url?: string;
+  captured_at?: number;
+  geometry?: { coordinates?: [number, number] };
+}
+
+export function mapillaryCandidates(data: unknown, lat: number, lng: number): StreetImage[] {
+  const imgs = ((data as { data?: MapillaryImage[] } | null)?.data ?? []);
+  const out: StreetImage[] = [];
+  for (const m of imgs) {
+    const c = m.geometry?.coordinates;
+    if (!m.id || !c || !m.thumb_1024_url) continue;
+    out.push({
+      source: "Mapillary",
+      thumb: m.thumb_1024_url,
+      page: `https://www.mapillary.com/app/?pKey=${encodeURIComponent(m.id)}&focus=photo`,
+      taken: m.captured_at ? new Date(m.captured_at).toISOString().slice(0, 10) : null,
+      distance_m: Math.round(distanceM(lat, lng, c[1], c[0])),
+      license: "CC-BY-SA-4.0",
+      license_url: LICENSES["CC-BY-SA-4.0"],
+    });
+  }
+  return out;
+}
+
+/** Nearest candidate within MAX_DISTANCE_M; among near-equal ones the newer. */
+export function pickNearest(cands: StreetImage[]): StreetImage | null {
+  const near = cands.filter((c) => c.distance_m <= MAX_DISTANCE_M);
+  near.sort((a, b) => (a.distance_m - b.distance_m) || ((b.taken ?? "") < (a.taken ?? "") ? -1 : 1));
+  return near[0] ?? null;
+}
+
+export async function nearestStreetImage(
+  lat: number,
+  lng: number,
+  opts: { mapillaryToken?: string },
+  fetchFn: typeof fetch = fetch,
+): Promise<{ image: StreetImage | null; checked: string[] }> {
+  const [minx, miny, maxx, maxy] = bbox(lat, lng, MAX_DISTANCE_M);
+  const ua = { headers: { "user-agent": "1sense-map/1.0 (+https://1sensedata.com/map/quellen)" } };
+  const jobs: Promise<StreetImage[]>[] = [];
+  const checked: string[] = [];
+  if (opts.mapillaryToken) {
+    checked.push("Mapillary");
+    jobs.push(
+      getJson(
+        `https://graph.mapillary.com/images?fields=id,thumb_1024_url,captured_at,geometry&limit=50` +
+          `&bbox=${minx},${miny},${maxx},${maxy}`,
+        { headers: { ...ua.headers, authorization: `OAuth ${opts.mapillaryToken}` } },
+        fetchFn,
+      ).then((d) => mapillaryCandidates(d, lat, lng), () => []),
+    );
+  }
+  checked.push("Panoramax");
+  jobs.push(
+    getJson(`https://api.panoramax.xyz/api/search?bbox=${minx},${miny},${maxx},${maxy}&limit=100`, ua, fetchFn)
+      .then((d) => panoramaxCandidates(d, lat, lng), () => []),
+  );
+  const all = (await Promise.all(jobs)).flat();
+  return { image: pickNearest(all), checked };
+}
