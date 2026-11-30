@@ -35,6 +35,25 @@ is safe to re-run.
 ./refresh.sh all tiles    # next parcels_vN.pmtiles, uploaded to R2
 ```
 
+**One Land only (faster than the full rebuild):** build that Land's tiles
+with the same tippecanoe options, drop its old features from the current
+tileset by id prefix, then join. `tile-join -j` filters every input, so the
+filter step and the join are separate (example: Saarland, prefix `10`):
+
+```bash
+cd out/tiles
+tippecanoe -o parcels_10_part.pmtiles -l parcels -Z13 -z16 -q --force --read-parallel \
+  --drop-densest-as-needed --coalesce-densest-as-needed --detect-shared-borders \
+  --temporary-directory "$PWD/tmp" parcels_attr_10.ndjson
+tile-join -o parcels_vN_without10.pmtiles --force -q --no-tile-size-limit -pk \
+  -j '{"parcels":["any",["<","id","10"],[">=","id","11"]]}' parcels_vN.pmtiles
+tile-join -o parcels_vM.pmtiles --force -q --no-tile-size-limit -pk \
+  parcels_vN_without10.pmtiles parcels_10_part.pmtiles
+```
+
+At z13 the joined Land keeps slightly more parcels than a full build (its
+density is thinned on its own); higher zooms are identical.
+
 After `tiles`, change `src/map-page.ts` from `parcels_vN` to the new version
 and deploy. A new file name is what makes browsers and the edge cache stop
 serving the old tiles. The tileset is built from `out/tiles/parcels_attr_*.ndjson`
