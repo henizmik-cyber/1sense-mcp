@@ -87,6 +87,10 @@ ${rows}
   </div>
   <p style="margin-top:24px">Grundkarte: OpenFreeMap, © OpenMapTiles, Daten © OpenStreetMap-Mitwirkende.</p>
   <p>Adresssuche: <a href="https://photon.komoot.io/">Photon</a> (komoot), Daten © OpenStreetMap-Mitwirkende (ODbL). Eingegebene Adressen gehen direkt vom Browser an Photon; Flurstücks-, Gemeinde- und Gemarkungssuche laufen über 1Sense.</p>
+  <p>Standortebenen: Stromnetz (Leitungen ab 60 kV, Umspannwerke) © OpenStreetMap-Mitwirkende (<a href="https://opendatacommons.org/licenses/odbl/">ODbL</a>), als eigene Ebene getrennt von den Katasterdaten.
+  Erzeugungseinheiten ab 1 MW: Datenquelle: Marktstammdatenregister, © Bundesnetzagentur (<a href="${DL_BY}">dl-de/by-2.0</a>); Einheiten ohne Koordinaten im Register sind beim zugehörigen Kraftwerk aus OpenStreetMap oder ungefähr in der Mitte ihrer Gemeinde bzw. ihres Kreises (VG250) eingezeichnet.
+  Schutzgebiete © BfN 2026; Wasserschutz- und Überschwemmungsgebiete © WasserBLIcK/BfG und Länder (<a href="${CC_BY}">CC BY 4.0</a>).
+  Freie Netzanschlusskapazität ist nicht öffentlich und nicht Teil dieser Daten.</p>
   <p>Postleitzahlgebiete (Suche und Umkreissuche): © OpenStreetMap-Mitwirkende (ODbL), Postfach- und Großkunden-PLZ als Punkt aus <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0); Ortsnamen aus VG250 (© GeoBasis-DE / BKG, dl-de/by-2.0).</p>
 </main>
 </body>
