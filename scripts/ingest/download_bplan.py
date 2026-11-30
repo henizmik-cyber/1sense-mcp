@@ -339,7 +339,146 @@ def dl_sl(out: Path, resume: bool) -> None:
     (out / "services.json").write_text(json.dumps(meta, ensure_ascii=False))
 
 
+HGIS = "https://www.hannover-gis.de"
+HGIS_FS = "Library://Hannover/GIS/Data/BPLANUEBERSICHT_SDF.FeatureSource"
+
+
+def dl_ni(out: Path, resume: bool) -> None:
+    """Niedersachsen: the Minonexus GeoPackage is fetched by hand (see
+    docs/zoning-inventory.md); this adds the Landeshauptstadt Hannover, which
+    Minonexus lacks. Source: the city's public B-Plan viewer
+    (hannover-gis.de/GIS/?thema=3, "Bebauungspläne rechtsverbindlich"). Its
+    MapGuide backend hands every anonymous visitor a session id in the page
+    HTML — no login, token or key. Outlines are EPSG:25832, one feature per
+    Teilfläche, keyed BPlanUID = <plan nr>X<Änderung>. Names, status and PDF
+    file names come from the viewer's per-plan detail fragment."""
+    import re
+
+    out.mkdir(parents=True, exist_ok=True)
+    feats_path = out / "hannover_features.json"
+    if not (resume and feats_path.exists()):
+        page = fetch(f"{HGIS}/GIS/?thema=3").decode("utf-8", "replace")
+        m = re.search(r'session: "([^"]+)"', page)
+        if not m:
+            raise SystemExit("hannover-gis: no viewer session in page")
+        sid = m.group(1)
+        feats, lo, step = [], 0, 250
+        while True:
+            params = {
+                "OPERATION": "SELECTFEATURES", "VERSION": "4.0.0", "SESSION": sid,
+                "RESOURCEID": HGIS_FS, "CLASSNAME": "Schema1:BPlanUebersicht",
+                "FORMAT": "application/json", "CLEAN": "1",
+                "FILTER": f"FeatId >= {lo} AND FeatId < {lo + step}",
+            }
+            body = json.loads(fetch(f"{HGIS}/mapguide/mapagent/mapagent.fcgi?"
+                                    + urllib.parse.urlencode(params)))
+            got = body.get("features") or []
+            feats += got
+            print(f"  hannover features FeatId {lo}..{lo + step}: {len(got)} (total {len(feats)})")
+            if not got and lo > 3000:
+                break
+            lo += step
+            time.sleep(0.5)
+        feats_path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+    feats = json.loads(feats_path.read_text())["features"]
+    nrs = sorted({m.group(1) for f in feats
+                  if (m := re.match(r"^(.+)X\d+$", (f["properties"].get("BPlanUID") or "")))})
+    det_dir = out / "hannover_details"
+    det_dir.mkdir(exist_ok=True)
+    print(f"  hannover: {len(feats)} features, {len(nrs)} plan numbers")
+    for i, nr in enumerate(nrs):
+        path = det_dir / f"{re.sub(r'[^0-9A-Za-z_-]', '_', nr)}.html"
+        if path.exists() and path.stat().st_size > 0:
+            continue
+        url = (f"{HGIS}/GIS/bplan/bpdetails.action?layername=BPLANUEBERSICHT&"
+               + urllib.parse.urlencode({"bebauungsplannr": nr}))
+        path.write_bytes(fetch(url, timeout=60))
+        if i % 100 == 0:
+            print(f"  details {i}/{len(nrs)}")
+        time.sleep(0.4)
+    dl_region_hannover(out, resume)
+
+
+LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
+           "org.52.b60f142d-fffa-4f86-9270-9e83e35ee1f5_wfs")
+# ArcGIS layers: only plan fields are requested — the services also carry
+# case-worker names, phone numbers and e-mails, which never leave the server.
+NEUSTADT_MS = ("https://geoportal.hannit.de/arcgis/rest/services/Neustadt/"
+               "Neustadt_BPlan_Uebersicht/MapServer")
+REGION_ARCGIS = {  # name: (layer url, outFields, order field)
+    "garbsen": ("https://services-eu1.arcgis.com/ulZomc3gbSlfR0Li/arcgis/rest/services/"
+                "BPlan_Sicht/FeatureServer/0",
+                "FID,PLAN_NR,PLANNAME,STAND,FASSUNG,Urkunde,Datum_Inkrafttreten", "FID"),
+    "lehrte": ("https://hosting.ipsyscon.de/arcgis/rest/services/Lehrte/"
+               "lehrte_bauleitplanung/MapServer/2",
+               "OBJECTID,PLAN_NR,PLANNAME,STAND,FASSUNG,INKRAFT,URKUNDE,URL", "OBJECTID"),
+    # Neustadt a. Rbge.: layer 3 is the overview, layer 1 two plans kept apart.
+    "neustadt": (NEUSTADT_MS + "/3", "OBJECTID,NUMMER,ZUSATZ,NAME,DATUM,GEMARKUNG,KOMBI",
+                 "OBJECTID"),
+    "neustadt_extra": (NEUSTADT_MS + "/1", "OBJECTID,NUMMER,ZUSATZ,NAME,DATUM,GEMARKUNG,KOMBI",
+                       "OBJECTID"),
+}
+# XPlanGML WFS on GovConnect (dl-de/zero-2.0), GeoJSON in CRS84.
+REGION_XPLAN = {
+    "pattensen": ("https://inspire.govconnect.de/ows/services/"
+                  "org.111.1986d73c-9827-4862-a7a4-042249205530_wfs"),
+    "hemmingen": ("https://inspire.govconnect.de/ows/services/"
+                  "org.82.fcad1e8b-56b1-4b93-bc83-4b81a94e370f_wfs"),
+}
+
+
+def dl_region_hannover(out: Path, resume: bool) -> None:
+    """Named plans for Region-Hannover municipalities with public services
+    (Minonexus has their outlines without names): Langenhagen (INSPIRE PLU
+    WFS, CC BY 4.0), Garbsen (ArcGIS Online FeatureServer), Lehrte (ArcGIS
+    MapServer)."""
+    for typ in ("SpatialPlan", "OfficialDocumentation"):
+        path = out / f"langenhagen_{typ}.json"
+        if resume and path.exists():
+            continue
+        feats, start = [], 0
+        while True:
+            params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                      "TYPENAMES": f"plu:{typ}", "COUNT": "500", "STARTINDEX": str(start),
+                      "OUTPUTFORMAT": "application/json"}
+            got = json.loads(fetch(LGH_WFS + "?" + urllib.parse.urlencode(params)))["features"]
+            feats += got
+            if len(got) < 500:
+                break
+            start += 500
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+        print(f"  langenhagen {typ}: {len(feats)}")
+    for name, base in REGION_XPLAN.items():
+        path = out / f"{name}_BP_Plan.json"
+        if resume and path.exists():
+            continue
+        params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                  "TYPENAMES": "xplan:BP_Plan", "OUTPUTFORMAT": "application/json"}
+        feats = json.loads(fetch(base + "?" + urllib.parse.urlencode(params)))["features"]
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+        print(f"  {name} BP_Plan: {len(feats)}")
+    for name, (layer, fields, order) in REGION_ARCGIS.items():
+        path = out / f"{name}.geojson"
+        if resume and path.exists():
+            continue
+        feats, offset = [], 0
+        while True:
+            params = {"where": "1=1", "outFields": fields, "outSR": "4326",
+                      "f": "geojson", "resultOffset": str(offset),
+                      "resultRecordCount": "500", "orderByFields": order}
+            got = json.loads(fetch(layer + "/query?" + urllib.parse.urlencode(params)))
+            batch = got.get("features") or []
+            feats += batch
+            if len(batch) < 500:
+                break
+            offset += 500
+            time.sleep(0.5)
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+        print(f"  {name}: {len(feats)}")
+
+
 DOWNLOADERS = {
+    "03": dl_ni,
     "01": dl_sh,
     "09": dl_by,
     "10": dl_sl,

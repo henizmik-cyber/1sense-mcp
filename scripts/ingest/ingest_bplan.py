@@ -877,10 +877,198 @@ def overlap_index(geoms):
     return skip
 
 
+HANNOVER_SRC = "Bebauungspläne rechtsverbindlich, Landeshauptstadt Hannover (Hannover-GIS)"
+HANNOVER_PDF = "https://www.hannover-gis.de/GIS/bplan/download.action?filename={f}&filetype=pdf"
+
+
+def hannover_details(path: Path) -> dict[int, dict]:
+    """Per-Änderung facts from the viewer's detail fragment: {änderung:
+    {title, status, pdf}}. Änderung 0 is the original plan."""
+    import html as htmllib
+
+    text = path.read_text(encoding="utf-8", errors="replace")
+    found: dict[int, dict] = {}
+    for m in re.finditer(r"<h3>(.*?)</h3>\s*<div>(.*?)</div>", text, re.S):
+        head = htmllib.unescape(m.group(1)).replace("\xa0", " ").strip()
+        body = m.group(2)
+        k = re.match(r"Änderung (\d+)", head)
+        idx = int(k.group(1)) if k else 0
+
+        def cell(label, body=body):
+            c = re.search(rf"<td>{label}</td>\s*<td>(.*?)</td>", body, re.S)
+            if not c:
+                return None
+            return htmllib.unescape(re.sub(r"<[^>]+>", "", c.group(1))).strip() or None
+        pdf = re.search(r"downloadBplan\('([^']+)',\s*'pdf'\)", body)
+        found[idx] = {"title": cell("Arbeitstitel"), "status": cell("Status"),
+                      "pdf": pdf.group(1) if pdf else None}
+    return found
+
+
+def add_hannover(out: Out) -> list:
+    """Landeshauptstadt Hannover from its public B-Plan viewer (see
+    download_bplan.dl_ni): one plan per BPlanUID (<nr>X<Änderung>), the
+    union of its Teilflächen; name, status and PDF from the detail fragment.
+    Returns the plan geometries (for Minonexus dedup)."""
+    import urllib.parse
+
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+
+    base = Path("downloads/bplan_03")
+    feats = json.loads((base / "hannover_features.json").read_text())["features"]
+    parts: dict[str, list] = {}
+    for f in feats:
+        p = f.get("properties") or {}
+        uid = p.get("BPlanUID") or ""
+        if p.get("BPlanGBLayer") == "textbpl" or not re.match(r"^.+X\d+$", uid):
+            continue  # label points, not areas
+        try:
+            g = shape(f["geometry"])
+        except Exception:  # noqa: BLE001 — unreadable geometry: skip, never guess
+            out.skipped += 1
+            continue
+        if g.geom_type in ("Polygon", "MultiPolygon") and not g.is_empty:
+            parts.setdefault(uid, []).append(g if g.is_valid else g.buffer(0))
+    to4326 = transformer(25832)
+    geoms = []
+    for uid, gs in sorted(parts.items()):
+        nr, aend = uid.rsplit("X", 1)
+        aend = int(aend)
+        det_path = base / "hannover_details" / f"{re.sub(r'[^0-9A-Za-z_-]', '_', nr)}.html"
+        det = hannover_details(det_path).get(aend, {}) if det_path.exists() else {}
+        label = f"B-Plan {nr}" + (f", {aend}. Änderung" if aend else "")
+        name = f"{label} – {det['title']}" if det.get("title") else label
+        link = HANNOVER_PDF.format(f=urllib.parse.quote(det["pdf"])) if det.get("pdf") else None
+        geom = to4326(unary_union(gs))
+        if out.add_plan(f"hannover-{uid}", geom, name=name, municipality="Hannover",
+                        plan_type="BP", status=det.get("status"), level="boundary",
+                        link=link, source=HANNOVER_SRC):
+            geoms.append(geom)
+    print(f"  NI: {len(geoms)} Hannover plans")
+    return geoms
+
+
+def _clean_url(u) -> str | None:
+    import urllib.parse
+
+    u = (u or "").strip().replace("\\", "/")
+    # Absolute URL with a document path — a bare homepage ("https://www.lehrte.de")
+    # is not a link to the plan.
+    if not re.match(r"^https?://[^/]+/.+", u, re.I):
+        return None
+    return urllib.parse.quote(u, safe=":/?&=%#+~.,;@!$'()*-_")
+
+
+def _past_date(s) -> str | None:
+    """ISO date, or None for values in the future (source typos such as
+    '2072-02-17' for a 1972 plan) — never repaired by guessing."""
+    d = iso_date(s)
+    if not d or not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+        return None
+    return d if d <= datetime.now().date().isoformat() else None
+
+
+def add_region_hannover(out: Out) -> list:
+    """Named plans for Langenhagen (INSPIRE PLU WFS, CC BY 4.0), Garbsen and
+    Lehrte (municipal ArcGIS services). Returns their geometries."""
+    from shapely.geometry import shape
+
+    base = Path("downloads/bplan_03")
+    geoms = []
+
+    def add(src_id, f, **kw):
+        try:
+            g = shape(f["geometry"])
+        except Exception:  # noqa: BLE001 — unreadable geometry: skip, never guess
+            out.skipped += 1
+            return
+        if out.add_plan(src_id, g, plan_type="BP", level="boundary", **kw):
+            geoms.append(g)
+
+    # Langenhagen: EPSG:4258 (≈ WGS84 at this scale), lon/lat in GeoJSON.
+    docs: dict[str, str] = {}
+    for d in json.loads((base / "langenhagen_OfficialDocumentation.json").read_text())["features"]:
+        p = d["properties"]
+        lid, link = p.get("localId") or "", _clean_url(p.get("link"))
+        m = re.match(r"^OfficialDocumentation_(.+)_B-Plan_(\w+)$", lid)
+        if m and link and (m.group(2) == "Planzeichnung" or m.group(1) not in docs):
+            docs[m.group(1)] = link
+    src = "B-Pläne Stadt Langenhagen (INSPIRE PLU), CC BY 4.0"
+    for f in json.loads((base / "langenhagen_SpatialPlan.json").read_text())["features"]:
+        p = f["properties"]
+        lid = p.get("localId") or ""
+        add(f"lgh-{lid}", f, name=p.get("officialTitle") or p.get("alternativeTitle"),
+            municipality="Langenhagen", stichtag=_past_date((p.get("validFrom") or "")[:10]),
+            link=docs.get(lid.removeprefix("SpatialPlan_")), source=src)
+
+    src = "Bebauungspläne Stadt Garbsen"
+    for i, f in enumerate(json.loads((base / "garbsen.geojson").read_text())["features"]):
+        p = f["properties"]
+        name = (p.get("PLANNAME") or p.get("PLAN_NR") or "").strip() or None
+        if name and p.get("FASSUNG") and p["FASSUNG"] != "Urschrift":
+            name = f"{name}, {p['FASSUNG']}"
+        add(f"garbsen-{p.get('FID', f.get('id', i))}", f, name=name, municipality="Garbsen",
+            status=(p.get("STAND") or "").replace("rechtkräftig", "rechtskräftig") or None,
+            stichtag=_past_date(p.get("Datum_Inkrafttreten")),
+            link=_clean_url(p.get("Urkunde")), source=src)
+
+    src = "Bauleitplanung Stadt Lehrte"
+    for i, f in enumerate(json.loads((base / "lehrte.geojson").read_text())["features"]):
+        p = f["properties"]
+        nr, title = (p.get("PLAN_NR") or "").strip(), (p.get("PLANNAME") or "").strip()
+        name = " ".join(x for x in (nr, title) if x) or None
+        if name and p.get("FASSUNG") and p["FASSUNG"] != "Urschrift":
+            name = f"{name}, {p['FASSUNG']}"
+        inkraft = p.get("INKRAFT")
+        stichtag = (datetime.utcfromtimestamp(inkraft / 1000).date().isoformat()
+                    if isinstance(inkraft, (int, float)) else None)
+        add(f"lehrte-{p.get('OBJECTID', f.get('id', i))}", f, name=name, municipality="Lehrte",
+            status=p.get("STAND") or None, stichtag=_past_date(stichtag),
+            link=_clean_url(p.get("URKUNDE")) or _clean_url(p.get("URL")), source=src)
+    # Pattensen + Hemmingen: XPlanGML BP_Plan via GovConnect WFS (CRS84).
+    for key, muni in (("pattensen", "Pattensen"), ("hemmingen", "Hemmingen")):
+        src = f"XPlanung Bebauungspläne Stadt {muni} (GovConnect), dl-de/zero-2.0"
+        for f in json.loads((base / f"{key}_BP_Plan.json").read_text())["features"]:
+            p = f["properties"]
+            names = p.get("referenzName") or []
+            urls = p.get("referenzURL") or []
+            if isinstance(names, str):
+                names, urls = [names], [urls]
+            docs = [(n or "", _clean_url(u)) for n, u in zip(names, urls)]
+            # Prefer the Rechtsplan/Urkunde, then any PDF.
+            link = next((u for n, u in docs if u and re.search(r"Urkunde|Rechtsplan|Abschrift", n)), None) \
+                or next((u for _n, u in docs if u and u.lower().endswith(".pdf")), None)
+            add(f"{key}-{p.get('gml_id')}", f, name=(p.get("name") or "").strip() or None,
+                municipality=muni,
+                status=RECHTSSTAND_BP.get(str(p.get("rechtsstand") or "")),
+                stichtag=_past_date(p.get("inkrafttretensDatum")), link=link, source=src)
+
+    # Neustadt a. Rbge.: ArcGIS MapServer, names but no documents.
+    src = "Bebauungspläne Stadt Neustadt a. Rbge. (Geoportal hannIT)"
+    for key in ("neustadt", "neustadt_extra"):
+        for f in json.loads((base / f"{key}.geojson").read_text())["features"]:
+            p = f["properties"]
+            nr, title = (p.get("NUMMER") or "").strip(), (p.get("NAME") or "").strip()
+            zusatz = (p.get("ZUSATZ") or "").strip()
+            name = " ".join(x for x in (nr, title) if x) or None
+            if name and zusatz and zusatz != "-":
+                name = f"{name}, {zusatz}"
+            oid = p.get("OBJECTID", f.get("id"))
+            add(f"{key}-{oid}", f, name=name, municipality="Neustadt am Rübenberge",
+                stichtag=_past_date(p.get("DATUM")), source=src)
+    print(f"  NI: {len(geoms)} plans from Langenhagen/Garbsen/Lehrte/Pattensen/Hemmingen/Neustadt")
+    return geoms
+
+
 def run_ni(out: Out) -> None:
-    """Niedersachsen: no statewide service — Minonexus' compilation of ~100
-    municipal/Kreis sources (outlines only)."""
-    add_mino(out, "ni")
+    """Niedersachsen: no statewide service — the Landeshauptstadt Hannover
+    from its own viewer, Langenhagen/Garbsen/Lehrte from their municipal
+    services, then Minonexus' compilation of ~100 municipal/Kreis sources
+    (outlines only) for everything else."""
+    rich = add_hannover(out) + add_region_hannover(out)
+    n = add_mino(out, "ni", skip=overlap_index(rich) if rich else None)
+    print(f"  NI: {n} Minonexus duplicates of named plans dropped")
 
 
 def run_he(out: Out) -> None:

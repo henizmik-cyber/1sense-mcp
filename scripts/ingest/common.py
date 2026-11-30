@@ -160,9 +160,16 @@ class NdjsonWriter:
 
 
 def write_geojson(path: Path, obj) -> None:
+    """Writes the feature; an unchanged existing file is left untouched so
+    its mtime stays old and `upload_r2.py --newer-than` skips it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
+    data = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    try:
+        if path.stat().st_size == len(data) and path.read_bytes() == data:
+            return
+    except FileNotFoundError:
+        pass
+    path.write_bytes(data)
 
 
 def round_coords(geom_mapping, ndigits: int = 7):

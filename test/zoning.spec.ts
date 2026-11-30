@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { dispatchTool } from "../src/lib/dispatch.js";
 import type { ToolError, ToolSuccess } from "../src/lib/types.js";
 import { handleParcelApi } from "../src/map-api.js";
-import type { PlanHit, ZoneHit } from "../src/lib/zoning.js";
+import { type PlanHit, type ZoneHit, zoningNoteForLand } from "../src/lib/zoning.js";
 import { PARCEL_A, makeCtx, seedParcels, seedZoning, toolDef } from "./fixtures.js";
 
 let ipCounter = 50;
@@ -136,6 +136,16 @@ describe("get_zoning", () => {
     expect(def.annotations.readOnlyHint).toBe(true);
     expect(def.annotations.title).toBeTruthy();
     expect(def.description).toMatch(/Coverage/);
+  });
+});
+
+describe("zoningNoteForLand", () => {
+  it("names the Region-Hannover sources for Niedersachsen", () => {
+    const note = zoningNoteForLand("03");
+    for (const town of ["Hannover", "Langenhagen", "Garbsen", "Lehrte", "Pattensen", "Hemmingen", "Neustadt"]) {
+      expect(note).toContain(town);
+    }
+    expect(note).toMatch(/never means no plan exists/);
   });
 });
 

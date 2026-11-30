@@ -95,6 +95,55 @@ per-Land sections below.
 | 10 SL | LVGL per-Gemeinde INSPIRE PLU WFS (35 services) | 3,025 | yes (officialTitle) | none |
 | 09 BY | DiPlanPortal API + Minonexus for plans it lacks | see below | DiPlan: yes; Minonexus: NULL | plan PDF, else DiPlan portal page |
 
+- Hannover (Landeshauptstadt, AGS 03241001) is missing from Minonexus (12
+  outlines) and publishes no open dataset or WFS (opendata.hannover.de does
+  not resolve; the MapGuide WFS lists no feature types). Source used, with
+  Benjamin's go-ahead (2026-11-30): the city's public B-Plan viewer
+  `https://www.hannover-gis.de/GIS/?thema=3` ("Bebauungspläne
+  rechtsverbindlich"). Its page hands every anonymous visitor a MapGuide
+  session id (no login/token/key); `download_bplan.py --land 03` reads
+  `Library://Hannover/GIS/Data/BPLANUEBERSICHT_SDF.FeatureSource`
+  (class `Schema1:BPlanUebersicht`, EPSG:25832; 2,131 features = 1,949
+  Teilflächen + 182 label points) and one detail fragment per plan number
+  (`/GIS/bplan/bpdetails.action?bebauungsplannr=<nr>`, 1,258 numbers) for
+  Arbeitstitel, Status and PDF file name. One plan row per `BPlanUID`
+  (`<nr>X<Änderung>`, Teilflächen unioned): 1,769 plans. Link:
+  `/GIS/bplan/download.action?filename=<nr><römische Änderung>.pdf&filetype=pdf`
+  (public, no session). Minonexus outlines overlapping a Hannover plan
+  (IoU ≥ 0.6) are dropped. Plans in procedure (`?thema=25`) are not loaded.
+  No license is stated by the viewer.
+- Region Hannover, named plans (2026-11-30), replacing their Minonexus
+  outlines where they overlap (IoU ≥ 0.6):
+  - Langenhagen: INSPIRE PLU WFS
+    `https://inspire.govconnect.de/ows/services/org.52.b60f142d-fffa-4f86-9270-9e83e35ee1f5_wfs`
+    (`plu:SpatialPlan` 375 + `plu:OfficialDocumentation` 1,125 for the
+    Planzeichnung PDF), CC BY 4.0, EPSG:4258.
+  - Garbsen: ArcGIS Online FeatureServer
+    `services-eu1.arcgis.com/ulZomc3gbSlfR0Li/arcgis/rest/services/BPlan_Sicht/FeatureServer/0`
+    (652; `Urkunde` PDF, backslashes normalized). One Inkrafttreten date in
+    the future ('2072-…') is a source typo → stichtag NULL, never repaired.
+  - Lehrte: ArcGIS MapServer
+    `hosting.ipsyscon.de/arcgis/rest/services/Lehrte/lehrte_bauleitplanung/MapServer/2`
+    (300). URKUNDE is blank and URL is only the town homepage → no link.
+  - Pattensen: XPlanGML WFS
+    `https://inspire.govconnect.de/ows/services/org.111.1986d73c-9827-4862-a7a4-042249205530_wfs`
+    (`xplan:BP_Plan` 150, dl-de/zero-2.0; link = Urkunde/Rechtsplan PDF from
+    `referenzURL`; rechtsstand code → text). Only 6 BaugebietsTeilFlächen
+    exist there, so its content is not loaded.
+  - Hemmingen: XPlanGML WFS `org.82.fcad1e8b-…_wfs` — holds exactly 1 plan
+    (Nr. 70, dl-de/zero-2.0); the INSPIRE PLU variant has the same one. No
+    other Hemmingen service is catalogued (GDI-DE, 2026-11-30); the town's
+    other plans are not openly available, and Minonexus has none either.
+  - Neustadt a. Rbge.: ArcGIS MapServer
+    `geoportal.hannit.de/arcgis/rest/services/Neustadt/Neustadt_BPlan_Uebersicht/MapServer`
+    layers 3 (399) + 1 (3, plans 167/312): number, name, Zusatz (Änderung),
+    date — no document links.
+  - Only plan fields are requested (`outFields`); the services also hold
+    case-worker names, phones and e-mails, which are never fetched.
+  - Still outlines-only (Minonexus, no names): Barsinghausen, Burgdorf,
+    Burgwedel, Gehrden, Laatzen, Ronnenberg, Seelze, Sehnde, Springe, Uetze,
+    Wedemark, Wennigsen, Wunstorf; Isernhagen has 1 outline. No
+    machine-readable municipal service was found for them.
 - Minonexus: "© Minonexus GmbH, CC BY 4.0 (Zusammenstellung)".
   Municipality from the AGS via BKG VG250. Legal status is not stated by
   Minonexus, so `status` stays NULL.

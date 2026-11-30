@@ -54,6 +54,11 @@ const SOURCES: Source[] = [
   { land: "Sachsen", data: "Bebauungsplan-Umringe", credit: "RAPIS Sachsen, Landesdirektion Sachsen", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Thüringen", data: "Bauleitpläne (Umringe + Plandokumente)", credit: "© GDI-Th", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Niedersachsen, Hessen, Saarland, Bayern", data: "Bebauungsplan-Umringe (Zusammenstellung kommunaler Quellen)", credit: "Geltungsbereiche der Bauleitpläne in Deutschland © Minonexus GmbH (Zusammenstellung)", license: "CC BY 4.0", licenseUrl: CC_BY },
+  { land: "Niedersachsen (Hannover)", data: "Rechtsverbindliche Bebauungspläne (Umringe + Plan-PDF)", credit: "Landeshauptstadt Hannover, Hannover-GIS", license: "Nutzungsbedingungen der Stadt Hannover", licenseUrl: "https://www.hannover-gis.de/GIS/?thema=3" },
+  { land: "Niedersachsen (Langenhagen)", data: "Bebauungspläne (INSPIRE Geplante Bodennutzung, Plan-PDF)", credit: "Stadt Langenhagen", license: "CC BY 4.0", licenseUrl: CC_BY },
+  { land: "Niedersachsen (Garbsen, Lehrte)", data: "Bebauungsplan-Umringe mit Namen (Garbsen mit Urkunde-PDF)", credit: "Stadt Garbsen; Stadt Lehrte", license: "Nutzungsbedingungen der Städte", licenseUrl: "https://www.garbsen.de/" },
+  { land: "Niedersachsen (Pattensen, Hemmingen)", data: "Bebauungspläne (XPlanung, Plan-PDF)", credit: "Stadt Pattensen; Stadt Hemmingen", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
+  { land: "Niedersachsen (Neustadt a. Rbge.)", data: "Bebauungsplan-Umringe mit Namen", credit: "Stadt Neustadt a. Rbge., Geoportal hannIT", license: "Nutzungsbedingungen der Stadt", licenseUrl: "https://www.neustadt-a-rbge.de/" },
   { land: "Saarland", data: "Bebauungspläne (INSPIRE Geplante Bodennutzung)", credit: "LVGL Saarland / Gemeinden", license: "Nutzung frei, Urheberrecht vorbehalten", licenseUrl: "https://geoportal.saarland.de/" },
   { land: "Bayern", data: "Bebauungspläne (DiPlanPortal)", credit: "DiPlanPortal Bayern / Gemeinden", license: "Nutzungsbedingungen des DiPlanPortals", licenseUrl: "https://portal.diplanung.de/" },
 ];
