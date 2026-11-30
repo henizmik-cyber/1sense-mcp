@@ -43,7 +43,7 @@ objects). Everything else is Layer 2.
 
 D1 `onesense-zoning` (binding `DB_ZONING`, 99 MB — ~1% of the 10 GB cap),
 R2 `geo/bplan/<land>/…` (plan + zone geometries), tileset
-`tiles/bplan_v1.pmtiles` (z8–14, ~78 MB, layer `bplan`: `id`, `name`,
+`tiles/bplan_v1.pmtiles` (z8–14, ~84 MB, layer `bplan`: `id`, `name`,
 `t` plan type, `lv` content|boundary).
 
 | Land | Plans | with Festsetzungen | Zones | with document link |
