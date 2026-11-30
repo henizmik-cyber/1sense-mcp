@@ -50,7 +50,7 @@ POINTS = {
 for label, (lat, lng) in POINTS.items():
     pt = Point(lng, lat)
     cands = d1(
-        f"SELECT plan_id, land, name, level, link, geometry_key, license_status, municipality FROM bplan_plans "
+        f"SELECT plan_id, land, name, level, link, geometry_key, municipality FROM bplan_plans "
         f"WHERE minx <= {lng} AND maxx >= {lng} AND miny <= {lat} AND maxy >= {lat} "
         f"ORDER BY (maxx-minx)*(maxy-miny) LIMIT 60"
     )
@@ -58,7 +58,7 @@ for label, (lat, lng) in POINTS.items():
     print(f"\n{label}: {len(cands)} bbox candidates, {len(hits)} containing")
     for h in hits[:3]:
         print(f"  plan {h['name']!r} ({h['municipality']}) level={h['level']} "
-              f"license={h['license_status']} link={(h['link'] or '-')[:60]}")
+              f"link={(h['link'] or '-')[:60]}")
         if h["level"] == "content":
             zones = d1(
                 f"SELECT art_der_nutzung, allg_nutzung, grz, gfz, max_floors, geometry_key "

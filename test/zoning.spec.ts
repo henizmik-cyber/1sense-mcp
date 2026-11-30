@@ -105,7 +105,7 @@ describe("get_zoning", () => {
     expect(note).toMatch(/plan boundaries with links.*Nordrhein-Westfalen/);
   });
 
-  it("marks assumed-license plans and says internal use only", async () => {
+  it("returns an unnamed Bavarian outline with a null name, never an invented one", async () => {
     await seedZoning(env);
     const payload = await dispatchTool(freshCtx(), toolDef("get_zoning"), {
       lat: 48.3, // Erding, seeded Bavarian outline
@@ -113,22 +113,13 @@ describe("get_zoning", () => {
     });
     const body = payload.body as ToolSuccess<ZoningData>;
     expect(body.data.plans).toHaveLength(1);
-    expect(body.data.plans[0].license_status).toBe("assumed");
-    expect(body.data.plans[0].name).toBeNull(); // masked at source: never invented
-    expect(body.coverage_note).toMatch(/INTERNAL USE ONLY|internal use only/);
+    expect(body.data.plans[0].name).toBeNull();
+    expect(body.data.plans[0]).not.toHaveProperty("license_status");
+    expect(body.coverage_note).toMatch(/Bayern: DiPlanPortal/);
+    expect(body.coverage_note).not.toMatch(/assumed|internal use/i);
   });
 
-  it("marks open-license plans as open", async () => {
-    await seedParcels(env);
-    await seedZoning(env);
-    const payload = await dispatchTool(freshCtx(), toolDef("get_zoning"), {
-      parcel_id: PARCEL_A,
-    });
-    const body = payload.body as ToolSuccess<ZoningData>;
-    expect(body.data.plans.every((p) => p.license_status === "open")).toBe(true);
-  });
-
-  it("explains Bavaria's license restriction instead of a bare miss", async () => {
+  it("names Bavaria's sources on a miss instead of a bare no-data", async () => {
     const payload = await dispatchTool(freshCtx(), toolDef("get_zoning"), {
       lat: 48.137, // München
       lng: 11.575,
@@ -136,7 +127,8 @@ describe("get_zoning", () => {
     const body = payload.body as ToolSuccess<ZoningData>;
     expect(body.ok).toBe(true);
     expect(body.data.plans).toEqual([]);
-    expect(body.coverage_note).toMatch(/CC BY-ND/);
+    expect(body.coverage_note).toMatch(/never means no plan exists/);
+    expect(body.coverage_note).toMatch(/DiPlanPortal/);
   });
 
   it("has honest annotations and never returns person names", async () => {

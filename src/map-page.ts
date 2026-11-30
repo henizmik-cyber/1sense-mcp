@@ -1506,9 +1506,6 @@ a { color: inherit; }
         if (plan.level === "boundary") {
           out += factRow("Inhalt", "nicht offen digitalisiert");
         }
-        if (plan.license_status === "assumed") {
-          out += factRow("Lizenz", "angenommen – nur interne Nutzung");
-        }
         out += "</dl>";
         if (plan.link && /^https?:\\/\\//i.test(plan.link)) {
           out += '<div class="panel-note" style="margin-top:2px"><a href="' + esc(plan.link).replace(/"/g, "&quot;") +

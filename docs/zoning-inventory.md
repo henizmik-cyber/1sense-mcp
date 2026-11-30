@@ -79,26 +79,24 @@ Ingest rules worth knowing:
 - `inside_bplan` excludes Flächennutzungspläne; it is a derived signal, not
   a §34/§35 determination.
 
-## Internal build: gap Länder under assumed licenses (2026-11-30)
+## Gap Länder: Niedersachsen, Hessen, Saarland, Bayern (2026-11-30)
 
-Benjamin's decision: the product is not going live, so licenses are assumed
-obtained for Niedersachsen, Hessen, Saarland and Bayern. Every plan row
-carries `license_status` — `open` where the upstream source states an open
-license, `assumed` otherwise — and `ZONING_INCLUDE_ASSUMED` in
-`src/lib/zoning.ts` is the single switch that drops assumed data from every
-query. **Set it to false (and keep the tileset/panel in step) before any
-public use**; each `assumed` source then needs a real license first.
+Benjamin's decision (2026-11-30): the product is not going live and the
+licenses for these sources are treated as obtained, so all four are loaded
+and served like every other Land. An interim per-plan `license_status` tag
+(migration 0002) was dropped again in 0003; no row, answer or panel carries
+a license tag. The upstream terms of each source stay recorded in the
+per-Land sections below.
 
-| Land | Source | Plans | open / assumed | Names | Links |
-|---|---|---|---|---|---|
-| 03 NI | Minonexus GeoPackage (compiles ~100 municipal/Kreis sources) | 53,594 | 12,927 / 40,667 | masked at source → NULL | none |
-| 06 HE | Minonexus GeoPackage (~160 sources) | 26,354 | 15,119 / 11,235 | masked → NULL | none |
-| 10 SL | LVGL per-Gemeinde INSPIRE PLU WFS (35 services) | 3,025 | 0 / 3,025 | yes (officialTitle) | none |
-| 09 BY | DiPlanPortal API + Minonexus for plans it lacks | see below | assumed | DiPlan: yes; Minonexus: NULL | DiPlan portal page per plan |
+| Land | Source | Plans | Names | Links |
+|---|---|---|---|---|
+| 03 NI | Minonexus GeoPackage (compiles ~100 municipal/Kreis sources) + Hannover (see below) | 53,594 + Hannover | masked at source → NULL | none |
+| 06 HE | Minonexus GeoPackage (~160 sources) | 26,354 | masked → NULL | none |
+| 10 SL | LVGL per-Gemeinde INSPIRE PLU WFS (35 services) | 3,025 | yes (officialTitle) | none |
+| 09 BY | DiPlanPortal API + Minonexus for plans it lacks | see below | DiPlan: yes; Minonexus: NULL | plan PDF, else DiPlan portal page |
 
-- Minonexus: "© Minonexus GmbH, CC BY 4.0 (Zusammenstellung)", geometry under
-  each source's license (field `lizenz`, mapped to `license_status`).
-  Municipality from the AGS via BKG VG250. Legal status is assumed by
+- Minonexus: "© Minonexus GmbH, CC BY 4.0 (Zusammenstellung)".
+  Municipality from the AGS via BKG VG250. Legal status is not stated by
   Minonexus, so `status` stays NULL.
 - Saarland duplicates in Minonexus were dropped by geometry (IoU ≥ 0.6):
   3,002 of 3,003.

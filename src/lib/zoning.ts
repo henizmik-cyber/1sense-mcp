@@ -25,21 +25,6 @@ export const ZONING_CONTENT_LANDS: Record<string, string> = {
   "15": "XPlanung Sachsen-Anhalt, GDI-LSA (dl-de/zero-2.0) — 5,117 of 5,702 plans with Festsetzungen",
 };
 
-/**
- * Internal build: also serve plans whose license is ASSUMED rather than
- * stated open (migrations-zoning/0002 `license_status`). Set to false before
- * any public use — every query then keeps `license_status = 'open'` only.
- */
-export const ZONING_INCLUDE_ASSUMED = true;
-
-/** Länder whose plans are loaded only under an assumed license (internal). */
-export const ZONING_ASSUMED_LANDS: Record<string, string> = {
-  "03": "Niedersachsen: Minonexus compilation of ~100 municipal/Kreis sources — outlines only, no plan names; most sources state no license",
-  "06": "Hessen: Minonexus compilation of ~160 municipal/Kreis sources — outlines only, no plan names; ~43% of outlines without a stated open license",
-  "09": "Bayern: DiPlanPortal (names, status, portal link) plus Minonexus county/city outlines; CC BY-ND or no stated license",
-  "10": "Saarland: per-Gemeinde INSPIRE services of the LVGL (names); no named open license",
-};
-
 /** Länder with plan BOUNDARIES loaded (Geltungsbereich + name + link only). */
 export const ZONING_BOUNDARY_LANDS: Record<string, string> = {
   "05": "Räumliche Pläne nach BauGB NRW, © Land NRW (dl-de/by-2.0) — Umringe + Plan-PDF-Links",
@@ -50,22 +35,11 @@ export const ZONING_BOUNDARY_LANDS: Record<string, string> = {
   "13": "Bauleitpläne M-V, Ministerium für Inneres und Bau M-V (dl-de/by-2.0) — Umringe + Bauportal-Link",
   "14": "RAPIS Sachsen, Landesdirektion Sachsen (dl-de/by-2.0) — Umringe, keine Dokumentlinks",
   "16": "Bauleitplanung Thüringen, © GDI-Th (CC BY 4.0) — Umringe + PDF/georeferenzierte Scans",
+  "03": "Niedersachsen: Minonexus compilation of ~100 municipal/Kreis sources — Umringe with municipality, no plan names",
+  "06": "Hessen: Minonexus compilation of ~160 municipal/Kreis sources — Umringe with municipality, no plan names",
+  "09": "Bayern: DiPlanPortal (names, status, plan document or portal link) plus Minonexus outlines for plans the portal lacks",
+  "10": "Saarland: per-Gemeinde INSPIRE services of the LVGL (names) plus Minonexus outlines",
 };
-
-/** Länder with no obtainable open Bauleitplan data (and why), so answers say
- * "not published openly" instead of a bare "no data". Filled per the live
- * inventory in docs/zoning-inventory.md. */
-export const ZONING_NOT_OPEN: Record<string, string> = {
-  "03": "Niedersachsen has no statewide open Bauleitplan dataset — plans are published per municipality only.",
-  "06": "Hessen has no statewide open Bauleitplan dataset — only scattered per-Kreis/Kommune services with mixed licenses.",
-  "09": "Bayern publishes statewide Bauleitplan layers only under CC BY-ND 4.0 (no derivatives) or without a stated license.",
-  "10": "Saarland publishes Bauleitpläne without a named open license.",
-};
-
-/** Whether a Land's assumed-license plans are being served right now. */
-function assumedServed(prefix: string): boolean {
-  return ZONING_INCLUDE_ASSUMED && prefix in ZONING_ASSUMED_LANDS;
-}
 
 function landList(prefixes: string[]): string {
   return prefixes
@@ -79,14 +53,10 @@ export function zoningCoverageNote(): string {
   const boundary = landList(
     Object.keys(ZONING_BOUNDARY_LANDS).filter((p) => !(p in ZONING_CONTENT_LANDS)),
   );
-  const assumed = ZONING_INCLUDE_ASSUMED ? landList(Object.keys(ZONING_ASSUMED_LANDS)) : "";
   return (
     `Zoning coverage: vectorized plan content (Art der Nutzung, GRZ/GFZ) for ${content || "no Land yet"}` +
     (boundary
       ? `; plan boundaries with links (content not openly digitized) for ${boundary}`
-      : "") +
-    (assumed
-      ? `; plan boundaries under an assumed (not yet cleared) license — INTERNAL USE ONLY — for ${assumed}`
       : "") +
     ". Coverage within each Land is partial — absence of a plan in this answer never means no plan exists."
   );
@@ -96,13 +66,9 @@ export function zoningNoteForLand(prefix: string): string {
   const name = LAND_NAMES[prefix] ?? `Bundesland prefix ${prefix}`;
   if (prefix in ZONING_CONTENT_LANDS) return zoningCoverageNote();
   if (prefix in ZONING_BOUNDARY_LANDS) {
-    return `For ${name} only plan boundaries and links are loaded — plan content (Festsetzungen) is not openly digitized there. ${zoningCoverageNote()}`;
+    return `For ${name} only plan boundaries are loaded (${ZONING_BOUNDARY_LANDS[prefix]}) — plan content (Festsetzungen) is not openly digitized there. ${zoningCoverageNote()}`;
   }
-  if (assumedServed(prefix)) {
-    return `${ZONING_ASSUMED_LANDS[prefix]}. These plans are served under an assumed license for internal use only. ${zoningCoverageNote()}`;
-  }
-  const why = ZONING_NOT_OPEN[prefix];
-  return `${why ?? `No open Bauleitplan data is loaded for ${name} yet.`} ${zoningCoverageNote()}`;
+  return `No Bauleitplan data is loaded for ${name} yet. ${zoningCoverageNote()}`;
 }
 
 export interface PlanRow {
@@ -117,7 +83,6 @@ export interface PlanRow {
   link: string | null;
   source: string | null;
   geometry_key: string | null;
-  license_status: string | null;
 }
 
 export interface ZoneRow {
@@ -144,8 +109,6 @@ export interface PlanHit {
   level: string;
   link: string | null;
   source: string | null;
-  /** 'open' (stated open license) or 'assumed' (internal build only). */
-  license_status: string;
   /** Set for boundary-level plans: the content is not openly digitized. */
   content_note?: string;
 }
@@ -214,10 +177,9 @@ export async function zoningAtPoint(
 ): Promise<ZoningResult> {
   const { results: planCands } = await env.DB_ZONING.prepare(
     `SELECT plan_id, land, name, municipality, plan_type, status, stichtag,
-            level, link, source, geometry_key, license_status
+            level, link, source, geometry_key
      FROM bplan_plans
      WHERE minx <= ?1 AND maxx >= ?1 AND miny <= ?2 AND maxy >= ?2
-       ${ZONING_INCLUDE_ASSUMED ? "" : "AND license_status = 'open'"}
      ORDER BY (maxx - minx) * (maxy - miny) ASC
      LIMIT 60`,
   )
@@ -239,7 +201,6 @@ export async function zoningAtPoint(
       level: p.level,
       link: safeLink(p.link),
       source: p.source,
-      license_status: p.license_status ?? "open",
       ...(p.level === "boundary" ? { content_note: BOUNDARY_CONTENT_NOTE } : {}),
     });
   }

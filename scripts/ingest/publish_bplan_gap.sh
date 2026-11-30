@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Publish the gap Länder (out-gap/: 03 NI, 06 HE, 09 BY, 10 SL — licenses
-# assumed for the internal build) to D1 + R2. Pass the Länder to load;
+# Publish the gap Länder (out-gap/: 03 NI, 06 HE, 09 BY, 10 SL) to D1 + R2. Pass the Länder to load;
 # rebuild/upload the tileset separately with build_bplan_tiles.sh.
 #   publish_bplan_gap.sh 03 06 10
 set -euo pipefail

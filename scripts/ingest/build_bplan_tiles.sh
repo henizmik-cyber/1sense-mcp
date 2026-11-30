@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the national bplan tileset from per-Land NDJSON. For each Land the
-# newest pass wins: out-gap/ (HE/NI/SL/BY, assumed licenses) > out-rp/ (RP)
+# newest pass wins: out-gap/ (HE/NI/SL/BY) > out-rp/ (RP)
 # > out-fix/ (corrected re-ingest) > out/ (first pass). Missing Länder are
 # skipped.
 #   scripts/ingest/build_bplan_tiles.sh [output.pmtiles]

@@ -249,8 +249,7 @@ def diplan_list(bbox: list[float], size: int) -> dict:
 
 
 def dl_by(out: Path, resume: bool) -> None:
-    """Bayern via DiPlanPortal (national DiPlanung portal; license assumed for
-    this internal build — it states none). The listing pages at most 10,000
+    """Bayern via DiPlanPortal (national DiPlanung portal). The listing pages at most 10,000
     results, so Bavaria is split into bbox tiles (quadtree) below that; plans
     intersecting several tiles are deduplicated by id. Then one detail call
     per plan for the Geltungsbereich."""
@@ -310,9 +309,9 @@ def dl_by(out: Path, resume: bool) -> None:
 
 
 def dl_sl(out: Path, resume: bool) -> None:
-    """Saarland: per-Gemeinde INSPIRE PLU WFS hosted by the LVGL (license
-    assumed for this internal build — the services state 'Alle Nutzungsarten
-    sind frei' with copyright retained, no named license). The service list
+    """Saarland: per-Gemeinde INSPIRE PLU WFS hosted by the LVGL (the
+    services state 'Alle Nutzungsarten sind frei' with copyright retained).
+    The service list
     is read live from geoportal.saarland.de/spatial-objects/."""
     import html as htmllib
     import re
