@@ -160,7 +160,9 @@ body.rs-mode .panel-close { display: none; }
 .rail-btn.on { color: var(--accent); background: rgba(192,91,46,0.09); }
 .rail-btn[hidden] { display: none; }
 .rail-gap { flex: 1; }
-.card.controls { left: 70px; }
+.basemap-btn { left: 70px; bottom: 26px; padding: 8px 14px; font: 500 13px var(--font-small); color: var(--ink); cursor: pointer; }
+.layers .seg { margin: 6px 0 10px; }
+.layers .chips { max-width: none; }
 /* One search bar, top centre: places, addresses, parcel ids and searches in words. */
 .card.brand.topbar { top: 14px; left: calc(50% + 28px); transform: translateX(-50%); width: min(600px, calc(100vw - 200px));
   max-width: none; padding: 8px 10px; }
@@ -174,8 +176,7 @@ body.rs-mode .panel-close { display: none; }
 .s-item.s-ask .s-kind { color: var(--accent); }
 .card.rs-chip { top: 74px; }
 .brand[hidden] { display: none; }
-/* Layer controls: shown on desktop, folded on phones; the rail's Ebenen flips that. */
-body.layers-toggled .card.controls { display: none; }
+
 .card.filters, .card.side-pane { left: 70px; top: 74px; max-height: calc(100% - 160px); }
 .sv { left: 70px; }
 .acct-btn.primary { background: var(--accent); color: #fff; }
@@ -193,8 +194,7 @@ body.layers-toggled .card.controls { display: none; }
   .rail-logo, .rail-gap { display: none; }
   .rail-btn { width: auto; flex: 1; }
   .card.brand.topbar { left: 14px; right: 62px; transform: none; width: auto; }
-  .card.controls { left: 14px; bottom: 70px; display: none; }
-  body.layers-toggled .card.controls { display: flex; }
+  .basemap-btn { left: 14px; bottom: 70px; }
   .legend { bottom: 70px; }
   .card.side-pane, .card.filters { left: 0; right: 0; top: auto; bottom: 56px; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
   .sv { left: 0; }
@@ -318,6 +318,17 @@ body.layers-toggled .card.controls { display: none; }
 /* Bottom-right: BRW legend */
 .legend { bottom: 44px; right: 14px; padding: 11px 14px 10px; max-width: 230px; max-height: calc(100vh - 140px); overflow-y: auto; }
 .legend > div + div:not([hidden]) { margin-top: 8px; }
+.legend { cursor: pointer; }
+.legend-ramp { display: flex; height: 8px; border-radius: 4px; overflow: hidden; width: 168px; margin-top: 2px; }
+.legend-ramp span { flex: 1; }
+.legend-ends { display: flex; justify-content: space-between; font-size: 11px; color: rgba(31,35,34,0.6); margin-top: 3px; width: 168px; }
+.legend-more::after { content: "▾"; margin-left: 6px; font-size: 10px; color: rgba(31,35,34,0.45); }
+.legend:not(.compact) .legend-more::after { content: "▴"; }
+.legend:not(.compact) .legend-ramp, .legend:not(.compact) .legend-ends { display: none; }
+.legend.compact { padding: 8px 12px 7px; }
+.legend.compact .legend-row, .legend.compact .f-note, .legend.compact #legendRows, .legend.compact #legendGenRows,
+.legend.compact #legendTnRows { display: none; }
+.legend.compact .legend-title { margin-bottom: 3px; font-size: 11.5px; }
 .legend-title { font-size: 12px; font-weight: 500; margin-bottom: 7px; }
 .legend-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(31,35,34,0.8); margin: 3px 0; }
 .legend-swatch { width: 16px; height: 11px; border-radius: 3px; border: 1px solid rgba(31,35,34,0.12); }
@@ -489,7 +500,7 @@ body.layers-toggled .card.controls { display: none; }
 /* Embed mode (?embed=1): the map inside a chat (MCP Apps view on
    1sensedata.com). No site chrome; the chat view supplies header, link out
    and credits. From 560 px the results sidebar stays a sidebar. */
-body.embed .brand, body.embed .topbar, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX, body.embed .rail { display: none !important; }
+body.embed .brand, body.embed .topbar, body.embed .basemap-btn, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX, body.embed .rail { display: none !important; }
 body.embed-wide .rl-a { left: auto; right: 10px; top: 10px; bottom: 10px; width: 300px; max-height: none; border-radius: 10px; }
 body.embed-wide .panel { top: 10px; right: 10px; left: auto; bottom: auto; width: 280px; max-height: calc(100% - 20px);
   border: 1px solid rgba(31, 35, 34, 0.08); border-radius: 10px; padding: 14px 16px 16px; }
@@ -498,7 +509,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
 /* Phones: the rail is a bottom tab bar, sheets sit above it. */
 @media (max-width: 719px) {
   .rl-a, .rl-b, .rl-c { left: 0; bottom: 56px; }
-  body.has-rl .controls { display: none; }
+  body.has-rl .controls, body.has-rl .basemap-btn { display: none; }
 }
 </style>
 </head>
@@ -509,7 +520,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <button class="rail-btn on" type="button" data-pane="search" title="Suche"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span>Suche</span></button>
   <button class="rail-btn" type="button" data-pane="filter" title="Filter"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span>Filter</span></button>
   <button class="rail-btn" type="button" data-pane="saved" title="Gemerkte Flurstücke, Suchen und Filter"${pk ? "" : " hidden"}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"></path></svg><span>Gemerkt</span></button>
-  <button class="rail-btn on" type="button" data-pane="layers" title="Kartenebenen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"></path><path d="m3 13 9 5 9-5"></path></svg><span>Ebenen</span></button>
+  <button class="rail-btn" type="button" data-pane="layers" title="Kartenebenen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"></path><path d="m3 13 9 5 9-5"></path></svg><span>Ebenen</span></button>
   <div class="rail-gap"></div>
   <button class="rail-btn" type="button" data-pane="account" title="Konto"${pk ? "" : " hidden"}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg><span>Konto</span></button>
   <a class="rail-btn" href="/map/quellen" title="Quellen &amp; Lizenzen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.5"></path></svg><span>Quellen</span></a>
@@ -535,7 +546,9 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <div class="hint" id="zoomHint">Näher heranzoomen, um Flurstücke zu sehen und auszuwählen.</div>
 </header>
 
-<div class="card controls">
+<aside class="card saved side-pane layers" id="layersPanel" hidden aria-label="Ebenen">
+  <button class="panel-close" id="layersClose" type="button" aria-label="Schließen">×</button>
+  <h3>Ebenen</h3>
   <div class="seg" role="group" aria-label="Kartenansicht">
     <button id="btnKarte" class="seg-btn active" type="button">Karte</button>
     <button id="btnSat" class="seg-btn" type="button">Satellit</button>
@@ -548,9 +561,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     <button id="chipGrid" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Stromnetz</button>
     <button id="chipGen" class="chip" type="button"${SITING_LIVE ? "" : " hidden"} title="Erzeugungseinheiten ab 1 MW (Marktstammdatenregister)"><span class="dot"></span>Erzeugung</button>
     <button id="chipProt" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Schutzgebiete</button>
-    <button id="chipFilter" class="chip" type="button">Filter</button>
+    <button id="chipFilter" class="chip" type="button" hidden>Filter</button>
   </div>
-</div>
+  <p class="s-note">Bodenrichtwerte färben die Flurstücke nach dem amtlichen Wert je m². Stromnetz, Erzeugung und Schutzgebiete sind Standortebenen aus offenen Quellen.</p>
+</aside>
+<button class="card basemap-btn" id="basemapBtn" type="button" aria-label="Kartenansicht wechseln">Satellit</button>
 
 <div class="card rl" id="rl" hidden aria-label="Suchergebnisse">
   <button class="rl-x" id="rlX" type="button" aria-label="Suchergebnis schließen">×</button>
@@ -611,9 +626,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <button id="rsClear" type="button" aria-label="Suchergebnis schließen" title="Suchergebnis schließen">×</button>
 </div>
 
-<div class="card legend" id="legend">
+<div class="card legend compact" id="legend" role="button" tabindex="0" aria-expanded="false" title="Legende auf- oder zuklappen">
   <div id="legendBrw">
-    <div class="legend-title">Bodenrichtwert (€/m²)</div>
+    <div class="legend-title">Bodenrichtwert (€/m²)<span class="legend-more" aria-hidden="true"></span></div>
+    <div class="legend-ramp" id="legendRamp"></div>
+    <div class="legend-ends"><span>&lt; 50</span><span>&gt; 2.500</span></div>
     <div id="legendRows"></div>
   </div>
   <div id="legendGrid" hidden>
@@ -834,6 +851,10 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     row.appendChild(sw);
     row.appendChild(document.createTextNode(LEGEND_LABELS[i]));
     legendRows.appendChild(row);
+    var seg = document.createElement("span");
+    seg.style.background = BRW_STOPS[i][1];
+    seg.title = LEGEND_LABELS[i] + " €/m²";
+    document.getElementById("legendRamp").appendChild(seg);
   }
   // Bavaria's actual land use (ALKIS-Tatsächliche Nutzung): land-use areas,
   // not parcels. n indexes TN_NAMES (same order as build_by_landuse.py).
@@ -1528,6 +1549,13 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     var chip3d = document.getElementById("chip3d");
     var chipTn = document.getElementById("chipTn");
     var legend = document.getElementById("legend");
+    // The legend is a slim colour bar until clicked; then the full rows.
+    function toggleLegend() {
+      var open = legend.classList.toggle("compact") === false;
+      legend.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    legend.addEventListener("click", function (e) { if (!e.target.closest("a")) toggleLegend(); });
+    legend.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleLegend(); } });
     var legendBrw = document.getElementById("legendBrw");
     var legendTn = document.getElementById("legendTn");
     var legendGrid = document.getElementById("legendGrid");
@@ -1603,8 +1631,14 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       legend.style.display = state.brw || showTn || state.grid || state.gen ? "" : "none";
     }
 
-    btnKarte.addEventListener("click", function () { setView("karte"); });
-    btnSat.addEventListener("click", function () { setView("satellit"); });
+    btnKarte.addEventListener("click", function () { setView("karte"); syncBasemapBtn(); });
+    btnSat.addEventListener("click", function () { setView("satellit"); syncBasemapBtn(); });
+    var basemapBtn = document.getElementById("basemapBtn");
+    function syncBasemapBtn() { basemapBtn.textContent = state.view === "satellit" ? "Karte" : "Satellit"; }
+    basemapBtn.addEventListener("click", function () {
+      setView(state.view === "satellit" ? "karte" : "satellit");
+      syncBasemapBtn();
+    });
 
     function syncLayers() {
       chipParcels.classList.toggle("active", state.parcels);
@@ -3486,12 +3520,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
 
     // Left rail: search card and layer controls toggle on their own; filter,
     // saved and account share the panel slot next to the search card.
-    var PANES = { filter: "filters", saved: "savedPanel", account: "accountPanel" };
+    var PANES = { filter: "filters", saved: "savedPanel", account: "accountPanel", layers: "layersPanel" };
     function railMark() {
       document.querySelectorAll(".rail-btn[data-pane]").forEach(function (b) {
         var p = b.getAttribute("data-pane"), el = null;
         if (p === "search") { b.classList.toggle("on", document.activeElement === document.getElementById("searchInput")); return; }
-        else if (p === "layers") { b.classList.toggle("on", getComputedStyle(document.querySelector(".controls")).display !== "none"); return; }
         else el = document.getElementById(PANES[p]);
         b.classList.toggle("on", !!el && !el.hidden);
       });
@@ -3515,15 +3548,13 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         if (p === "search") {
           document.getElementById("searchInput").focus();
           railMark();
-        } else if (p === "layers") {
-          document.body.classList.toggle("layers-toggled");
-          railMark();
         } else {
           openPane(p);
         }
       });
     });
-    ["savedClose", "accountClose", "filtersClose"].forEach(function (id) {
+    document.getElementById("layersClose").addEventListener("click", function () { document.getElementById("layersPanel").hidden = true; });
+    ["savedClose", "accountClose", "filtersClose", "layersClose"].forEach(function (id) {
       document.getElementById(id).addEventListener("click", function () { setTimeout(railMark, 0); });
     });
     chipFilter.addEventListener("click", function () { setTimeout(railMark, 0); });
