@@ -1556,8 +1556,192 @@ def dl_region_hannover(out: Path, resume: bool) -> None:
         print(f"  {name}: {len(feats)}")
 
 
+# ---------- Hessen (06): municipal / Kreis / Regionalverband services ----------
+# key: list of (kind, protocol, url, layer-or-typename, extra). ArcGIS layers are
+# fetched with an explicit field list = all fields minus contact/personal ones.
+HE_SOURCES = {
+    "frankfurt": [("bplan", "wfs", "https://planas.frankfurt.de/wms/bebauungsplaene_geltungsbereiche",
+                   "bplan_rv", {"version": "1.1.0", "fmt": "application/vnd.geo+json", "crs": None}),
+                  ("bplan", "wfs", "https://planas.frankfurt.de/wms/bebauungsplaene_geltungsbereiche",
+                   "bplan_iv", {"version": "1.1.0", "fmt": "application/vnd.geo+json", "crs": None})],
+    "wiesbaden": [("bplan", "wfs", "https://geodata.o-sp.de/service/wiesbaden.cgi", "ms:bebauungsplaene",
+                   {"version": "2.0.0", "fmt": "application/json; subtype=geojson", "crs": "EPSG:25832"})],
+    "darmstadt": [("bplan", "wfs", "https://geowebdienste.darmstadt.de/geoserver/DA-Planen/wfs",
+                   "DA-Planen:v_bebauungsplaene_25832_poly",
+                   {"version": "1.1.0", "fmt": "application/json", "crs": "native:EPSG:25832"})],
+    "wetterau": [("bplan", "arcgis", "https://gis.wetterau.de/arcgis/rest/services/WKBPlan_WMS/MapServer/0", None, {})],
+    "rodgau": [("bplan", "wfs", "https://web.geoas.de/cgi-bin/mapserv?map=%2Fvar%2Fmapserver%2Frodgau%2Finspire_b_plaene.map",
+                "ms:planung_polygon", {"version": "1.1.0", "fmt": "application/json; subtype=geojson",
+                                       "crs": "EPSG:25832"})],
+    "kassel": [("bplan", "arcgis", "https://geoportal.kassel.de/arcgis/rest/services/Service_Daten/B_Plan/MapServer/3", None, {}),
+               ("verfahren", "arcgis", "https://geoportal.kassel.de/arcgis/rest/services/Service_Daten/B_Plan/MapServer/6", None, {}),
+               ("lk", "arcgis", "https://geoportal.kassel.de/arcgis/rest/services/Service_Daten/B_Plan/MapServer/4", None, {})],
+    "rvfrm": [("bplan", "arcgis", "https://mapservice.region-frankfurt.de/arcgis/rest/services/Regionalverband/bauleitplanung/MapServer/0", None, {})],
+    "giessen": [("bplan", "arcgis", "https://geoportal.giessen.de/server/rest/services/Wohnen__Planen__Bauen/MapServer/0", None, {})],
+    "hanau": [("bplan", "arcgis", "https://services-eu1.arcgis.com/rmToZKYeHLNlccND/arcgis/rest/services/Geltungsbereich_B_Pl%C3%A4ne/FeatureServer/0", None, {})],
+    "fulda": [("bplan", "arcgis", "https://services8.arcgis.com/8d5VTv2Ee65ZO5iN/arcgis/rest/services/Bebauungsplaene_stadt_Fulda/FeatureServer/0", None, {})],
+    "herborn": [("bplan", "arcgis", "https://services6.arcgis.com/ykiygqUgHdSnrUoV/arcgis/rest/services/Herborn_BPlaene_online_oeffentlich/FeatureServer/0", None, {})],
+    "asslar": [("bplan", "arcgis", "https://services6.arcgis.com/FkVwCFumwEv7VEEE/arcgis/rest/services/BPlan_Ansicht_oeffentlich/FeatureServer/0", None, {})],
+    "huettenberg": [("bplan", "arcgis", "https://services.arcgis.com/Yh5OfDWz3A0OXaqp/arcgis/rest/services/BPl%C3%A4ne_H%C3%BCttenberg_Ansicht/FeatureServer/0", None, {})],
+    "sinn": [("bplan", "arcgis", "https://services3.arcgis.com/awP5pPCAcolL5brd/arcgis/rest/services/Sinn_BPlan_Geltungsbereiche_Sicht/FeatureServer/0", None, {})],
+    "eschenburg": [("bplan", "arcgis", "https://services3.arcgis.com/Osi9bGvGUE8fVz8e/arcgis/rest/services/B_Plaene_AGOL_Sichtlayer/FeatureServer/0", None, {})],
+    "schoeffengrund": [("bplan", "arcgis", "https://services6.arcgis.com/xbPhqb95atvHw2Sl/arcgis/rest/services/geltungsbereiche_schoeffengrund_oeffentlich/FeatureServer/0", None, {})],
+    "gernsheim": [("bplan", "arcgis", "https://services7.arcgis.com/mQ7t4CLkwvDJubge/arcgis/rest/services/Geltungsbereiche/FeatureServer/0", None, {})],
+    "stadtallendorf": [("bplan", "arcgis", "https://services5.arcgis.com/jWrw5wU9X76fDsSP/arcgis/rest/services/BPlaene_Online_Stadtallendorf_%C3%B6ffentlich/FeatureServer/0", None, {})],
+}
+_PERSONAL = re.compile(r"(?i)sachbearb|telefon|e_?mail|individual|kontakt|adresse|phone|person|"
+                       r"^asp_|ansprech|bearbeiter|creator|editor|created_user|last_edited_user")
+
+
+def _wfs_json_all(url: str, typename: str, version: str, fmt: str, crs: str | None) -> list:
+    sep = "&" if "?" in url else "?"
+    feats, start = [], 0
+    while True:
+        params = {"SERVICE": "WFS", "VERSION": version, "REQUEST": "GetFeature",
+                  ("TYPENAMES" if version.startswith("2") else "TYPENAME"): typename,
+                  "OUTPUTFORMAT": fmt,
+                  ("COUNT" if version.startswith("2") else "MAXFEATURES"): "1000"}
+        if start:  # some WFS 1.1.0 servers reject STARTINDEX outright
+            params["STARTINDEX"] = str(start)
+        if crs and not crs.startswith("native:"):
+            params["SRSNAME"] = crs
+        got = json.loads(fetch(url + sep + urllib.parse.urlencode(params)))
+        batch = got.get("features") or []
+        feats += batch
+        if len(batch) < 1000:
+            return feats
+        start += 1000
+
+
+# GML WFS services (Geoportal Hessen registry): Landkreis Fulda GeoServer,
+# GDI-Südhessen deegree "Kommunale Boden- und Raumplanung" (ft1:Planung),
+# and the per-Gemeinde services of Nordhessen, Vogelsberg and
+# Marburg-Biedenkopf (he_bplan_wfs.txt).
+HE_GDI_SUED = {  # id: hale namespace flavour
+    "org.20.aab6a228-f01d-475b-b58d-a091bb6c3265": "gpkg",  # Kreis Bergstraße
+    "org.11.b749c494-5ea4-4edb-9551-3f34fe245119": "gpkg",  # Hochtaunuskreis
+    "org.45.bd7db733-0b0c-4eea-8e18-f68bc6e2ec43": "shp",   # Rheingau-Taunus
+    "org.48.9eb0070a-2cbc-4fc5-a162-9b435248face": "shp",   # Limburg-Weilburg
+    "org.4.15109c6b-ec98-4ab8-818a-418aa659eebc": "gpkg",   # Kreis Groß-Gerau
+    "org.5.6996260f-4741-4b30-be09-cf8e11d0f8f9": "shp",    # Odenwaldkreis
+    "org.59.5e174c7e-0b46-44d5-b47e-f7ff16e325fb": "gpkg",  # Hanau
+    "org.43.16121bc2-1ce5-4185-8738-2b4b7a881f67": "shp",   # Hofheim
+    "org.66.46d3e4a2-db90-4673-ba1d-2a3ffd10ad97": "shp",   # Hochheim
+    "org.31.d0dea01a-0f0a-47de-8c76-633e568564fc": "shp",   # Rüsselsheim
+    "org.49.5e820b4f-d7bf-4654-98ca-b40b834cb9f1": "shp",   # Dietzenbach
+    "org.55.a6352674-01f9-42d4-a665-fb53fe45cc0f": "shp",   # Maintal
+    "org.28.d74b2234-287c-4838-8a52-4700639eed46": "shp",   # Eppertshausen
+    "org.29.997ef096-b9eb-496e-ae16-e3667d1da787": "shp",   # Roßdorf
+    "org.39.b1617d49-b70e-4c49-8852-f990a1de3ffe": "shp",   # Ober-Ramstadt
+    "org.44.32254d78-57f0-4479-b317-2854edd3db57": "shp",   # Modautal
+    "org.56.858e0b74-e7b9-4b22-819e-aeeca1370b3d": "shp",   # Münster
+    "org.57.19f6936c-0db1-4a8b-bf6b-eaa5ef33a2d2": "shp",   # Otzberg
+    "org.46.da74d36f-ed2b-4c84-8a75-241720e2790b": "shp",   # Bad Nauheim
+}
+
+
+def _wfs_gml(dest: Path, key: str, url: str, version: str, typename: str | None,
+             extra: dict | None = None, crs: str = "EPSG:25832", page: int = 1000) -> int:
+    """Download a WFS feature type as raw GML pages, requesting only
+    non-personal properties (from DescribeFeatureType). Returns features."""
+    extra = extra or {}
+    sep = "&" if "?" in url else "?"
+    v2 = version.startswith("2")
+    if typename is None:
+        caps = fetch(url + sep + urllib.parse.urlencode(
+            {"SERVICE": "WFS", "VERSION": version, "REQUEST": "GetCapabilities", **extra}),
+            retries=2).decode("utf-8", "replace")
+        names = re.findall(r"<(?:wfs:)?Name(?:\s[^>]*)?>([^<]+)</(?:wfs:)?Name>", caps)
+        names = [n for n in names if re.search(r"(?i)bplan|bplaene|bebauung|bauleit|planung", n)] or names
+        if not names:
+            return 0
+        typename = names[0]
+    dft = fetch(url + sep + urllib.parse.urlencode(
+        {"SERVICE": "WFS", "VERSION": version, "REQUEST": "DescribeFeatureType",
+         ("TYPENAMES" if v2 else "TYPENAME"): typename, **extra}), retries=2).decode("utf-8", "replace")
+    props = [n for n in re.findall(r'<(?:xsd?:)?element[^>]*\sname="([^"]+)"', dft)
+             if n != typename.split(":")[-1] and not _PERSONAL.search(n)]
+    prefix = typename.split(":")[0] + ":" if ":" in typename else ""
+    n_total, start, i = 0, 0, 0
+    while True:
+        params = {"SERVICE": "WFS", "VERSION": version, "REQUEST": "GetFeature",
+                  ("TYPENAMES" if v2 else "TYPENAME"): typename, "SRSNAME": crs,
+                  ("COUNT" if v2 else "MAXFEATURES"): str(page), "STARTINDEX": str(start), **extra}
+        if props:
+            params["PROPERTYNAME"] = ",".join(prefix + p for p in props)
+        body = fetch(url + sep + urllib.parse.urlencode(params), timeout=300, retries=3)
+        n = len(re.findall(rb"<(?:wfs:)?member>|<gml:featureMember>|<wfs:member\s", body))
+        (dest / f"{key}_{i}.gml").write_bytes(body)
+        n_total += n
+        if n < page:
+            return n_total
+        start += page
+        i += 1
+
+
+def dl_he_gml(out: Path, resume: bool) -> None:
+    dest = out / "gml"
+    if resume and dest.exists() and any(dest.iterdir()):
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    jobs = [("lkfulda", "https://gmsck09.kc-systemhaus.de/geoserver/BPLKFD/wfs", "2.0.0",
+             "BPLKFD:BP_LKFD", {})]
+    for sid, flavour in HE_GDI_SUED.items():
+        jobs.append((f"gdisued_{sid.split('.')[1]}_{sid.split('.')[2][:8]}",
+                     f"https://www.gdi-inspireumsetzer.de/ows/services/{sid}_wfs", "2.0.0",
+                     "ft1:Planung", {"NAMESPACES": f"xmlns(ft1,http://www.esdi-humboldt.eu/hale/{flavour})"}))
+    for url in (Path(__file__).parent / "he_bplan_wfs.txt").read_text().split():
+        host = url.split("/")[2]
+        key = re.sub(r"[^A-Za-z0-9]+", "_", url.split("/", 3)[3])[-60:]
+        if "marburg-biedenkopf" in host:
+            jobs.append((f"mabi_{key}", url, "2.0.0", "mabi:bauleitplanung", {}))
+        else:
+            tag = "vb" if "vogelsberg" in host else "nh"
+            jobs.append((f"{tag}_{key}", url, "1.1.0", None, {}))
+    for key, url, version, typ, extra in jobs:
+        try:
+            n = _wfs_gml(dest, key, url, version, typ, extra)
+            print(f"  {key}: {n}")
+        except SystemExit as e:
+            print(f"  {key}: FAILED {str(e)[:120]}")
+
+
+def dl_he(out: Path, resume: bool) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    dl_he_gml(out, resume)
+    for name, layers in HE_SOURCES.items():
+        path = out / f"{name}.json"
+        if resume and path.exists():
+            continue
+        got: dict = {}
+        try:
+            for kind, proto, url, typ, extra in layers:
+                if proto == "arcgis":
+                    info = json.loads(fetch(url + "?f=json", retries=3))
+                    fields = ",".join(f["name"] for f in info.get("fields") or []
+                                      if f.get("type") not in ("esriFieldTypeGeometry", "esriFieldTypeBlob")
+                                      and not _PERSONAL.search(f["name"]))
+                    res = _arcgis_by_ids(url, fields)
+                    got.setdefault(kind, {"fields": res["fields"], "crs": "EPSG:4326", "features": []})
+                    got[kind]["features"] += res["features"]
+                else:
+                    feats = _wfs_json_all(url, typ, extra["version"], extra["fmt"], extra["crs"])
+                    for f in feats:  # drop personal properties
+                        f["properties"] = {k: v for k, v in (f.get("properties") or {}).items()
+                                           if not _PERSONAL.search(k)}
+                    got.setdefault(kind, {"fields": [], "features": [],
+                                          "crs": (extra["crs"] or "EPSG:4326").replace("native:", "")})
+                    got[kind]["features"] += feats
+        except (SystemExit, ValueError) as e:
+            print(f"  {name}: FAILED {str(e)[:160]}")
+            continue
+        path.write_text(json.dumps(got, ensure_ascii=False))
+        print(f"  {name}:", {k: len(v["features"]) for k, v in got.items()})
+
+
 DOWNLOADERS = {
     "03": dl_ni,
+    "06": dl_he,
     "01": dl_sh,
     "09": dl_by,
     "10": dl_sl,

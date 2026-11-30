@@ -2171,10 +2171,260 @@ def run_ni(out: Out) -> None:
     print(f"  NI: {n} Minonexus duplicates of named plans dropped")
 
 
+def _any_date(v) -> str | None:
+    """Epoch ms (number or numeric string), dd.mm.yyyy, YYYY-MM-DD[...] or
+    YYYYMMDD → ISO date; anything else None (past-date check applied)."""
+    if v is None:
+        return None
+    s = str(v).strip()
+    if re.fullmatch(r"-?\d{9,}", s):
+        try:
+            return _past_date(datetime.utcfromtimestamp(int(s) / 1000).date().isoformat())
+        except (OverflowError, OSError, ValueError):
+            return None
+    m = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", s)
+    if m:
+        return _past_date(f"{m[3]}-{int(m[2]):02d}-{int(m[1]):02d}")
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
+    if m:
+        return _past_date(m.group(0))
+    m = re.fullmatch(r"(\d{4})(\d{2})(\d{2})", s)
+    if m:
+        return _past_date(f"{m[1]}-{m[2]}-{m[3]}")
+    return None
+
+
+def _http(u) -> str | None:
+    u = str(u or "").strip().replace("\\", "/")
+    return _clean_url(u) if u.lower().startswith("http") else None
+
+
+def add_he(out: Out) -> list:
+    """Hessen municipal / Kreis / Regionalverband sources (2026-11-30). Each
+    source group is checked against everything loaded before it (IoU ≥ 0.6).
+    Returns the geometries (for the Minonexus dedupe)."""
+    from shapely.geometry import shape
+
+    base = Path("downloads/bplan_06")
+    geoms: list = []
+    to4326 = transformer(25832)
+    stats = {}
+
+    def s(p, *keys):
+        for k in keys:
+            v = p.get(k)
+            if v not in (None, "", " ", "None"):
+                return str(v).strip()
+        return ""
+
+    def nm(*parts):
+        return " ".join(x for x in parts if x) or None
+
+    def group(label, recs):
+        skip = overlap_index(list(geoms)) if geoms else None
+        n = dup = 0
+        for src_id, g, kw in recs:
+            if g is None or g.is_empty:
+                out.skipped += 1
+                continue
+            g = g if g.is_valid else g.buffer(0)
+            if skip and skip(g):
+                dup += 1
+                continue
+            kw.setdefault("plan_type", "BP")
+            if out.add_plan(src_id, g, level="boundary", **kw):
+                geoms.append(g)
+                n += 1
+        stats[label] = (n, dup)
+
+    def feats(key):
+        path = base / f"{key}.json"
+        if not path.exists():
+            return
+        for kind, v in json.loads(path.read_text()).items():
+            proj = v.get("crs") == "EPSG:25832"
+            for i, f in enumerate(v["features"]):
+                try:
+                    g = shape(f["geometry"]) if f.get("geometry") else None
+                except Exception:  # noqa: BLE001
+                    g = None
+                if g is not None and proj:
+                    g = to4326(g)
+                yield kind, i, f.get("properties") or {}, g
+
+    so_words = re.compile(r"(?i)satzung|veränderungssperre|abrund|ergänzung|einbeziehung|außenbereich|aussenbereich|klarstellung|vorkaufs")
+
+    # (key, municipality or field, mapping fn p -> dict)
+    specs = {
+        "frankfurt": ("Frankfurt am Main", lambda p, k: dict(
+            name=nm(s(p, "projekt_nr"), s(p, "titel")), status=s(p, "status") or None,
+            stichtag=_any_date(p.get("inkrafttreten")), link=_http(p.get("link_planas")),
+            source="Bebauungspläne Frankfurt am Main (planAS), dl-de/by-2.0")),
+        "wiesbaden": ("Wiesbaden", lambda p, k: dict(
+            name=s(p, "name") or None, status=s(p, "vschrittaktuell") or None,
+            stichtag=_any_date(p.get("rechtskraft_datum")), link=_http(p.get("url")),
+            source="Bauleitpläne Landeshauptstadt Wiesbaden (o-sp.de), dl-de/by-2.0")),
+        "darmstadt": ("Darmstadt", lambda p, k: dict(
+            name=nm("B-Plan", s(p, "bpl_name")) if s(p, "bpl_name") else None,
+            status="rechtskräftig" if s(p, "rechtskraeftig") == "Ja" else ("im Verfahren" if s(p, "im_verfahren") == "Ja" else None),
+            stichtag=_any_date(p.get("bekanntgemacht")), link=_http(p.get("pdf")),
+            source="Bebauungspläne Wissenschaftsstadt Darmstadt")),
+        "rodgau": ("Rodgau", lambda p, k: dict(
+            name=nm(s(p, "name_a"), s(p, "name")), plan_type="SO" if so_words.search(s(p, "typ", "art")) else "BP",
+            stichtag=_any_date(p.get("rechtskr")), source="Bebauungspläne Stadt Rodgau, dl-de/by-2.0")),
+        "kassel": (None, lambda p, k: dict(
+            name=nm(s(p, "Name_Inter"), s(p, "Name")) if k != "lk" else s(p, "Name") or None,
+            municipality="Kassel" if k != "lk" else s(p, "GEMNAME") or None,
+            status=s(p, "BPlan_Art") or None, stichtag=_any_date(p.get("Datum")),
+            link=_http(p.get("PDF_KS") or p.get("PDF")),
+            source="Bebauungspläne Stadt und Landkreis Kassel")),
+        "rvfrm": (None, lambda p, k: dict(
+            name=s(p, "NAME") or None, municipality=s(p, "GEMEINDE") or None,
+            plan_type="SO" if so_words.search(s(p, "TYP")) else "BP",
+            stichtag=_any_date(p.get("RECHTSKR")), link=_http(p.get("PLAN_GES")),
+            source="Bauleitplanung Regionalverband FrankfurtRheinMain")),
+        "giessen": ("Gießen", lambda p, k: dict(
+            name=nm(s(p, "plannummer"), s(p, "planname").replace("_", " ")), status=s(p, "int_status") or None,
+            stichtag=_any_date(p.get("rechtskraftseit")), link=_http(p.get("planurkunde")),
+            source="Bebauungspläne Universitätsstadt Gießen")),
+        "hanau": ("Hanau", lambda p, k: dict(
+            name=s(p, "NAME") or None, plan_type="SO" if so_words.search(s(p, "TYP")) else "BP",
+            stichtag=_any_date(p.get("RECHTSKR")), link=_http(p.get("PLANZEICHN")),
+            source="Geltungsbereiche Bebauungspläne Stadt Hanau")),
+        "fulda": ("Fulda", lambda p, k: dict(
+            name=nm(s(p, "PLAN_NR"), s(p, "NAME")), stichtag=_any_date(p.get("DAT_RECHT")),
+            link=_http(p.get("Dokument")), source="Bebauungspläne Stadt Fulda")),
+        "herborn": ("Herborn", lambda p, k: dict(
+            name=s(p, "Name_neu", "PLANNAME") or None, stichtag=_any_date(p.get("GEHNEMIGUN")),
+            source="Bebauungspläne Stadt Herborn")),
+        "asslar": ("Aßlar", lambda p, k: dict(
+            name=nm(s(p, "BPKEY"), s(p, "NAME")), source="Bebauungspläne Stadt Aßlar")),
+        "huettenberg": ("Hüttenberg", lambda p, k: dict(
+            name=nm(s(p, "BPNR"), s(p, "BPTITEL")), plan_type="SO" if "Satz" in s(p, "PLANART") else "BP",
+            stichtag=_any_date(p.get("Datum_Recht") or p.get("Rechtskraf")), link=_http(p.get("HYPERLINK")),
+            source="Bebauungspläne Gemeinde Hüttenberg")),
+        "sinn": ("Sinn", lambda p, k: dict(
+            name=nm(s(p, "PLAN_BEZ"), s(p, "Planart") if "Änderung" in s(p, "Planart") else ""),
+            source="Bebauungspläne Gemeinde Sinn")),
+        "eschenburg": ("Eschenburg", lambda p, k: dict(
+            name=s(p, "B_PLAN") or None, stichtag=_any_date(p.get("RE_KRAFT")),
+            link=_http((s(p, "DATEIPFAD").rstrip("/") + "/" + s(p, "DATEINAME")) if s(p, "DATEIPFAD").startswith("http") and s(p, "DATEINAME") else ""),
+            source="Bebauungspläne Gemeinde Eschenburg")),
+        "schoeffengrund": ("Schöffengrund", lambda p, k: dict(
+            name=s(p, "name") or None, plan_type="SO" if "Satz" in s(p, "typ") else "BP",
+            stichtag=_any_date(p.get("dat_ink1")), source="Bebauungspläne Gemeinde Schöffengrund")),
+        "gernsheim": ("Gernsheim", lambda p, k: dict(
+            name=nm(s(p, "PLAN_NR"), s(p, "PLANNAME")), stichtag=_any_date(p.get("DATUM_RECH")),
+            source="Bebauungspläne Stadt Gernsheim")),
+        "stadtallendorf": ("Stadtallendorf", lambda p, k: dict(
+            name=s(p, "Bezeichnng") or nm(s(p, "Plan_Nr"), s(p, "Name")),
+            stichtag=_any_date(p.get("Rechtskr")), source="Bebauungspläne Stadt Stadtallendorf")),
+        "wetterau": (None, lambda p, k: dict(
+            name=nm(s(p, "NAME_A") if s(p, "NAME_A") != s(p, "NAME") else "", s(p, "NAME")),
+            municipality=s(p, "GEMEINDE") or None,
+            plan_type="SO" if so_words.search(s(p, "TYP", "ART")) else "BP",
+            status=s(p, "WK_GUELTIG") or None, stichtag=_any_date(p.get("RECHTSKR") or p.get("WK_RECHTKR")),
+            link=_http(p.get("PLAN_GES")), source="Bebauungspläne Wetteraukreis")),
+    }
+    for key, (muni, fn) in specs.items():
+        def recs(key=key, muni=muni, fn=fn):
+            for kind, i, p, g in feats(key):
+                kw = fn(p, kind)
+                kw.setdefault("municipality", muni)
+                yield f"he-{key}-{kind}-{p.get('OBJECTID') or p.get('FID') or p.get('lokal_id') or p.get('planid') or i}", g, kw
+        group(key, recs())
+
+    add_he_gml(base, group, to4326, s, nm, so_words, stats)
+    for k, (a, dup) in stats.items():
+        print(f"  HE {k}: {a} added, {dup} duplicates skipped")
+    return geoms
+
+
+def add_he_gml(base, group, to4326, s, nm, so_words, stats) -> None:
+    """GML WFS families: Landkreis Fulda, GDI-Südhessen (ft1:Planung),
+    Nordhessen / Vogelsberg / Marburg-Biedenkopf per-Gemeinde services."""
+    from lxml import etree
+    gdir = base / "gml"
+    if not gdir.exists():
+        return
+    fams: dict = {}
+    for path in sorted(gdir.glob("*.gml")):
+        fams.setdefault(path.name.split("_", 1)[0], []).append(path)
+    pd = re.compile(r"(?i)sachbearb|telefon|e_?mail|ansprech|kontakt|adresse|person")
+
+    def members(paths):
+        for path in paths:
+            try:
+                root = etree.parse(str(path)).getroot()
+            except etree.XMLSyntaxError:
+                continue
+            nodes = list(root.iter("{*}member")) + list(root.iter("{*}featureMember"))
+            for i, m in enumerate(nodes):
+                feat = next(iter(m), None)
+                if feat is None:
+                    continue
+                vals = {}
+                for c in feat:
+                    k = local(c.tag)
+                    if len(c) == 0 and not pd.search(k):
+                        vals[k.lower()] = (c.text or "").strip()
+                g = gml_geometry(feat)
+                fid = feat.get("{http://www.opengis.net/gml/3.2}id") or feat.get("{http://www.opengis.net/gml}id") or f"{path.stem}-{i}"
+                yield path.stem, fid, vals, (to4326(g) if g is not None else None)
+
+    def fulda():
+        for stem, fid, p, g in members(fams.get("lkfulda", [])):
+            yield f"he-lkfulda-{fid}", g, dict(
+                name=s(p, "plan_name", "bezeichnung") or None, municipality=s(p, "gmd") or None,
+                plan_type="SO" if so_words.search(s(p, "plan_art")) else "BP",
+                stichtag=_any_date(p.get("dat_recht")), link=_http(p.get("link_sonst")),
+                source="Bebauungspläne Landkreis Fulda")
+    group("Landkreis Fulda", fulda())
+
+    def gdisued():
+        for stem, fid, p, g in members(fams.get("gdisued", [])):
+            typ = s(p, "typ", "art")
+            if "flächennutzung" in typ.lower():
+                continue
+            # NAME_A is often a long internal id ("006-31-02-2975-004-…"): only
+            # used when NAME is empty.
+            yield f"he-gdisued-{stem.rsplit('_', 1)[0]}-{fid}", g, dict(
+                name=s(p, "name") or s(p, "name_a") or None,
+                municipality=s(p, "gemeinde") or None,
+                plan_type="SO" if so_words.search(typ) else "BP",
+                stichtag=_any_date(p.get("rechtskr")), link=_http(p.get("plan_ges") or p.get("planzeichn")),
+                source="Kommunale Boden- und Raumplanung (GDI-Südhessen), dl-de/by-2.0")
+    group("GDI-Südhessen", gdisued())
+
+    def nh_vb_mabi(prefix, src):
+        for stem, fid, p, g in members(fams.get(prefix, [])):
+            title = s(p, "officialtitle", "planname", "name")
+            nr = s(p, "nummerdesbebauungsplanes", "alternativetitle", "plannr", "plan_id", "regnum")
+            if re.fullmatch(r"\d{6}_\d{4}_[^ ]+_\d{3}", title):  # code-only titles: 632003_2268_Nr10_000
+                parts = title.split("_")
+                title = " ".join(parts[2:-1]).replace("-", " ")
+            if re.fullmatch(r"\d{6}_\d{4}_.*", nr):  # internal code, not a plan number
+                nr = ""
+            typ = s(p, "plantypename", "planart", "typ")
+            muni = s(p, "gemeinde")
+            yield f"he-{prefix}-{stem.rsplit('_', 1)[0]}-{fid}", g, dict(
+                name=nm(nr if nr and nr not in title else "", title),
+                municipality=muni or None, plan_type="SO" if so_words.search(typ) else "BP",
+                status=s(p, "aktuellerrechtsstand", "rechtszustand", "status") or None,
+                stichtag=_any_date(p.get("datum_rechtswirksamkeit") or p.get("datumrechtskraft") or p.get("validfrom") or p.get("rechtskr")),
+                link=_http(p.get("url")), source=src)
+    group("Nordhessen", nh_vb_mabi("nh", "Bebauungspläne Nordhessen (GDI Nordhessen / Nordosthessen)"))
+    group("Vogelsberg", nh_vb_mabi("vb", "Bebauungspläne Vogelsbergkreis (Geoportal Vogelsberg)"))
+    group("Marburg-Biedenkopf", nh_vb_mabi("mabi", "Bauleitplanung Landkreis Marburg-Biedenkopf"))
+
+
 def run_he(out: Out) -> None:
-    """Hessen: no statewide service — Minonexus' compilation of ~160
-    municipal/Kreis sources (outlines only)."""
-    add_mino(out, "he")
+    """Hessen: no statewide service — the municipal/Kreis/Regionalverband
+    services (add_he, names + links) first, then Minonexus' compilation for
+    the outlines those lack."""
+    rich = add_he(out)
+    n = add_mino(out, "he", skip=overlap_index(rich) if rich else None)
+    print(f"  HE: {n} Minonexus duplicates of named plans dropped")
 
 
 def run_sl(out: Out) -> None:

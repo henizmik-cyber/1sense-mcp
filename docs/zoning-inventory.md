@@ -508,8 +508,11 @@ per-Land sections below.
   is listed by bbox quadtree (44,820 unique ids of 44,826 reported). One
   detail call per plan (~3/s at 6 connections, ~4 h). The `contact` block
   (phone, e-mail, address) is dropped before anything is written to disk.
-  Interim load: partial DiPlan + Minonexus; `reload_bplan_by.sh` replaces
-  all Bavarian rows once the download completes.
+  Final load (2026-11-30): 44,816 DiPlan plans (named, status, document or
+  portal link) + 62,332 Minonexus outlines the portal lacks (40,305
+  Minonexus duplicates dropped) = 107,148. Unnamed remainder includes
+  München (305, the city is not on DiPlanPortal) — next candidates for
+  municipal sources.
 - Access: only public endpoints — no CAPTCHA, token or non-public service id
   was worked around (Bayern's xplanbox WFS ids stay unused).
 
@@ -586,7 +589,43 @@ per-Land sections below.
   (1,130 plans, umringe + Sachdaten + PDF links, dl-de/by-2.0), LK Fulda
   cc-zero outlines. Some municipal WFS are non-commercial — check
   AccessConstraints per service before any future ingest.
-- Not loaded in v1; candidate for a per-Kreis follow-up.
+- 2026-11-30: municipal/Kreis/Regionalverband services loaded (`dl_he`,
+  `add_he` → `run_he`, `reload_bplan_he.sh`); Minonexus keeps only the
+  outlines those lack (26,320 Minonexus duplicates of named plans dropped).
+  Same per-group dedupe as Niedersachsen (IoU ≥ 0.6 vs everything loaded
+  before). Catalogue that found most of them: Geoportal Hessen
+  `https://www.geoportal.hessen.de/spatial-objects/?f=json` (256
+  registered WFS with access URL + license).
+  - Cities (JSON/ArcGIS): Frankfurt planAS QGIS WFS
+    `planas.frankfurt.de/wms/bebauungsplaene_geltungsbereiche` (bplan_rv
+    1,219 + bplan_iv 148; link = planAS deep link), Wiesbaden o-sp.de WFS
+    `geodata.o-sp.de/service/wiesbaden.cgi` (556, dl-de/by-2.0), Darmstadt
+    GeoServer `geowebdienste.darmstadt.de/geoserver/DA-Planen/wfs` (569, of
+    which 239 have no geometry; number only, PDF link; WFS 1.1.0 rejects
+    STARTINDEX/SRSNAME), Rodgau MapServer WFS (189), Kassel ArcGIS
+    `geoportal.kassel.de/…/B_Plan/MapServer` 3 + 6 (city) + 4 (Landkreis
+    Kassel 2,202), Regionalverband FrankfurtRheinMain ArcGIS (467;
+    RECHTSKR 9999-12-31 = unknown), Gießen, Hanau, Fulda (AGOL; ASP_*
+    contact fields excluded), Herborn, Aßlar, Hüttenberg, Sinn,
+    Eschenburg, Schöffengrund, Gernsheim, Stadtallendorf (AGOL; several
+    have only local file paths → no link), Wetteraukreis ArcGIS
+    `gis.wetterau.de/…/WKBPlan_WMS/MapServer/0` (2,201).
+  - GML WFS (`dl_he_gml`, property lists from DescribeFeatureType minus
+    contact fields): Landkreis Fulda GeoServer
+    `gmsck09.kc-systemhaus.de/geoserver/BPLKFD/wfs` (2,878; ASP_* never
+    requested); GDI-Südhessen deegree `www.gdi-inspireumsetzer.de/ows/services/<id>_wfs`
+    `ft1:Planung` with `NAMESPACES=xmlns(ft1,…/hale/{shp|gpkg})` for
+    Bergstraße, Hochtaunus, Rheingau-Taunus, Limburg-Weilburg, Groß-Gerau,
+    Odenwald and 13 towns (dl-de/by-2.0); Nordhessen/Nordosthessen,
+    Vogelsberg and Marburg-Biedenkopf per-Gemeinde services listed in
+    `scripts/ingest/he_bplan_wfs.txt` (123; Bebra/Melsungen titles are
+    codes like `632003_2268_Nr10_000` → number/name parsed). Several of
+    these state non-commercial use — covered by the project's
+    licenses-assumed decision, recorded here.
+  - Not found / not loaded: Offenbach am Main (geoportal 403), Kreis
+    Offenbach (WMS only), Landkreis Gießen (WMS only), Marburg city,
+    Rüsselsheim beyond the GDI service, Bad Homburg, Wetzlar, Oberursel,
+    Bensheim, Limburg city — where Kreis services cover them they are in.
 
 ### 07 Rheinland-Pfalz — metadata umringe + scans (14,673 ingested)
 - WFS (MapServer): `https://www.geoportal.rlp.de/cgi-bin/mapserv?map=/data/mapbender/tools/wms_extent/metadata_bplan.map`

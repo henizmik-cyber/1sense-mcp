@@ -149,6 +149,16 @@ describe("zoningNoteForLand", () => {
   });
 });
 
+describe("zoningNoteForLand Hessen", () => {
+  it("names the Hessian municipal and Kreis sources", () => {
+    const note = zoningNoteForLand("06");
+    for (const town of ["Frankfurt", "Wiesbaden", "Kassel", "Darmstadt", "GDI-Südhessen", "Nordhessen"]) {
+      expect(note).toContain(town);
+    }
+    expect(note).toMatch(/never means no plan exists/);
+  });
+});
+
 describe("safeLink", () => {
   it("keeps http(s) URLs and drops free text and script URLs", async () => {
     const { safeLink } = await import("../src/lib/zoning.js");

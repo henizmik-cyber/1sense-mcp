@@ -87,6 +87,12 @@ POINTS = {
     "Meppen 092-I (NI)": (52.6768, 7.31359),
     "Beverstedt B 012 (NI, LK Cuxhaven)": (53.4395, 8.73661),
     "Frankfurt-Riedberg (HE)": (50.1747, 8.6328),
+    "Frankfurt B297 Parkhaus Zoo (HE)": (50.11744, 8.69943),
+    "Helsa BP14 Böllenberg (HE, LK Kassel)": (51.25869, 9.72557),
+    "Bensheim (HE, GDI-Südhessen)": (49.675, 8.62743),
+    "Witzenhausen Im Siester (HE, Nordhessen)": (51.31839, 9.80601),
+    "Limeshain 17 Ortsrand Ost (HE, Wetterau)": (50.26056, 9.0068),
+    "Künzell (HE, LK Fulda)": (50.51468, 9.72549),
     "Bous (SL)": (49.2750, 6.8060),
     "Nordsee (expect none)": (54.2, 7.5),
 }
