@@ -1,5 +1,5 @@
 import { LAND_NAMES } from "../lib/coverage.js";
-import { ACTUAL_USES, ACTUAL_USE_LIVE, ACTUAL_USE_SEARCH, actualUseCondition, actualUseFacts, actualUsePostFilter,
+import { ACTUAL_USES, ACTUAL_USE_LIVE, ACTUAL_USE_SEARCH, actualUseCondition, actualUseCoverageNote, actualUseFacts, actualUsePostFilter,
   type ActualUseFacts } from "../lib/actual-use.js";
 import {
   type Envelope,
@@ -504,6 +504,7 @@ export async function searchParcels(
       "Building filters only match Länder with LoD2 data loaded (all covered Länder except Thüringen for now); parcels there have buildings = null and are excluded.",
     );
   }
+  if (classes.length > 0) notes.push(actualUseCoverageNote(LAND_NAMES));
   if (siting) {
     notes.push(
       `Siting filters apply to parcels of at least 0.5 ha only. ${CAPACITY_NOTE} Substation distances derive from OpenStreetMap (ODbL) and can miss unmapped or untagged substations; protected-area data is not for planning purposes.`,

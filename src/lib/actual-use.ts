@@ -38,8 +38,17 @@ export const ACTUAL_USE_DE: Record<ActualUse, string> = {
   other: "Sonstige",
 };
 
-/** Länder (2-digit prefixes) whose parcels carry actual use. */
-export const ACTUAL_USE_LANDS = ["02", "03", "04", "05", "06", "08", "12", "13", "14"] as const;
+/** Länder (2-digit prefixes) whose actual use is published (tiles + R2 lookup). */
+export const ACTUAL_USE_LANDS: readonly string[] = [];
+
+/** Coverage line for search results: where actual use exists and where it is searchable. */
+export function actualUseCoverageNote(landNames: Record<string, string>): string {
+  const names = ACTUAL_USE_LANDS.map((l) => landNames[l] ?? l).join(", ");
+  if (ACTUAL_USE_SEARCH === "off" || !ACTUAL_USE_LANDS.length) {
+    return "asset_class is the Bodenrichtwert zone's use, not the parcel's actual use. Actual use per cadastre (ALKIS) is being added Land by Land and is not searchable yet.";
+  }
+  return `asset_class is the Bodenrichtwert zone's use; for the parcel's actual use per cadastre use actual_use (available for: ${names}).`;
+}
 
 export interface ActualUseFacts {
   use: string;
