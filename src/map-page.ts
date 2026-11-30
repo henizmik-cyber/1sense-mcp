@@ -116,6 +116,8 @@ body.rs-mode .panel-close { display: none; }
 .rs-step button:disabled { opacity: 0.35; cursor: default; }
 .rl-addr { grid-column: 2 / 4; font-size: 11.5px; color: rgba(31,35,34,0.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-addr:empty { display: none; }
+.rl-open { grid-column: 2 / 4; justify-self: start; margin-top: 4px; font: inherit; font-size: 12px; padding: 3px 10px; border: 1px solid var(--accent); border-radius: 999px; background: #fff; color: var(--accent); cursor: pointer; }
+.rl-hint { font-size: 11px; color: rgba(31,35,34,0.5); margin-top: 4px; }
 .rl-tbl-wrap { position: fixed; inset: 40px 60px; z-index: 31; }
 .rl-tbl-wrap[hidden] { display: none; }
 .rl-tbl-box { position: relative; height: 100%; background: #fff; border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
@@ -452,6 +454,7 @@ body.rs-mode .panel-close { display: none; }
       <button id="rlFit" type="button">Alle zeigen</button>
       <button id="rlMore" type="button"></button>
     </div>
+    <div class="rl-hint">Klick zeigt das Flurstück auf der Karte, Doppelklick öffnet die Details.</div>
     <div class="rl-cov" id="rlCov"></div>
   </div>
   <div class="rl-rows" id="rlRows"></div>
@@ -1253,7 +1256,7 @@ body.rs-mode .panel-close { display: none; }
           var pf = map.queryRenderedFeatures(e.point, { layers: ["parcel-fill"] });
           id = pf.length && pf[0].properties && pf[0].properties.id;
         }
-        if (id) { selectParcel(id); return; }
+        if (id) { if (rsListMode()) { rsPick(id); return; } selectParcel(id); return; }
         var tn = landUseAt(e.point);
         if (tn) selectLandUse(tn);
       });
@@ -2274,7 +2277,9 @@ body.rs-mode .panel-close { display: none; }
         '<span class="rl-main">' + rlSize(r.size_m2) + "</span>" +
         '<span class="rl-sub">' + esc(crit.join(" · ") || "Flur " + (r.flur || "–")) + "</span>" +
         '<span class="rl-sub2">' + rlEur(r.est_land_value_eur) + "</span>" +
-        '<span class="rl-addr" data-addr="' + esc(r.id) + '">' + esc(addrText(r.id)) + "</span></div>";
+        '<span class="rl-addr" data-addr="' + esc(r.id) + '">' + esc(addrText(r.id)) + "</span>" +
+        (rlState.active === r.id ? '<button type="button" class="rl-open" data-open="' + esc(r.id) + '">Details ›</button>' : "") +
+        "</div>";
     }
     function rlRender() {
       if (!rs.set) return;
@@ -2348,11 +2353,11 @@ body.rs-mode .panel-close { display: none; }
     document.getElementById("rsBack").addEventListener("click", function () { closePanel(); });
     document.getElementById("rsPrev").addEventListener("click", function () {
       var ids = rsOrderIds(), i = ids.indexOf(state.selectedId);
-      if (i > 0) goToResult(ids[i - 1]);
+      if (i > 0) goToResult(ids[i - 1], true);
     });
     document.getElementById("rsNext").addEventListener("click", function () {
       var ids = rsOrderIds(), i = ids.indexOf(state.selectedId);
-      if (i >= 0 && i < ids.length - 1) goToResult(ids[i + 1]);
+      if (i >= 0 && i < ids.length - 1) goToResult(ids[i + 1], true);
     });
     new MutationObserver(function () {
       if (!document.body.classList.contains("rs-mode")) return;
@@ -2399,22 +2404,62 @@ body.rs-mode .panel-close { display: none; }
         });
       }
     }
-    function goToResult(id) {
+    // In the list a single click shows the parcel on the map and keeps the
+    // list; a double click (or "Details") opens the Flurstück panel.
+    function rsListMode() { return document.body.classList.contains("rs-mode") && panel.hidden && !!rs.set; }
+    function rsPick(id) {
+      if (map.getLayer("parcel-selected")) map.setFilter("parcel-selected", ["==", ["get", "id"], id]);
+      var inSet = rs.set && rs.set.rows.some(function (x) { return x.id === id; });
+      rlMark(inSet ? id : null);
+    }
+    // Mark the selected row in place (no re-render, so a double click on it
+    // still reaches the same element).
+    function rlMark(id) {
+      rlState.active = id;
+      Array.prototype.forEach.call(rlRows.querySelectorAll(".rl-row"), function (el) {
+        var on = el.getAttribute("data-id") === id;
+        el.classList.toggle("on", on);
+        var btn = el.querySelector(".rl-open");
+        if (on && !btn) {
+          btn = document.createElement("button");
+          btn.type = "button"; btn.className = "rl-open"; btn.textContent = "Details ›";
+          btn.setAttribute("data-open", id);
+          el.appendChild(btn);
+        } else if (!on && btn) {
+          btn.remove();
+        }
+        if (on) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
+    }
+    function goToResult(id, open) {
       var r = rs.set && rs.set.rows.filter(function (x) { return x.id === id; })[0];
       if (!r || typeof r.lat !== "number") return;
-      rlState.active = id;
-      rlRender();
+      rlMark(id);
       var wide = window.innerWidth > 1000;
       // Zoom to the parcel's size: a 9 ha site needs z15, a house plot z18.
       var side = Math.sqrt(r.size_m2 || 1000);
       var z = Math.max(14, Math.min(18, 18 - Math.log(side / 40) / Math.LN2));
       map.flyTo({ center: [r.lng, r.lat], zoom: z, duration: 900,
                   offset: [wide ? -192 : 0, wide ? 0 : -140] });
-      map.once("idle", function () { selectParcel(id); });
+      map.once("idle", function () { if (open) selectParcel(id); else rsPick(id); });
     }
     rlRows.addEventListener("click", function (e) {
+      var btn = e.target.closest(".rl-open");
+      if (btn) { e.stopPropagation(); goToResult(btn.getAttribute("data-open"), true); return; }
       var row = e.target.closest(".rl-row");
-      if (row) goToResult(row.getAttribute("data-id"));
+      if (row && rlState.active !== row.getAttribute("data-id")) goToResult(row.getAttribute("data-id"), false);
+    });
+    rlRows.addEventListener("dblclick", function (e) {
+      var row = e.target.closest(".rl-row");
+      if (row) goToResult(row.getAttribute("data-id"), true);
+    });
+    map.on("dblclick", function (e) {
+      if (!rsListMode()) return;
+      var pf = map.queryRenderedFeatures(e.point, { layers: ["parcel-fill"] });
+      var id = pf.length && pf[0].properties && pf[0].properties.id;
+      if (!id) return;
+      e.preventDefault();  // no double-click zoom here: open the parcel instead
+      selectParcel(id);
     });
     rlRows.addEventListener("mouseover", function (e) {
       var row = e.target.closest(".rl-row");
