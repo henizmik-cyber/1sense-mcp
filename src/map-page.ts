@@ -160,6 +160,9 @@ body.rs-mode .panel-close { display: none; }
 .rail-btn.on { color: var(--accent); background: rgba(192,91,46,0.09); }
 .rail-btn[hidden] { display: none; }
 .rail-gap { flex: 1; }
+.map-credit { position: absolute; z-index: 5; left: 62px; bottom: 3px; font: 10px var(--font-small); color: rgba(31,35,34,0.6);
+  text-decoration: none; background: rgba(255,255,255,0.7); padding: 1px 5px; border-radius: 3px; }
+.map-credit:hover { color: var(--ink); text-decoration: underline; }
 .basemap-btn { left: 70px; bottom: 26px; padding: 8px 14px; font: 500 13px var(--font-small); color: var(--ink); cursor: pointer; }
 .layers .seg { margin: 6px 0 10px; }
 .layers .chips { max-width: none; }
@@ -195,6 +198,7 @@ body.rs-mode .panel-close { display: none; }
   .rail-btn { width: auto; flex: 1; }
   .card.brand.topbar { left: 14px; right: 62px; transform: none; width: auto; }
   .basemap-btn { left: 14px; bottom: 70px; }
+  .map-credit { left: auto; right: 4px; bottom: 59px; font-size: 9px; }
   .legend { bottom: 70px; }
   .card.side-pane, .card.filters { left: 0; right: 0; top: auto; bottom: 56px; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
   .sv { left: 0; }
@@ -500,7 +504,7 @@ body.rs-mode .panel-close { display: none; }
 /* Embed mode (?embed=1): the map inside a chat (MCP Apps view on
    1sensedata.com). No site chrome; the chat view supplies header, link out
    and credits. From 560 px the results sidebar stays a sidebar. */
-body.embed .brand, body.embed .topbar, body.embed .basemap-btn, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX, body.embed .rail { display: none !important; }
+body.embed .brand, body.embed .topbar, body.embed .basemap-btn, body.embed .map-credit, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX, body.embed .rail { display: none !important; }
 body.embed-wide .rl-a { left: auto; right: 10px; top: 10px; bottom: 10px; width: 300px; max-height: none; border-radius: 10px; }
 body.embed-wide .panel { top: 10px; right: 10px; left: auto; bottom: auto; width: 280px; max-height: calc(100% - 20px);
   border: 1px solid rgba(31, 35, 34, 0.08); border-radius: 10px; padding: 14px 16px 16px; }
@@ -566,6 +570,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <p class="s-note">Bodenrichtwerte färben die Flurstücke nach dem amtlichen Wert je m². Stromnetz, Erzeugung und Schutzgebiete sind Standortebenen aus offenen Quellen.</p>
 </aside>
 <button class="card basemap-btn" id="basemapBtn" type="button" aria-label="Kartenansicht wechseln">Satellit</button>
+<a class="map-credit" id="mapCredit" href="/map/quellen">© OpenStreetMap-Mitwirkende</a>
 
 <div class="card rl" id="rl" hidden aria-label="Suchergebnisse">
   <button class="rl-x" id="rlX" type="button" aria-label="Suchergebnis schließen">×</button>
@@ -1055,7 +1060,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       center: [6.9578, 50.9413],
       zoom: 15,
       hash: true,
-      attributionControl: { compact: true },
+      // No MapLibre credits box: one small credit line links to the sources page.
+      attributionControl: false,
       locale: {
         "NavigationControl.ResetBearing": "Nach Norden ausrichten",
         "NavigationControl.ZoomIn": "Vergrößern",
@@ -1571,6 +1577,10 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
 
     function setView(view) {
       state.view = view;
+      // Required credits: OpenStreetMap always, the Länder's aerial imagery in satellite view.
+      document.getElementById("mapCredit").textContent = view === "satellit"
+        ? "© OpenStreetMap-Mitwirkende · Luftbilder: Vermessungsverwaltungen der Länder, BKG"
+        : "© OpenStreetMap-Mitwirkende";
       btnKarte.classList.toggle("active", view === "karte");
       btnSat.classList.toggle("active", view === "satellit");
       if (!map.getLayer("dop-layer")) return;
