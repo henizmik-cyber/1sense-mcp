@@ -1113,19 +1113,21 @@ def add_more_ni(out: Out) -> list:
         parts = [x if x.is_valid else x.buffer(0) for x in parts if x is not None]
         return unary_union(parts) if parts else None
 
-    def add(src_id, g, **kw):
+    def add(src_id, g, plan_type="BP", **kw):
         if g is None or g.is_empty:
             out.skipped += 1
             return
         if not g.is_valid:
             g = g.buffer(0)
-        if out.add_plan(src_id, g, plan_type="BP", level="boundary", **kw):
+        if out.add_plan(src_id, g, plan_type=plan_type, level="boundary", **kw):
             geoms.append(g)
 
-    # NOLIS map REST towns (GeoJSON in WGS84).
+    # NOLIS map REST towns (GeoJSON in WGS84). Stade's navigator is the
+    # Landkreis one; only Hansestadt Stade's records are taken from it.
     nolis = {"wedemark": ("Wedemark", "03241019"), "wunstorf": ("Wunstorf", "03241021"),
              "gehrden": ("Gehrden", "03241006"), "springe": ("Springe", "03241017"),
-             "sehnde": ("Sehnde", "03241016"), "ronnenberg": ("Ronnenberg", "03241014")}
+             "sehnde": ("Sehnde", "03241016"), "ronnenberg": ("Ronnenberg", "03241014"),
+             "stade": ("Stade", "03359038")}
     for key, (muni, ags) in nolis.items():
         src = f"Bauleitpläne Stadt/Gemeinde {muni} (NOLIS)"
         for r in json.loads((base / f"{key}_nolis.json").read_text()):
@@ -1410,6 +1412,69 @@ def add_more_ni(out: Out) -> list:
             add(f"hameln-{key}-{fid}", to4326(g) if g is not None else None,
                 name=name, municipality="Hameln", status=status,
                 stichtag=_past_date(p.get("rechtsverbindlich")), source=src)
+
+    def de_date(v):
+        m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", (v or "").strip())
+        return f"{m[3]}-{m[2]}-{m[1]}" if m else None
+
+    # Cuxhaven: city ArcGIS Online layer; PDFs on cuxgis.de (the city's own
+    # viewer builds the same link). FLP = Fluchtlinienplan, ES/SAN/VS = other
+    # Satzungen: all plan_type SO, their status field names the kind.
+    src = "Bebauungspläne Stadt Cuxhaven"
+    cux_type = {"BP": "BP", "BPÄ": "BP", "VBP": "BP"}
+    for f in json.loads((base / "cuxhaven.geojson").read_text())["features"]:
+        p = f["properties"]
+        kind = (p.get("P_ART_K") or "").strip()
+        nr, title = (p.get("P_NR") or "").strip(), (p.get("P_NAME") or "").strip()
+        prefix = f"B-Plan {nr}" if nr and cux_type.get(kind) == "BP" else nr
+        name = " ".join(x for x in (prefix, title) if x) or None
+        pdf = (p.get("Hyperlink") or "").strip()
+        link = (_clean_url("https://cuxgis.de/app/bplan/PDF/" + pdf)
+                if pdf.lower().endswith(".pdf") and pdf.lower() != "leer.pdf" else None)
+        add(f"cuxhaven-{p.get('OBJECTID')}",
+            safe_shape(f["geometry"]) if f.get("geometry") else None,
+            plan_type=cux_type.get(kind, "SO"), name=name, municipality="Cuxhaven",
+            status=(p.get("P_ART_L") or "").strip() or None,
+            stichtag=_past_date(de_date(p.get("INKRAFT"))), link=link, source=src)
+
+    # Landkreis Stade member towns (not Hansestadt Stade, which is not in this
+    # layer): names, type and Plan-PDF; placeholder "Dummy" PDFs are dropped.
+    src = "Bebauungsplan-Bürgerportal Landkreis Stade"
+    for f in json.loads((base / "lkstade.geojson").read_text())["features"]:
+        p = f["properties"]
+        typ = (p.get("TYP") or "").strip()
+        is_bp = bool(re.search(r"(Bebauungsplan|Bebeuungsplan|Durchführungsplan|Aufbauplan"
+                               r"|Vorhaben- und Erschließungsplan)", typ))
+        nr, title = (p.get("Plannummer") or "").strip(), (p.get("LANGNAME") or "").strip()
+        name = " ".join(x for x in (f"B-Plan {nr}" if is_bp and nr else nr, title) if x) or None
+        if name and typ and typ not in ("Bebauungsplan", "Bebeuungsplan"):
+            name = f"{name} ({typ})"
+        pdf = (p.get("PDF_PlanZ") or "").strip()
+        add(f"lkstade-{p.get('OBJECTID')}",
+            safe_shape(f["geometry"]) if f.get("geometry") else None,
+            plan_type="BP" if is_bp else "SO", name=name,
+            municipality=(p.get("GEMEINDE_G") or "").strip() or None,
+            link=None if "/Dummy" in pdf else _clean_url(pdf), source=src)
+
+    # Delmenhorst: o-sp.de plan map (inline GeoJSON, open data dl-de/by-2.0);
+    # rdate 0000-00-00 means no date and is dropped by _past_date.
+    src = "Bauleitpläne Stadt Delmenhorst (o-sp.de), dl-de/by-2.0"
+    for f in json.loads((base / "delmenhorst.geojson").read_text())["features"]:
+        p = f["properties"]
+        gj = f.get("geometry") or {}
+        if gj.get("type") == "GeometryCollection":
+            parts = [safe_shape(x) for x in gj.get("geometries") or []
+                     if x.get("type") in ("Polygon", "MultiPolygon")]
+            g = union(parts)
+        else:
+            g = safe_shape(gj) if gj else None
+        nr, title = (p.get("nr") or "").strip(), (p.get("name") or "").strip()
+        name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+        status = (p.get("statusname") or "").strip() or None  # source wording, not reinterpreted
+        add(f"delmenhorst-{p.get('id')}", g, name=name, municipality="Delmenhorst",
+            status=status, stichtag=_past_date(p.get("rdate")),
+            link=_clean_url(f"https://www.o-sp.de/delmenhorst/plan?pid={p.get('id')}&L1=2"),
+            source=src)
     print(f"  NI: {len(geoms)} plans from further Region-Hannover towns and cities")
     return geoms
 

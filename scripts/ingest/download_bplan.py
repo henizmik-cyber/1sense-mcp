@@ -403,6 +403,7 @@ def dl_ni(out: Path, resume: bool) -> None:
     dl_cities_ni_3(out, resume)
     dl_cities_ni_4(out, resume)
     dl_cities_ni_5(out, resume)
+    dl_cities_ni_6(out, resume)
 
 
 LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
@@ -448,6 +449,9 @@ REGION_NOLIS = {
     "springe": "https://geoportal.springe.de",
     "sehnde": "https://stadtplan.sehnde.de",
     "ronnenberg": "https://maps-ronnenberg.nolis-manager.de",
+    # Landkreis Stade navigator: Hansestadt Stade (and Buxtehude, which the
+    # ingest takes from the Landkreis layer instead).
+    "stade": "https://navigator.landkreis-stade.de",
 }
 SEELZE_WFS = "https://geodata.o-sp.de/service/seelze.cgi"  # o-sp.de/seelze/opendata, dl-de/by-2.0
 LAATZEN_LIST = "https://www.laatzen.de/de/mod/4,91,1191/ajax/1/objectList/"
@@ -782,6 +786,50 @@ def dl_cities_ni_5(out: Path, resume: bool) -> None:
             layers[key] = body.get("features") or []
             print(f"  hameln {key}: {len(layers[key])}")
         path.write_text(json.dumps(layers, ensure_ascii=False))
+
+
+CUXHAVEN_LAYER = ("https://services-eu1.arcgis.com/99shdGMh2vZUfG4R/arcgis/rest/services/"
+                  "b_plaene/FeatureServer/1")  # Stadt Cuxhaven, ArcGIS Online
+LKSTADE_LAYER = ("https://services1.arcgis.com/gj4UKoDigJC9AuBF/arcgis/rest/services/"
+                 "Bebauungsplaene/FeatureServer/0")  # Landkreis Stade, without Stadt Stade
+DELMENHORST_MAP = "https://www.o-sp.de/delmenhorst/karte"
+
+
+def dl_cities_ni_6(out: Path, resume: bool) -> None:
+    """Cuxhaven (city ArcGIS Online layer), the Landkreis Stade member towns
+    (Landkreis ArcGIS Online layer) and Delmenhorst (o-sp.de plan map, which
+    embeds every plan as inline GeoJSON in WGS84; open data, dl-de/by-2.0).
+    Hansestadt Stade itself comes from the NOLIS navigator (REGION_NOLIS)."""
+    path = out / "cuxhaven.geojson"
+    if not (resume and path.exists()):
+        feats = _arcgis_all(CUXHAVEN_LAYER, "OBJECTID,GMD_NAME,ORT,P_ART_K,P_ART_L,P_NR,P_NAME,"
+                            "INKRAFT,Hyperlink", "OBJECTID")
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  cuxhaven: {len(feats)}")
+    path = out / "lkstade.geojson"
+    if not (resume and path.exists()):
+        feats = _arcgis_all(LKSTADE_LAYER, "OBJECTID,TYP,Plannummer,LANGNAME,GEMEINDE_S,"
+                            "GEMEINDE_G,AGS,PDF_PlanZ", "OBJECTID")
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  landkreis stade: {len(feats)}")
+    path = out / "delmenhorst.geojson"
+    if not (resume and path.exists()):
+        page = fetch(DELMENHORST_MAP).decode("utf-8", errors="replace")
+        marker = "planLayer=L.geoJson("
+        i = page.find(marker)
+        if i < 0:
+            raise SystemExit("delmenhorst: inline plan layer not found")
+        obj, _ = json.JSONDecoder().raw_decode(page[i + len(marker):])
+        feats = [{"type": "Feature", "geometry": f.get("geometry"),
+                  "properties": {k: (f.get("properties") or {}).get(k)
+                                 for k in ("id", "name", "nr", "typ", "typname", "rdate",
+                                           "statusname")}}
+                 for f in obj.get("features") or []]
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  delmenhorst: {len(feats)}")
 
 
 def dl_cities_ni(out: Path, resume: bool) -> None:

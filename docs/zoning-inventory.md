@@ -246,6 +246,36 @@ per-Land sections below.
   chain lacks the intermediate, so the download uses the system curl
   (verification stays on). No document links in the B-Plan layers. Not
   in the Landkreis Hameln-Pyrmont services.
+- Cuxhaven (03352011): ArcGIS Online FeatureServer
+  `https://services-eu1.arcgis.com/99shdGMh2vZUfG4R/arcgis/rest/services/b_plaene/FeatureServer/1`
+  (387: 373 B-Pläne/Änderungen/VBP, plus Fluchtlinienpläne, Sanierungs-,
+  Erhaltungs- and other Satzungen stored as plan_type SO). P_NR, P_NAME,
+  P_ART_L (stored as status), INKRAFT (dd.mm.yyyy). PDF =
+  `https://cuxgis.de/app/bplan/PDF/` + Hyperlink (the city viewer's own
+  link template); `leer.pdf` placeholders dropped. No license stated.
+- Stade (03359038): Landkreis Stade NOLIS navigator
+  `https://navigator.landkreis-stade.de/rest/search/features` (same API as
+  the Region-Hannover NOLIS towns); 386 Hansestadt Stade records (376
+  rechtskräftig, 10 im Verfahren), link = plan PDF on stadt-stade.info. The
+  navigator also lists 211 Buxtehude records, which are skipped here
+  because the Landkreis layer below already covers Buxtehude. No dates.
+- Landkreis Stade member towns (Buxtehude, Apensen, Drochtersen,
+  Fredenbeck, Harsefeld, Horneburg, Jork, Lühe, Nordkehdingen,
+  Oldendorf-Himmelpforten): ArcGIS Online FeatureServer
+  `https://services1.arcgis.com/gj4UKoDigJC9AuBF/arcgis/rest/services/Bebauungsplaene/FeatureServer/0`
+  ("Bebauungsplan Bürgerportal im Landkreis"; 1,999, no Hansestadt Stade).
+  TYP, Plannummer, LANGNAME, GEMEINDE_G (municipality), PDF_PlanZ on
+  dokumente.landkreis-stade.de (`Dummy_*` placeholders dropped). Satzungen,
+  Veränderungssperren etc. are plan_type SO. DAT_START/DAT_ZIEL are not
+  stored: the source does not say which procedural date they are.
+- Delmenhorst (03401000): o-sp.de plan map
+  (`https://www.o-sp.de/delmenhorst/karte`), open data under dl-de/by-2.0
+  per the city's open-data page. The map page embeds every plan as inline
+  GeoJSON (WGS84): 568 B-Pläne (547 "Verfahren abgeschlossen", 21 "in
+  Bearbeitung", status stored verbatim), nr, name, rdate (0000-00-00 =
+  none). Link = the plan's o-sp.de page (`plan?pid=<id>&L1=2`), which lists
+  the documents. The page's WMS/WFS is mentioned but its URL is not
+  published; the inline layer is the same data.
 - Empty-date placeholders (1899-12-30 / 1900-01-01) are stored as NULL.
 - Lüneburg (03355022): not loaded. The Hansestadt's plans are only in the
   district's TerraWeb viewer (geoportal.lklg.net), entered via a guest
