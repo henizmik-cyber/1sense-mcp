@@ -34,8 +34,11 @@ from common import NdjsonWriter, SqlChunkWriter, round_coords, write_geojson
 PLAN_COLUMNS = [
     "plan_id", "land", "name", "municipality", "plan_type", "status",
     "stichtag", "level", "link", "source",
-    "minx", "miny", "maxx", "maxy", "geometry_key",
+    "minx", "miny", "maxx", "maxy", "geometry_key", "license_status",
 ]
+# Licenses that count as cleared ('open'); anything else loaded for the
+# internal build is 'assumed' (migrations-zoning/0002).
+OPEN_LICENSES = {"dl-de/zero-2-0", "dl-de/by-2-0", "cc0-1.0", "cc-by-4.0"}
 ZONE_COLUMNS = [
     "zone_id", "plan_id", "land", "art_der_nutzung", "allg_nutzung",
     "grz", "gfz", "max_floors",
@@ -126,7 +129,7 @@ class Out:
 
     def add_plan(self, source_id: str, geom_4326, *, name=None, municipality=None,
                  plan_type="BP", status=None, stichtag=None, level="boundary",
-                 link=None, source=None) -> str | None:
+                 link=None, source=None, license_status="open") -> str | None:
         """One plan (Layer 2 row). Returns the plan_id, or None when skipped."""
         if geom_4326 is None or geom_4326.is_empty:
             self.skipped += 1  # no shape: never guess
@@ -142,7 +145,7 @@ class Out:
             plan_id, self.land, name, municipality, plan_type, status,
             iso_date(stichtag), level, link, source,
             round(minx, 7), round(miny, 7), round(maxx, 7), round(maxy, 7),
-            geom_key,
+            geom_key, license_status,
         ])
         write_geojson(self.out / "r2" / geom_key,
                       {"type": "Feature", "properties": {"plan_id": plan_id},
@@ -808,8 +811,168 @@ def run_rp(out: Out) -> None:
         )
 
 
+VG250 = "/Users/benjamin/1sense/1sense-mcp/scripts/ingest/downloads/vg250/vg250_ebenen_0101/DE_VG250.gpkg"
+
+
+def gemeinde_names() -> dict[str, str]:
+    """AGS -> Gemeinde name from BKG VG250 (dl-de/by-2.0)."""
+    import pyogrio
+
+    path = VG250 if Path(VG250).exists() else "downloads/vg250/vg250_ebenen_0101/DE_VG250.gpkg"
+    df = pyogrio.read_dataframe(path, layer="vg250_gem", columns=["AGS", "GEN"],
+                                read_geometry=False)
+    return dict(zip(df["AGS"], df["GEN"]))
+
+
+MINO_SRC = ("Geltungsbereiche der Bauleitpläne in Deutschland © Minonexus GmbH, CC BY 4.0 "
+            "(Zusammenstellung); Geometrie nach Lizenz der Quelle: {lizenz}")
+
+
+def mino_plans(land_code: str):
+    """Yields (plan_id, geom_4326, ags, lizenz, stufe) from a Minonexus
+    GeoPackage. Their public edition masks name/status/links — those stay
+    NULL here, never filled in."""
+    import geopandas as gpd
+
+    gdf = gpd.read_file(f"downloads/bplan_mino/{land_code}.gpkg", layer="BP_Plan",
+                        columns=["plan_id", "ags", "lizenz", "stufe"])
+    gdf = gdf.to_crs(4326)
+    for _, r in gdf.iterrows():
+        if r.geometry is None or r.geometry.is_empty:
+            continue
+        yield (str(r["plan_id"]), r.geometry, str(r["ags"] or ""),
+               str(r["lizenz"] or "keine-angabe"), str(r["stufe"] or ""))
+
+
+def add_mino(out: Out, land_code: str, skip=None) -> int:
+    """Minonexus outlines as boundary plans. `skip(geom)` drops outlines that
+    duplicate a richer plan already written for this Land."""
+    names = gemeinde_names()
+    skipped = 0
+    for pid, geom, ags, lizenz, _stufe in mino_plans(land_code):
+        if skip and skip(geom):
+            skipped += 1
+            continue
+        out.add_plan(
+            f"mino-{pid}", geom, name=None, municipality=names.get(ags),
+            plan_type="BP", status=None, stichtag=None, level="boundary", link=None,
+            source=MINO_SRC.format(lizenz=lizenz),
+            license_status="open" if lizenz in OPEN_LICENSES else "assumed",
+        )
+    return skipped
+
+
+def overlap_index(geoms):
+    """skip(geom) -> True when geom covers the same area as one of `geoms`
+    (IoU >= 0.6): the same plan delivered by two sources."""
+    from shapely.strtree import STRtree
+
+    geoms = [g.buffer(0) if not g.is_valid else g for g in geoms]
+    tree = STRtree(geoms)
+
+    def skip(g):
+        g = g.buffer(0) if not g.is_valid else g
+        for i in tree.query(g):
+            other = geoms[int(i)]
+            inter = g.intersection(other).area
+            if inter and inter / g.union(other).area >= 0.6:
+                return True
+        return False
+    return skip
+
+
+def run_ni(out: Out) -> None:
+    """Niedersachsen: no statewide service — Minonexus' compilation of ~100
+    municipal/Kreis sources (outlines only; licenses mostly assumed)."""
+    add_mino(out, "ni")
+
+
+def run_he(out: Out) -> None:
+    """Hessen: no statewide service — Minonexus' compilation of ~160
+    municipal/Kreis sources (outlines only; licenses mostly assumed)."""
+    add_mino(out, "he")
+
+
+def run_sl(out: Out) -> None:
+    """Saarland: the LVGL's per-Gemeinde INSPIRE PLU WFS (names; license
+    assumed), then Minonexus outlines for plans those services lack."""
+    import glob
+
+    src = ("Geplante Bodennutzung Bebauungspläne, LVGL Saarland / Gemeinden "
+           "(Nutzung frei, Urheberrecht vorbehalten; Lizenz angenommen)")
+    services = json.load(open("downloads/bplan_10/services.json", encoding="utf-8"))
+    rich = []
+    for sid, gemeinde in services.items():
+        for el in iter_gml_features(f"downloads/bplan_10/{sid}_page_*.gml", {"SpatialPlan"}):
+            geom = gml_geometry(el)
+            if geom is None:
+                out.skipped += 1
+                continue
+            geom = auto4326(geom)
+            local_id = first_text(el, {"localId"})
+            title = own_text(el, {"officialTitle"}) or first_text(el, {"officialTitle"}) \
+                or local_id
+            if title and title.startswith("BP_Plan_"):
+                title = title[len("BP_Plan_"):].replace("_", " ")
+            if out.add_plan(f"{sid}-{local_id or title}", geom, name=title,
+                            municipality=gemeinde, plan_type="BP", level="boundary",
+                            source=src, license_status="assumed"):
+                rich.append(geom)
+    n = add_mino(out, "sl", skip=overlap_index(rich) if rich else None)
+    print(f"  SL: {len(rich)} plans from LVGL services, {n} Minonexus duplicates dropped")
+
+
+DIPLAN_STATE = {
+    "fixed": "rechtskräftig", "planned": "geplant", "inPreparation": "in Aufstellung",
+    "discontinued": "eingestellt", "completelyReversed": "aufgehoben",
+}
+
+
+def run_by(out: Out) -> None:
+    """Bayern: DiPlanPortal (names, state, Geltungsbereich; license assumed),
+    then Minonexus outlines for plans the portal lacks (county RIWA layers
+    etc.). Contact data was already dropped at download."""
+    from shapely.geometry import shape
+
+    src = "DiPlanPortal Bayern / Gemeinden (Lizenz angenommen)"
+    rich = []
+    path = Path("downloads/bplan_09/diplan_details.ndjson")
+    for line in path.open(encoding="utf-8"):
+        rec = json.loads(line)
+        if not rec.get("spatial"):
+            out.skipped += 1
+            continue
+        try:
+            geom = shape(rec["spatial"])
+        except Exception:  # noqa: BLE001 — unreadable geometry: skip, never guess
+            out.skipped += 1
+            continue
+        name = (rec.get("title") or "").strip() or (rec.get("description") or "").strip() or None
+        muni = None
+        if rec.get("maintainerNames"):
+            muni = re.sub(r"\s*\(\d+\)\s*$", "", rec["maintainerNames"][0]).strip() or None
+        docs = [d.get("url") for d in (rec.get("documents") or []) if isinstance(d, dict)]
+        link = next((u for u in docs if u and u.lower().endswith(".pdf")), None) or \
+            f"https://portal.diplanung.de/details/{rec['id']}"
+        period = rec.get("procedurePeriod") or {}
+        if out.add_plan(
+            rec["id"], geom, name=name, municipality=muni,
+            plan_type="FP" if rec.get("planType") == "landUsePlan" else "BP",
+            status=DIPLAN_STATE.get(rec.get("planState") or "", rec.get("planState")),
+            stichtag=(period.get("endDate") or "")[:10] or None,
+            level="boundary", link=link, source=src, license_status="assumed",
+        ):
+            rich.append(geom)
+    n = add_mino(out, "by", skip=overlap_index(rich) if rich else None)
+    print(f"  BY: {len(rich)} plans from DiPlanPortal, {n} Minonexus duplicates dropped")
+
+
 READERS: dict[str, callable] = {
     "01": run_sh,
+    "03": run_ni,
+    "06": run_he,
+    "09": run_by,
+    "10": run_sl,
     "07": run_rp,
     "02": run_hh,
     "04": run_hb,

@@ -1486,7 +1486,7 @@ a { color: inherit; }
       z.plans.forEach(function (plan) {
         out += '<dl class="facts">';
         var label = plan.plan_type === "FP" ? "F-Plan" : "B-Plan";
-        out += factRow(label, esc(plan.name || plan.plan_id));
+        out += factRow(label, plan.name ? esc(plan.name) : "ohne Namen in der Quelle");
         if (plan.status) out += factRow("Status", esc(plan.status));
         if (plan.stichtag) out += factRow("Rechtskraft", esc(plan.stichtag));
         var planZones = fs.filter(function (zo) { return zo.plan_id === plan.plan_id; });
@@ -1505,6 +1505,9 @@ a { color: inherit; }
         });
         if (plan.level === "boundary") {
           out += factRow("Inhalt", "nicht offen digitalisiert");
+        }
+        if (plan.license_status === "assumed") {
+          out += factRow("Lizenz", "angenommen – nur interne Nutzung");
         }
         out += "</dl>";
         if (plan.link && /^https?:\\/\\//i.test(plan.link)) {

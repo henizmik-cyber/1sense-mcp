@@ -194,6 +194,14 @@ export async function seedZoning(env: Env): Promise<void> {
       properties: { plan_id: id },
       geometry: { type: "Polygon", coordinates: square(lng, lat, d) },
     });
+  // Bavaria: outline under an assumed license, no published name.
+  await env.DB_ZONING.prepare(
+    `INSERT OR IGNORE INTO bplan_plans (plan_id, land, name, municipality, plan_type,
+      status, stichtag, level, link, source, minx, miny, maxx, maxy, geometry_key, license_status)
+     VALUES ('09-mino-BP-BY-1', '09', NULL, 'Erding', 'BP', NULL, NULL, 'boundary', NULL,
+      'Minonexus (test)', 11.89, 48.29, 11.91, 48.31, 'geo/bplan/09/09-mino-BP-BY-1.json', 'assumed')`,
+  ).run();
+  await env.GEO.put("geo/bplan/09/09-mino-BP-BY-1.json", feature("09-mino-BP-BY-1", 11.9, 48.3, 0.005));
   await env.GEO.put("geo/bplan/05/05-BP-CONTENT.json", feature("05-BP-CONTENT", 6.95, 50.94, 0.004));
   await env.GEO.put("geo/bplan/05/05-BP-BOUNDARY.json", feature("05-BP-BOUNDARY", 6.95, 50.94, 0.006));
   // Polygon away from the point although the bbox row overlaps it.

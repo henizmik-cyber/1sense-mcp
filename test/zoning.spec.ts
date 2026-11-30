@@ -105,6 +105,29 @@ describe("get_zoning", () => {
     expect(note).toMatch(/plan boundaries with links.*Nordrhein-Westfalen/);
   });
 
+  it("marks assumed-license plans and says internal use only", async () => {
+    await seedZoning(env);
+    const payload = await dispatchTool(freshCtx(), toolDef("get_zoning"), {
+      lat: 48.3, // Erding, seeded Bavarian outline
+      lng: 11.9,
+    });
+    const body = payload.body as ToolSuccess<ZoningData>;
+    expect(body.data.plans).toHaveLength(1);
+    expect(body.data.plans[0].license_status).toBe("assumed");
+    expect(body.data.plans[0].name).toBeNull(); // masked at source: never invented
+    expect(body.coverage_note).toMatch(/INTERNAL USE ONLY|internal use only/);
+  });
+
+  it("marks open-license plans as open", async () => {
+    await seedParcels(env);
+    await seedZoning(env);
+    const payload = await dispatchTool(freshCtx(), toolDef("get_zoning"), {
+      parcel_id: PARCEL_A,
+    });
+    const body = payload.body as ToolSuccess<ZoningData>;
+    expect(body.data.plans.every((p) => p.license_status === "open")).toBe(true);
+  });
+
   it("explains Bavaria's license restriction instead of a bare miss", async () => {
     const payload = await dispatchTool(freshCtx(), toolDef("get_zoning"), {
       lat: 48.137, // München

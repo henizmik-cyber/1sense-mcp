@@ -233,8 +233,117 @@ def dl_rp(out: Path, resume: bool) -> None:
              resume=resume)
 
 
+DIPLAN = "https://portal.diplanung.de/backend/api/plans/"
+# Plan fields kept from DiPlanPortal details. Everything else — above all the
+# `contact` block (phone, e-mail, address) — is dropped before writing to
+# disk: no personal data is ever stored.
+DIPLAN_KEEP = ("id", "title", "description", "planState", "planType",
+               "procedureState", "procedurePeriod", "maintainerNames",
+               "spatial", "documents")
+
+
+def diplan_list(bbox: list[float], size: int) -> dict:
+    params = [("filter[federalState]", "BY"), ("page[size]", str(size)),
+              ("page[number]", "1")] + [("filter[bbox]", str(v)) for v in bbox]
+    return json.loads(fetch(DIPLAN + "?" + urllib.parse.urlencode(params), timeout=300))
+
+
+def dl_by(out: Path, resume: bool) -> None:
+    """Bayern via DiPlanPortal (national DiPlanung portal; license assumed for
+    this internal build — it states none). The listing pages at most 10,000
+    results, so Bavaria is split into bbox tiles (quadtree) below that; plans
+    intersecting several tiles are deduplicated by id. Then one detail call
+    per plan for the Geltungsbereich."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    out.mkdir(parents=True, exist_ok=True)
+    ids_path = out / "diplan_ids.json"
+    if resume and ids_path.exists():
+        ids = json.load(open(ids_path))
+    else:
+        ids: dict[str, None] = {}
+        stack = [[8.95, 47.25, 13.86, 50.58]]
+        while stack:
+            bb = stack.pop()
+            n = diplan_list(bb, 1).get("meta", {}).get("count", 0)
+            if n == 0:
+                continue
+            if n > 9_500:
+                mx, my = (bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2
+                stack += [[bb[0], bb[1], mx, my], [mx, bb[1], bb[2], my],
+                          [bb[0], my, mx, bb[3]], [mx, my, bb[2], bb[3]]]
+                continue
+            for item in diplan_list(bb, 10_000).get("data", []):
+                ids[item["id"]] = None
+            print(f"  BY tile {[round(v, 2) for v in bb]}: {n} plans, {len(ids)} unique so far")
+            time.sleep(1)
+        ids = sorted(ids)
+        ids_path.write_text(json.dumps(ids))
+    print(f"  BY plan ids: {len(ids)}")
+
+    det_path = out / "diplan_details.ndjson"
+    done: set[str] = set()
+    if det_path.exists():
+        for line in det_path.open(encoding="utf-8"):
+            try:
+                done.add(json.loads(line)["id"])
+            except (ValueError, KeyError):
+                continue
+    todo = [i for i in ids if i not in done]
+    print(f"  BY details: {len(done)} present, {len(todo)} to fetch")
+
+    def one(pid: str):
+        try:
+            d = json.loads(fetch(DIPLAN + urllib.parse.quote(pid), timeout=120, retries=4))
+        except SystemExit:
+            return None
+        a = d.get("data", {}).get("attributes", d)
+        return {k: a.get(k) for k in DIPLAN_KEEP}
+
+    with det_path.open("a", encoding="utf-8") as fh, ThreadPoolExecutor(max_workers=6) as pool:
+        for n, rec in enumerate(pool.map(one, todo), 1):
+            if rec and rec.get("id"):
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            if n % 2000 == 0:
+                fh.flush()
+                print(f"  BY details {n}/{len(todo)}")
+
+
+def dl_sl(out: Path, resume: bool) -> None:
+    """Saarland: per-Gemeinde INSPIRE PLU WFS hosted by the LVGL (license
+    assumed for this internal build — the services state 'Alle Nutzungsarten
+    sind frei' with copyright retained, no named license). The service list
+    is read live from geoportal.saarland.de/spatial-objects/."""
+    import html as htmllib
+    import re
+
+    out.mkdir(parents=True, exist_ok=True)
+    index = fetch("https://geoportal.saarland.de/spatial-objects/").decode("utf-8")
+    rows = re.findall(r'href="[^"]*spatial-objects/(\d+)[^"]*"[^>]*>(.*?)</a>', index, re.S)
+    services: dict[str, str] = {}
+    for sid, title in rows:
+        title = htmllib.unescape(re.sub(r"<[^>]+>", "", title)).strip()
+        m = re.search(r"Geplante Bodennutzung Bebauungspläne (.+?) \(WFS", title)
+        if m:
+            services.setdefault(sid, m.group(1))
+    print(f"  SL services: {len(services)}")
+    meta = {}
+    for sid, gemeinde in sorted(services.items()):
+        info = json.loads(fetch(f"https://geoportal.saarland.de/spatial-objects/{sid}?f=json"))
+        base = (info.get("accessUrl") or "").rstrip("?")
+        if not base:
+            print(f"  SL {gemeinde}: no accessUrl, skipped")
+            continue
+        meta[f"sl{sid}"] = gemeinde
+        page_wfs(out, f"sl{sid}", base, "plu:SpatialPlan", count=500, resume=resume)
+        time.sleep(1)
+    (out / "services.json").write_text(json.dumps(meta, ensure_ascii=False))
+
+
 DOWNLOADERS = {
     "01": dl_sh,
+    "09": dl_by,
+    "10": dl_sl,
     "07": dl_rp,
     "08": dl_bw,
     "02": dl_hh,
