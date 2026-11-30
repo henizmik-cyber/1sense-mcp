@@ -397,6 +397,8 @@ def dl_ni(out: Path, resume: bool) -> None:
             print(f"  details {i}/{len(nrs)}")
         time.sleep(0.4)
     dl_region_hannover(out, resume)
+    dl_seelze_laatzen(out, resume)
+    dl_cities_ni(out, resume)
 
 
 LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
@@ -417,7 +419,126 @@ REGION_ARCGIS = {  # name: (layer url, outFields, order field)
                  "OBJECTID"),
     "neustadt_extra": (NEUSTADT_MS + "/1", "OBJECTID,NUMMER,ZUSATZ,NAME,DATUM,GEMARKUNG,KOMBI",
                        "OBJECTID"),
+    # ipsyscon "Planauskunft" (layer 1 = Geltungsbereich B-Pläne). Uetze's
+    # URKUNDE is a relative path under hosting.ipsyscon.de/dokumente_uetze/.
+    "uetze": ("https://hosting.ipsyscon.de/arcgis/rest/services/Uetze/uetze_planauskunft/MapServer/1",
+              "OBJECTID,PLAN_NR,PLANNAME,FASSUNG,STAND,BPRECHTSSTAND,INKRAFT,URKUNDE",
+              "OBJECTID"),
+    "wennigsen": ("https://hosting.ipsyscon.de/arcgis/rest/services/Wennigsen/"
+                  "wennigsen_planauskunft/MapServer/1",
+                  "OBJECTID,PLAN_NR,PLANNR,PLANNAME,FASSUNG,STAND,BPRECHTSSTAND,INKRAFT,URKUNDE,"
+                  "ORTSTEILNAME", "OBJECTID"),
+    # Ansprechpartner (person names) is deliberately not requested.
+    "burgwedel": ("https://burgwedel-service.de/arcgis/rest/services/Flaechen/"
+                  "B_Plan_Uebersicht/MapServer/0",
+                  "OBJECTID,Bplannr,Bplanname,Ortschaft,Rechtskraft,Fassung_Planstand,"
+                  "Bemerkungen,PlanURL", "OBJECTID"),
 }
+# NOLIS map REST (town websites' plan pages): one GET returns all plans of the
+# NOLIS-wide "Bebauungspläne" category with GeoJSON (WGS84) in `geo`.
+NOLIS_BPLAN_CATEGORY = "16cd8961-b465-4d41-b7eb-bbf5edbf9d05"
+REGION_NOLIS = {
+    "wedemark": "https://maps-wedemark.nolis-manager.de",
+    "wunstorf": "https://navigator.wunstorf.de",
+    "gehrden": "https://navigator.gehrden.de",
+    "springe": "https://geoportal.springe.de",
+    "sehnde": "https://stadtplan.sehnde.de",
+    "ronnenberg": "https://maps-ronnenberg.nolis-manager.de",
+}
+SEELZE_WFS = "https://geodata.o-sp.de/service/seelze.cgi"  # o-sp.de/seelze/opendata, dl-de/by-2.0
+LAATZEN_LIST = "https://www.laatzen.de/de/mod/4,91,1191/ajax/1/objectList/"
+
+
+def dl_seelze_laatzen(out: Path, resume: bool) -> None:
+    """Seelze: MapServer WFS (bebauungsplaene, GeoJSON). Laatzen: the plan
+    search on laatzen.de — a name list, then one request per plan for its
+    Geltungsbereich (MultiPolygon WKT, EPSG:25832)."""
+    path = out / "seelze.geojson"
+    if not (resume and path.exists()):
+        params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                  "TYPENAMES": "ms:bebauungsplaene", "SRSNAME": "EPSG:4326",
+                  "OUTPUTFORMAT": "application/json; subtype=geojson"}
+        body = json.loads(fetch(SEELZE_WFS + "?" + urllib.parse.urlencode(params)))
+        path.write_text(json.dumps(body, ensure_ascii=False))
+        print(f"  seelze: {len(body.get('features') or [])}")
+    path = out / "laatzen.json"
+    if resume and path.exists():
+        return
+    base = {"coder": "140953,1191", "outputFormat": "JSON", "requestName": "objectList"}
+    names = json.loads(fetch(LAATZEN_LIST + "?" + urllib.parse.urlencode(
+        {**base, "detailSearch": "false", "term": "", "NAME": "", "NAME_id": ""})))
+    plans = []
+    for it in names.get("resultList") or []:
+        title, ident = (it.get("title") or "").strip(), it.get("identifier")
+        if not title or not ident:
+            continue  # one entry has no title
+        det = json.loads(fetch(LAATZEN_LIST + "?" + urllib.parse.urlencode(
+            {**base, "detailSearch": "true", "NAME": title, "NAME_id": str(ident),
+             "crs": "EPSG:25832"})))
+        hit = next((r for r in det.get("resultList") or []
+                    if str(r.get("identifier")) == str(ident)), None)
+        geom = (hit or {}).get("geometry")
+        plans.append({"identifier": ident, "title": title,
+                      "wkt": geom.get("wkt") if isinstance(geom, dict) else None})
+        time.sleep(0.3)
+    path.write_text(json.dumps(plans, ensure_ascii=False))
+    print(f"  laatzen: {len(plans)} ({sum(1 for p in plans if p['wkt'])} with geometry)")
+# Older NOLIS "Navigator": anonymous cookie session, search form POSTs, then
+# /features/vectors/ (EPSG:25832) + one object-bplan call per plan for
+# Nummer/Status/plan page. Burgdorf's TLS cert does not match → http.
+REGION_NOLIS_OLD = {
+    "barsinghausen": ("https://navigator.barsinghausen.de", 20002),
+    "burgdorf": ("http://navigator.burgdorf.de", 20500),
+}
+
+
+def dl_nolis_old(out: Path, name: str, base: str, owner: int, resume: bool) -> None:
+    import html as htmllib
+    import http.cookiejar
+    import re
+
+    path = out / f"{name}_nolis_old.json"
+    if resume and path.exists():
+        return
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def call(url, data=None):
+        req = urllib.request.Request(url, headers={"User-Agent": UA},
+                                     data=urllib.parse.urlencode(data).encode() if data else None)
+        with opener.open(req, timeout=120) as resp:
+            return resp.read()
+
+    call(base + "/")
+    call(base + "/search/select/", {"thema": "9", "suche": "0"})
+    form = {"thema": "9", "text": "", "textoption": "0", "bplan_typ": "b",
+            "bplan_ablauf": "0", "bplan_status": "0"}
+    call(base + "/search/search/", form)
+    vectors = json.loads(call(base + "/features/vectors/?1"))
+    plans = []
+    for key, v in vectors.items():
+        m = re.match(r"^bplan-(\d+)-(\d+)$", key)
+        if not m:
+            continue
+        pid = m.group(1)
+        polys = [g.get("geometry") for g in v.get("geo") or [] if g.get("geometry")]
+        title = ""
+        if v.get("geo"):
+            t = re.search(r"<h2>(.*?)</h2>", (v["geo"][0].get("properties") or {}).get("title") or "")
+            title = htmllib.unescape(t.group(1)).strip() if t else ""
+        det = call(base + "/search/object-bplan/", {"id": pid, "owner": str(owner)}).decode(
+            "utf-8", "replace")
+
+        def row(label, det=det):
+            r = re.search(rf"{label}:</th>\s*<td[^>]*>(.*?)</td>", det, re.S)
+            return htmllib.unescape(re.sub(r"<[^>]+>", "", r.group(1))).strip() or None if r else None
+        page = re.search(r"https?://www\.[a-z-]+\.de/regional/bauleitplanung/[^\"'&\s]+", det)
+        plans.append({"id": pid, "title": title or None, "number": row("Nummer"),
+                      "status": row("Status"), "page": page.group(0) if page else None,
+                      "geometries": polys})
+        time.sleep(0.3)
+    path.write_text(json.dumps(plans, ensure_ascii=False))
+    print(f"  {name} (NOLIS navigator): {len(plans)}")
 # XPlanGML WFS on GovConnect (dl-de/zero-2.0), GeoJSON in CRS84.
 REGION_XPLAN = {
     "pattensen": ("https://inspire.govconnect.de/ows/services/"
@@ -425,6 +546,69 @@ REGION_XPLAN = {
     "hemmingen": ("https://inspire.govconnect.de/ows/services/"
                   "org.82.fcad1e8b-56b1-4b93-bc83-4b81a94e370f_wfs"),
 }
+
+
+HILDESHEIM_WFS = ("https://services.gdi.stadt-hildesheim.de/ows/services/"
+                  "org.2.75925358-79cc-4fa7-81de-bc9f0adcda9f_wfs")
+BRAUNSCHWEIG_MS = ("https://geoportal.braunschweig.de/arcgis/rest/services/"
+                   "BPlanKat_Net_WMS/MapServer")
+
+
+def dl_cities_ni(out: Path, resume: bool) -> None:
+    """Hildesheim (INSPIRE PLU WFS, dl-de/by-2.0) and Braunschweig (FRISBI
+    'Bebauungsplanauskunft' ArcGIS MapServer). Braunschweig's /query returns
+    no geometry, so polygons come from the layer's `find` operation, run once
+    per digit (contains) and deduplicated by OBJECTID."""
+    for typ in ("SpatialPlan", "OfficialDocumentation"):
+        path = out / f"hildesheim_{typ}.json"
+        if resume and path.exists():
+            continue
+        feats, start = [], 0
+        while True:
+            params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                      "TYPENAMES": f"plu:{typ}", "COUNT": "1000", "STARTINDEX": str(start),
+                      "SRSNAME": "EPSG:4326", "OUTPUTFORMAT": "application/geo+json"}
+            got = json.loads(fetch(HILDESHEIM_WFS + "?" + urllib.parse.urlencode(params)))
+            batch = got.get("features") or []
+            feats += batch
+            if len(batch) < 1000:
+                break
+            start += 1000
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
+        print(f"  hildesheim {typ}: {len(feats)}")
+    path = out / "braunschweig_find.json"
+    if not (resume and path.exists()):
+        by_oid: dict = {}
+        for digit in "0123456789":
+            params = {"searchText": digit, "contains": "true", "layers": "0",
+                      "searchFields": "BPLAN_NAME", "returnGeometry": "true",
+                      "sr": "4326", "f": "json"}
+            got = json.loads(fetch(BRAUNSCHWEIG_MS + "/find?" + urllib.parse.urlencode(params)))
+            for r in got.get("results") or []:
+                oid = (r.get("attributes") or {}).get("OBJECTID")
+                if oid is not None:
+                    by_oid[str(oid)] = {"attributes": r["attributes"],
+                                        "geometry": r.get("geometry")}
+            print(f"  braunschweig find '{digit}': {len(got.get('results') or [])} (unique {len(by_oid)})")
+            time.sleep(0.5)
+        path.write_text(json.dumps(list(by_oid.values()), ensure_ascii=False))
+    # Attribute-only query: raw field values (find returns decoded labels).
+    path = out / "braunschweig_attrs.json"
+    if not (resume and path.exists()):
+        rows, offset = [], 0
+        while True:
+            params = {"where": "1=1", "outFields": "OBJECTID,BPLAN_NAME,PLANART,DOKUMENT9,"
+                      "DOKUMENT10,DOKUMENT11,DOKUMENT12", "returnGeometry": "false",
+                      "f": "json", "resultOffset": str(offset), "resultRecordCount": "1000",
+                      "orderByFields": "OBJECTID"}
+            got = json.loads(fetch(BRAUNSCHWEIG_MS + "/0/query?" + urllib.parse.urlencode(params)))
+            batch = [f["attributes"] for f in got.get("features") or []]
+            rows += batch
+            if len(batch) < 1000:
+                break
+            offset += 1000
+        path.write_text(json.dumps(rows, ensure_ascii=False))
+        print(f"  braunschweig attributes: {len(rows)}")
 
 
 def dl_region_hannover(out: Path, resume: bool) -> None:
@@ -457,6 +641,34 @@ def dl_region_hannover(out: Path, resume: bool) -> None:
         feats = json.loads(fetch(base + "?" + urllib.parse.urlencode(params)))["features"]
         path.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
         print(f"  {name} BP_Plan: {len(feats)}")
+    for name, host in REGION_NOLIS.items():
+        path = out / f"{name}_nolis.json"
+        if resume and path.exists():
+            continue
+        body = json.loads(fetch(f"{host}/rest/search/features?"
+                                + urllib.parse.urlencode({"category": NOLIS_BPLAN_CATEGORY})))
+        recs = body if isinstance(body, list) else (body.get("features") or body.get("results")
+                                                    or body.get("items") or [])
+        keep = []
+        for r in recs:  # plan facts only; nothing else is written to disk
+            props = r.get("properties") or {}
+            files = (r.get("attachments") or {}).get("files") or []
+            keep.append({
+                "reference": r.get("reference"), "name": r.get("name"), "sort": r.get("sort"),
+                "categories": r.get("categories"), "link": r.get("link"),
+                "ags": (((r.get("location") or {}).get("_code") or {}).get("_ags")
+                        or r.get("_ags")),
+                "number": (props.get("texts") or {}).get("number"),
+                "files": [{"uri": f.get("uri"), "description": f.get("description")}
+                          for f in files if isinstance(f, dict)],
+                "scope_uri": (((props.get("bplan") or {}).get("documents") or {})
+                              .get("scope") or {}).get("uri"),
+                "geo": r.get("geo"),
+            })
+        path.write_text(json.dumps(keep, ensure_ascii=False))
+        print(f"  {name} (NOLIS): {len(keep)}")
+    for name, (base, owner) in REGION_NOLIS_OLD.items():
+        dl_nolis_old(out, name, base, owner, resume)
     for name, (layer, fields, order) in REGION_ARCGIS.items():
         path = out / f"{name}.geojson"
         if resume and path.exists():
@@ -467,6 +679,8 @@ def dl_region_hannover(out: Path, resume: bool) -> None:
                       "f": "geojson", "resultOffset": str(offset),
                       "resultRecordCount": "500", "orderByFields": order}
             got = json.loads(fetch(layer + "/query?" + urllib.parse.urlencode(params)))
+            if "error" in got:  # ArcGIS reports failures as 200 + error body
+                raise SystemExit(f"{name}: {got['error']}")
             batch = got.get("features") or []
             feats += batch
             if len(batch) < 500:

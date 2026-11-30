@@ -59,6 +59,10 @@ const SOURCES: Source[] = [
   { land: "Niedersachsen (Garbsen, Lehrte)", data: "Bebauungsplan-Umringe mit Namen (Garbsen mit Urkunde-PDF)", credit: "Stadt Garbsen; Stadt Lehrte", license: "Nutzungsbedingungen der Städte", licenseUrl: "https://www.garbsen.de/" },
   { land: "Niedersachsen (Pattensen, Hemmingen)", data: "Bebauungspläne (XPlanung, Plan-PDF)", credit: "Stadt Pattensen; Stadt Hemmingen", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
   { land: "Niedersachsen (Neustadt a. Rbge.)", data: "Bebauungsplan-Umringe mit Namen", credit: "Stadt Neustadt a. Rbge., Geoportal hannIT", license: "Nutzungsbedingungen der Stadt", licenseUrl: "https://www.neustadt-a-rbge.de/" },
+  { land: "Niedersachsen (Hildesheim)", data: "Bebauungspläne (INSPIRE Geplante Bodennutzung, Plan-PDF)", credit: "Stadt Hildesheim", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Niedersachsen (Seelze)", data: "Bauleitpläne (o-sp.de Open Data)", credit: "Stadt Seelze", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Niedersachsen (Braunschweig)", data: "Bebauungsplankataster (Umringe + Plan-PDF)", credit: "Stadt Braunschweig, Geoportal", license: "Nutzungsbedingungen der Stadt", licenseUrl: "https://geoportal.braunschweig.de/" },
+  { land: "Niedersachsen (Region Hannover)", data: "Bebauungspläne mit Namen und Plan-PDF: Barsinghausen, Burgdorf, Burgwedel, Gehrden, Laatzen, Ronnenberg, Sehnde, Springe, Uetze, Wedemark, Wennigsen, Wunstorf", credit: "die jeweiligen Städte und Gemeinden", license: "Nutzungsbedingungen der Kommunen", licenseUrl: "https://www.hannover.de/" },
   { land: "Saarland", data: "Bebauungspläne (INSPIRE Geplante Bodennutzung)", credit: "LVGL Saarland / Gemeinden", license: "Nutzung frei, Urheberrecht vorbehalten", licenseUrl: "https://geoportal.saarland.de/" },
   { land: "Bayern", data: "Bebauungspläne (DiPlanPortal)", credit: "DiPlanPortal Bayern / Gemeinden", license: "Nutzungsbedingungen des DiPlanPortals", licenseUrl: "https://portal.diplanung.de/" },
 ];

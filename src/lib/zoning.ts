@@ -35,7 +35,7 @@ export const ZONING_BOUNDARY_LANDS: Record<string, string> = {
   "13": "Bauleitpläne M-V, Ministerium für Inneres und Bau M-V (dl-de/by-2.0) — Umringe + Bauportal-Link",
   "14": "RAPIS Sachsen, Landesdirektion Sachsen (dl-de/by-2.0) — Umringe, keine Dokumentlinks",
   "16": "Bauleitplanung Thüringen, © GDI-Th (CC BY 4.0) — Umringe + PDF/georeferenzierte Scans",
-  "03": "Niedersachsen: Hannover, Langenhagen, Garbsen, Lehrte, Pattensen, Hemmingen, Neustadt a. Rbge. (names, Plan-PDF where published) plus Minonexus compilation of ~100 municipal/Kreis sources — Umringe with municipality, no plan names",
+  "03": "Niedersachsen: Hannover, Braunschweig, Hildesheim and 20 of 21 Region-Hannover municipalities (all but Isernhagen) with plan names and Plan-PDF where published, plus Minonexus compilation of ~100 municipal/Kreis sources — Umringe with municipality, no plan names",
   "06": "Hessen: Minonexus compilation of ~160 municipal/Kreis sources — Umringe with municipality, no plan names",
   "09": "Bayern: DiPlanPortal (names, status, plan document or portal link) plus Minonexus outlines for plans the portal lacks",
   "10": "Saarland: per-Gemeinde INSPIRE services of the LVGL (names) plus Minonexus outlines",

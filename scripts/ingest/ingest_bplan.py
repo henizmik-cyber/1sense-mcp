@@ -1061,12 +1061,193 @@ def add_region_hannover(out: Out) -> list:
     return geoms
 
 
+INSPIRE_STEP = {"legalForce": "rechtskräftig", "obsolete": "außer Kraft",
+                "adoption": "Satzungsbeschluss", "elaboration": "in Aufstellung"}
+
+
+def _esri_polygon(geom):
+    """Esri JSON rings (clockwise = outer, counter-clockwise = hole) → shapely."""
+    from shapely.geometry import MultiPolygon, Polygon
+
+    outers, holes = [], []
+    for ring in (geom or {}).get("rings") or []:
+        if len(ring) < 4:
+            continue
+        area = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:]))
+        (outers if area < 0 else holes).append(ring)
+    polys = []
+    for o in outers:
+        shell = Polygon(o)
+        polys.append(Polygon(o, [h for h in holes if shell.contains(Polygon(h).representative_point())]))
+    if not polys:
+        return None
+    return polys[0] if len(polys) == 1 else MultiPolygon(polys)
+
+
+def add_more_ni(out: Out) -> list:
+    """Region-Hannover towns on NOLIS / ipsyscon / own servers, plus the
+    cities of Hildesheim and Braunschweig. Returns the geometries."""
+    from shapely import wkt as shapely_wkt
+    from shapely.geometry import shape
+    from shapely.ops import unary_union
+
+    base = Path("downloads/bplan_03")
+    geoms = []
+    to4326 = transformer(25832)
+
+    def safe_shape(gj):
+        try:
+            return shape(gj)
+        except Exception:  # noqa: BLE001 — degenerate ring: drop that part, never guess
+            out.skipped += 1
+            return None
+
+    def union(parts):
+        parts = [x if x.is_valid else x.buffer(0) for x in parts if x is not None]
+        return unary_union(parts) if parts else None
+
+    def add(src_id, g, **kw):
+        if g is None or g.is_empty:
+            out.skipped += 1
+            return
+        if not g.is_valid:
+            g = g.buffer(0)
+        if out.add_plan(src_id, g, plan_type="BP", level="boundary", **kw):
+            geoms.append(g)
+
+    # NOLIS map REST towns (GeoJSON in WGS84).
+    nolis = {"wedemark": ("Wedemark", "03241019"), "wunstorf": ("Wunstorf", "03241021"),
+             "gehrden": ("Gehrden", "03241006"), "springe": ("Springe", "03241017"),
+             "sehnde": ("Sehnde", "03241016"), "ronnenberg": ("Ronnenberg", "03241014")}
+    for key, (muni, ags) in nolis.items():
+        src = f"Bauleitpläne Stadt/Gemeinde {muni} (NOLIS)"
+        for r in json.loads((base / f"{key}_nolis.json").read_text()):
+            if (r.get("ags") and r["ags"] != ags) or (r.get("name") or "").startswith("nolis_test"):
+                continue  # other municipality's or test records
+            parts = [safe_shape(f["geometry"]) for f in (r.get("geo") or {}).get("features") or []
+                     if f.get("geometry") and f["geometry"].get("type") in ("Polygon", "MultiPolygon")]
+            nr = (r.get("number") or "").strip()
+            title = (r.get("name") or "").strip().replace("_", " – ")
+            # Titles like "Ditterke – Bebauungsplan Nr. 03" already carry the number.
+            name = title if not nr or nr in title or re.search(
+                r"\b(Nr\.|Bebauungsplan|B-Plan)\b", title) else f"{nr} {title}"
+            status = next((c[1] for c in r.get("categories") or []
+                           if isinstance(c, list) and len(c) > 1 and c[0] == "Verfahren"), None)
+            files = [f.get("uri") for f in r.get("files") or []]
+            link = _clean_url(r.get("scope_uri")) or next(
+                (u for u in map(_clean_url, files) if u), None) or _clean_url(r.get("link"))
+            add(f"{key}-{r.get('reference')}", union(parts),
+                name=name or None, municipality=muni, status=status,
+                stichtag=_past_date(r.get("sort")), link=link, source=src)
+
+    # Older NOLIS navigator (EPSG:25832): Barsinghausen, Burgdorf.
+    for key, muni in (("barsinghausen", "Barsinghausen"), ("burgdorf", "Burgdorf")):
+        src = f"Bauleitpläne Stadt {muni} (NOLIS Navigator)"
+        for r in json.loads((base / f"{key}_nolis_old.json").read_text()):
+            parts = [safe_shape(g) for g in r.get("geometries") or []]
+            nr, title = (r.get("number") or "").strip(), (r.get("title") or "").strip()
+            name = title if not nr or nr in title else f"{nr} {title}"
+            add(f"{key}-{r['id']}", to4326(union(parts)) if parts else None,
+                name=name or None, municipality=muni, status=r.get("status"),
+                link=_clean_url(r.get("page")), source=src)
+
+    # ipsyscon Planauskunft: Uetze (relative PDF paths), Wennigsen.
+    for key, muni, docbase in (("uetze", "Uetze", "https://hosting.ipsyscon.de/dokumente_uetze/"),
+                               ("wennigsen", "Wennigsen (Deister)", None)):
+        src = f"Planauskunft Gemeinde {muni}"
+        for f in json.loads((base / f"{key}.geojson").read_text())["features"]:
+            p = f["properties"]
+            name = (p.get("PLANNAME") or p.get("PLAN_NR") or "").strip().replace("_", " ") or None
+            fass = (p.get("FASSUNG") or "").strip()
+            if name and fass and fass != "Urschrift" and fass not in name:
+                name = f"{name}, {fass}"
+            inkraft = p.get("INKRAFT")
+            stichtag = None
+            if isinstance(inkraft, (int, float)) and inkraft > -2208988800000:  # > 1900-01-01
+                stichtag = datetime.utcfromtimestamp(inkraft / 1000).date().isoformat()
+            urk = (p.get("URKUNDE") or "").strip()
+            if urk and docbase and not urk.lower().startswith("http"):
+                urk = docbase + urk.replace("\\", "/")
+            status = (p.get("STAND") or "").strip() or RECHTSSTAND_BP.get(str(p.get("BPRECHTSSTAND") or ""))
+            add(f"{key}-{p.get('OBJECTID')}", shape(f["geometry"]) if f.get("geometry") else None,
+                name=name, municipality=muni, status=status,
+                stichtag=_past_date(stichtag), link=_clean_url(urk), source=src)
+
+    # Burgwedel: ArcGIS MapServer.
+    src = "B-Plan-Übersicht Stadt Burgwedel"
+    for f in json.loads((base / "burgwedel.geojson").read_text())["features"]:
+        p = f["properties"]
+        nr, title = (p.get("Bplannr") or "").strip(), (p.get("Bplanname") or "").strip()
+        name = " ".join(x for x in (nr, title) if x) or None
+        fass = (p.get("Fassung_Planstand") or "").strip()
+        if name and fass and fass != "Urfassung":
+            name = f"{name}, {fass}"
+        add(f"burgwedel-{p.get('OBJECTID')}", shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Burgwedel", stichtag=_past_date(p.get("Rechtskraft")),
+            link=_clean_url(p.get("PlanURL")), source=src)
+
+    # Seelze: WFS (o-sp.de open data, dl-de/by-2.0).
+    src = "Bauleitpläne Stadt Seelze (o-sp.de), dl-de/by-2.0"
+    for f in json.loads((base / "seelze.geojson").read_text())["features"]:
+        p = f["properties"]
+        name = (p.get("name") or "").strip().replace("_", " ") or None
+        status = (p.get("vschrittaktuell") or "").strip() or RECHTSSTAND_BP.get(str(p.get("stand") or ""))
+        add(f"seelze-{p.get('planid')}", shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Seelze", status=status,
+            stichtag=_past_date(p.get("rechtskraft_datum")), link=_clean_url(p.get("url")),
+            source=src)
+
+    # Laatzen: plan search on laatzen.de (WKT, EPSG:25832); no document links.
+    src = "Bebauungspläne Stadt Laatzen"
+    for r in json.loads((base / "laatzen.json").read_text()):
+        g = to4326(shapely_wkt.loads(r["wkt"])) if r.get("wkt") else None
+        add(f"laatzen-{r['identifier']}", g, name=r.get("title"), municipality="Laatzen",
+            source=src)
+
+    # Hildesheim: INSPIRE PLU WFS (dl-de/by-2.0), PDF via OfficialDocumentation.
+    docs: dict[str, tuple[str, str]] = {}
+    for d in json.loads((base / "hildesheim_OfficialDocumentation.json").read_text())["features"]:
+        cit = ((d.get("properties") or {}).get("planDocument") or {}).get("DocumentCitation") or {}
+        link = _clean_url(cit.get("link"))
+        if link:
+            docs[d.get("id")] = (cit.get("shortName") or "", link)
+    src = "Bebauungspläne Stadt Hildesheim (INSPIRE PLU), dl-de/by-2.0"
+    for f in json.loads((base / "hildesheim_SpatialPlan.json").read_text())["features"]:
+        p = f["properties"]
+        refs = [(r.get("href") or "").lstrip("#") for r in p.get("officialDocument") or []
+                if isinstance(r, dict)]
+        cands = [docs[r] for r in refs if r in docs]
+        link = next((u for s, u in cands if s == "Rechtsverbindlich" and u.lower().endswith(".pdf")),
+                    None) or next((u for _s, u in cands if u.lower().endswith(".pdf")), None)
+        step = ((p.get("processStepGeneral") or {}).get("href") or "").rsplit("/", 1)[-1]
+        name = re.sub(r"\s+", " ", (p.get("officialTitle") or "")).strip() or p.get("alternativeTitle")
+        add(f"hildesheim-{f.get('id')}", shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Hildesheim", status=INSPIRE_STEP.get(step),
+            stichtag=_past_date(p.get("validFrom")), link=link, source=src)
+
+    # Braunschweig: FRISBI Bebauungsplanauskunft (find → Esri rings in WGS84).
+    raw = {str(a["OBJECTID"]): a for a in json.loads((base / "braunschweig_attrs.json").read_text())}
+    src = "Bebauungsplankataster Stadt Braunschweig"
+    for r in json.loads((base / "braunschweig_find.json").read_text()):
+        oid = str(r["attributes"].get("OBJECTID"))
+        a = raw.get(oid, {})
+        code = (a.get("BPLAN_NAME") or r["attributes"].get("BPLAN_NAME") or "").strip()
+        kind = "Örtliche Bauvorschrift" if a.get("PLANART") == 2 else "B-Plan"
+        doc = (a.get("DOKUMENT9") or "").strip()
+        link = _clean_url("https://geoportal.braunschweig.de/GIS_Docs/BPlankataster/" + doc) if doc else None
+        add(f"braunschweig-{oid}", _esri_polygon(r.get("geometry")),
+            name=f"{kind} {code}" if code else None, municipality="Braunschweig",
+            status="gültig", link=link, source=src)
+    print(f"  NI: {len(geoms)} plans from further Region-Hannover towns, Hildesheim, Braunschweig")
+    return geoms
+
+
 def run_ni(out: Out) -> None:
     """Niedersachsen: no statewide service — the Landeshauptstadt Hannover
     from its own viewer, Langenhagen/Garbsen/Lehrte from their municipal
     services, then Minonexus' compilation of ~100 municipal/Kreis sources
     (outlines only) for everything else."""
-    rich = add_hannover(out) + add_region_hannover(out)
+    rich = add_hannover(out) + add_region_hannover(out) + add_more_ni(out)
     n = add_mino(out, "ni", skip=overlap_index(rich) if rich else None)
     print(f"  NI: {n} Minonexus duplicates of named plans dropped")
 

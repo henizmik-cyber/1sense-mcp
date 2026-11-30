@@ -7,7 +7,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 PY=/Users/benjamin/1sense/1sense-mcp/scripts/ingest/.venv/bin/python3
 START=$(date +%s)
-rm -rf out-gap/sql-bplan-03 out-gap/r2/geo/bplan/03 out-gap/tiles/bplan_03.ndjson
+# R2 files are kept: write_geojson leaves unchanged ones untouched, so the
+# NEWER_THAN upload below only sends new/changed geometries.
+rm -rf out-gap/sql-bplan-03 out-gap/tiles/bplan_03.ndjson
 "$PY" -W ignore ingest_bplan.py --land 03 --out out-gap
 npx wrangler d1 execute onesense-zoning --remote --command "DELETE FROM bplan_plans WHERE land = '03'" >/dev/null
 NEWER_THAN="$START" ./publish_bplan_gap.sh 03

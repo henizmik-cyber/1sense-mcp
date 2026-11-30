@@ -140,10 +140,50 @@ per-Land sections below.
     date — no document links.
   - Only plan fields are requested (`outFields`); the services also hold
     case-worker names, phones and e-mails, which are never fetched.
-  - Still outlines-only (Minonexus, no names): Barsinghausen, Burgdorf,
-    Burgwedel, Gehrden, Laatzen, Ronnenberg, Seelze, Sehnde, Springe, Uetze,
-    Wedemark, Wennigsen, Wunstorf; Isernhagen has 1 outline. No
-    machine-readable municipal service was found for them.
+  - NOLIS map REST (`<host>/rest/search/features?category=16cd8961-b465-4d41-b7eb-bbf5edbf9d05`,
+    the NOLIS-wide "Bebauungspläne" category; one GET, GeoJSON WGS84 in
+    `geo`; plan PDF in `attachments.files` / `properties.bplan.documents.scope`;
+    status from `categories`): Wedemark (maps-wedemark.nolis-manager.de, 181),
+    Wunstorf (navigator.wunstorf.de, 262), Gehrden (navigator.gehrden.de, 291),
+    Springe (geoportal.springe.de, 200), Sehnde (stadtplan.sehnde.de, 275),
+    Ronnenberg (maps-ronnenberg.nolis-manager.de, 178 → 173 after dropping a
+    `nolis_test` record and 4 records coded for Hannover). Only plan fields
+    are written to disk. No license stated.
+  - Older NOLIS "Navigator" (anonymous cookie session → search form POST →
+    `/features/vectors/`, EPSG:25832; one `object-bplan` call per plan for
+    Nummer/Status/plan page): Barsinghausen (345, dl-zero-de/2.0 per its
+    GDI-DE record), Burgdorf (194; http only — its TLS cert does not match).
+    Link = the town's plan page (PDFs one hop away).
+  - ipsyscon Planauskunft (ArcGIS MapServer layer 1): Uetze (208; URKUNDE is
+    relative → `https://hosting.ipsyscon.de/dokumente_uetze/` + path),
+    Wennigsen (198; URKUNDE absolute on wennigsen.de). INKRAFT
+    -2209161600000 (= 1900-01-01) means empty.
+  - Burgwedel: ArcGIS MapServer `burgwedel-service.de/arcgis/rest/services/Flaechen/B_Plan_Uebersicht/MapServer/0`
+    (364, PlanURL PDF). `Ansprechpartner` (person names) is not requested.
+  - Seelze: MapServer WFS `https://geodata.o-sp.de/service/seelze.cgi`
+    (`ms:bebauungsplaene` 312, dl-de/by-2.0 per o-sp.de/seelze/opendata);
+    link = the o-sp.de plan page (PDFs listed there).
+  - Laatzen: no WFS; the plan search on laatzen.de
+    (`/de/mod/4,91,1191/ajax/1/objectList/`) gives 235 named plans, one
+    request per plan for the MultiPolygon (EPSG:25832). No document links
+    stored (PDFs only via the WMS GetGCMedia per FID). Copyright Stadt Laatzen.
+  - Isernhagen: not loaded — its viewer (Softplan Ingrada on iwebgis.net)
+    fetches a bearer token before any API call; no anonymous service exists.
+    Minonexus has 1 outline there.
+- Hildesheim (03254021): INSPIRE PLU WFS
+  `https://services.gdi.stadt-hildesheim.de/ows/services/org.2.75925358-79cc-4fa7-81de-bc9f0adcda9f_wfs`
+  (`plu:SpatialPlan` 562 + `plu:OfficialDocumentation` 1,680, GeoJSON,
+  dl-de/by-2.0 "Stadt Hildesheim (Jahr)"). Link = the "Rechtsverbindlich"
+  PDF via `officialDocument` → `planDocument/DocumentCitation/link`.
+- Braunschweig (03101000): FRISBI "Bebauungsplanauskunft" ArcGIS MapServer
+  `https://geoportal.braunschweig.de/arcgis/rest/services/BPlanKat_Net_WMS/MapServer`
+  layer 0 (1,376 records, 1,206 plan codes; valid plans only, PLANART 2 =
+  örtliche Bauvorschrift). `/query` returns null geometry, so polygons come
+  from `/find` (searchText 0–9, contains, dedup by OBJECTID → all 1,376).
+  One row per record (each is its own plan document, e.g. HA87 + b/c/d).
+  Name = plan code only (no titles in the source); no dates. PDF =
+  `https://geoportal.braunschweig.de/GIS_Docs/BPlankataster/` + DOKUMENT9.
+  No license stated.
 - Minonexus: "© Minonexus GmbH, CC BY 4.0 (Zusammenstellung)".
   Municipality from the AGS via BKG VG250. Legal status is not stated by
   Minonexus, so `status` stays NULL.
