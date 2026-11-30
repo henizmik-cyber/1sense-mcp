@@ -142,7 +142,7 @@ describe("get_zoning", () => {
 describe("zoningNoteForLand", () => {
   it("names the Region-Hannover sources for Niedersachsen", () => {
     const note = zoningNoteForLand("03");
-    for (const town of ["Hannover", "Braunschweig", "Hildesheim", "Osnabrück", "Oldenburg", "Göttingen", "Wolfsburg", "Salzgitter", "Celle", "Region-Hannover"]) {
+    for (const town of ["Hannover", "Braunschweig", "Hildesheim", "Osnabrück", "Oldenburg", "Göttingen", "Wolfsburg", "Salzgitter", "Celle", "Hameln", "Goslar", "Wolfenbüttel", "Region-Hannover"]) {
       expect(note).toContain(town);
     }
     expect(note).toMatch(/never means no plan exists/);

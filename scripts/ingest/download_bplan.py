@@ -402,6 +402,7 @@ def dl_ni(out: Path, resume: bool) -> None:
     dl_cities_ni_2(out, resume)
     dl_cities_ni_3(out, resume)
     dl_cities_ni_4(out, resume)
+    dl_cities_ni_5(out, resume)
 
 
 LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
@@ -720,6 +721,67 @@ def dl_cities_ni_4(out: Path, resume: bool) -> None:
         path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
                                    ensure_ascii=False))
         print(f"  salzgitter: {len(feats)}")
+
+
+GOSLAR_LAYER = ("https://services3.arcgis.com/X0EQlGp2g40JN62M/arcgis/rest/services/"
+                "Bebauungsplan%C3%BCbersicht/FeatureServer/0")
+WOLFENBUETTEL_LAYER = ("https://gis.wolfenbuettel.de/arcgis/rest/services/themenkarten/"
+                       "Planauskunft/MapServer/1")
+LKWF_LAYER = "https://geoportal.lkwf.de/arcgis/rest/services/fachdaten/FB60_extern/MapServer/1"
+HAMELN_WMS = "https://buergergis.hameln.de/wms/Buergergis_Bebauungsplanauskunft"
+HAMELN_LAYERS = {
+    "bplan": "view_bplan_uebersicht_e5ad16a7_b764_402a_9a64_f903abb05291",
+    "aenderung": "view_bplan_aenderung_179e5036_7ba1_41ac_bca4_6f24fa6a6263",
+}
+
+
+def dl_cities_ni_5(out: Path, resume: bool) -> None:
+    """Goslar (ArcGIS Online FeatureServer), Wolfenbüttel (city ArcGIS for
+    names/status; Landkreis ArcGIS only for which plan PDFs are public) and
+    Hameln (QGIS Server, WMS only: GetFeatureInfo with the QGIS FILTER
+    extension and WITH_GEOMETRY returns a whole layer in one call; EPSG:25832
+    keeps full precision). Contact fields are never requested."""
+    path = out / "goslar.geojson"
+    if not (resume and path.exists()):
+        feats = _arcgis_all(GOSLAR_LAYER, "OBJECTID,Bebauungsplannummer,Bezeichnung,"
+                            "Datum_Rechtskraft,Bebauungsplan", "OBJECTID")
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  goslar: {len(feats)}")
+    path = out / "wolfenbuettel.json"
+    if not (resume and path.exists()):
+        city = _arcgis_all(WOLFENBUETTEL_LAYER, "OBJECTID,NUMMER,PLANNAME,FASSUNG,STAND,"
+                           "INKRAFT,PLANDATEI", "OBJECTID")
+        params = {"where": "1=1", "outFields": "PlanDatei", "returnGeometry": "false",
+                  "f": "json", "resultRecordCount": "2000"}
+        lk = json.loads(fetch(LKWF_LAYER + "/query?" + urllib.parse.urlencode(params)))
+        public = sorted({(f["attributes"].get("PlanDatei") or "").strip()
+                         for f in lk.get("features") or []} - {""})
+        path.write_text(json.dumps({"city": city, "public_pdfs": public}, ensure_ascii=False))
+        print(f"  wolfenbuettel: {len(city)} plans, {len(public)} public PDFs")
+    path = out / "hameln.json"
+    if not (resume and path.exists()):
+        layers = {}
+        for key, lyr in HAMELN_LAYERS.items():
+            params = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetFeatureInfo",
+                      "LAYERS": lyr, "QUERY_LAYERS": lyr, "CRS": "EPSG:25832",
+                      # No I/J: with a query point QGIS ignores FILTER and
+                      # returns only what is under that pixel.
+                      "BBOX": "518400,5767800,530800,5780200", "WIDTH": "900", "HEIGHT": "900",
+                      "FILTER": f'{lyr}:"gid" > 0',
+                      "FEATURE_COUNT": "5000", "INFO_FORMAT": "application/geo+json",
+                      "WITH_GEOMETRY": "true"}
+            # The server omits its intermediate certificate; Python's ssl
+            # rejects that, the system curl completes the chain and verifies.
+            import subprocess
+            raw = subprocess.run(
+                ["curl", "-sSf", "--max-time", "300", "-A", UA,
+                 HAMELN_WMS + "?" + urllib.parse.urlencode(params)],
+                capture_output=True, check=True).stdout
+            body = json.loads(raw)
+            layers[key] = body.get("features") or []
+            print(f"  hameln {key}: {len(layers[key])}")
+        path.write_text(json.dumps(layers, ensure_ascii=False))
 
 
 def dl_cities_ni(out: Path, resume: bool) -> None:

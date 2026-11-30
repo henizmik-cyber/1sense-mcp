@@ -59,6 +59,8 @@ POINTS = {
     "Celle (NI)": (52.6340, 10.0560),
     "Salzgitter Git 005 (NI)": (52.0365, 10.3500),
     "Oldenburg Innenstadt (NI)": (53.1410, 8.2140),
+    "Goslar 001.b (NI)": (51.9262, 10.4580),
+    "Wolfenbüttel (NI)": (52.1662, 10.4858),
     "Frankfurt-Riedberg (HE)": (50.1747, 8.6328),
     "Bous (SL)": (49.2750, 6.8060),
     "Nordsee (expect none)": (54.2, 7.5),

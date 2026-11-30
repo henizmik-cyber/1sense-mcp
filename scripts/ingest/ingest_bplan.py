@@ -966,6 +966,8 @@ def _past_date(s) -> str | None:
     d = iso_date(s)
     if not d or not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
         return None
+    if d < "1900-01-02":  # 1899-12-30 / 1900-01-01: "empty" placeholders in ArcGIS sources
+        return None
     return d if d <= datetime.now().date().isoformat() else None
 
 
@@ -1352,6 +1354,62 @@ def add_more_ni(out: Out) -> list:
         add(f"salzgitter-{p.get('OBJECTID')}", safe_shape(f["geometry"]) if f.get("geometry") else None,
             name=name, municipality="Salzgitter", status="rechtskräftig",
             stichtag=_past_date(stichtag), link=_clean_url(p.get("Pfad_Plan")), source=src)
+    def ms_date(v):
+        return (datetime.utcfromtimestamp(v / 1000).date().isoformat()
+                if isinstance(v, (int, float)) else None)
+
+    # Goslar: ArcGIS Online FeatureServer (rechtskräftig). goslar.de answers
+    # 403 to non-browser clients, but the PDF links are the city's own.
+    src = "Rechtskräftige Bebauungspläne Stadt Goslar"
+    for f in json.loads((base / "goslar.geojson").read_text())["features"]:
+        p = f["properties"]
+        nr = (p.get("Bebauungsplannummer") or "").strip()
+        title = (p.get("Bezeichnung") or "").strip()
+        name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+        add(f"goslar-{p.get('OBJECTID')}", safe_shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Goslar", status="rechtskräftig",
+            stichtag=_past_date(ms_date(p.get("Datum_Rechtskraft"))),
+            link=_clean_url(p.get("Bebauungsplan")), source=src)
+
+    # Wolfenbüttel: city Planauskunft (names, status); PDFs are public on the
+    # Landkreis server — linked only when that server lists the file.
+    src = "Planauskunft Stadt Wolfenbüttel; Plan-PDF: Landkreis Wolfenbüttel"
+    wf = json.loads((base / "wolfenbuettel.json").read_text())
+    public = set(wf["public_pdfs"])
+    for f in wf["city"]:
+        p = f["properties"]
+        nr, title = (p.get("NUMMER") or "").strip(), (p.get("PLANNAME") or "").strip()
+        name = " ".join(x for x in (nr, title) if x) or None
+        fass = (p.get("FASSUNG") or "").strip()
+        if name and fass and fass != "Urschrift":
+            name = f"{name}, {fass}"
+        pdf = (p.get("PLANDATEI") or "").strip()
+        link = (_clean_url("https://geoportal.lkwf.de/Dokumente/wf_bplaene/" + pdf)
+                if pdf in public else None)
+        add(f"wolfenbuettel-{p.get('OBJECTID')}",
+            safe_shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Wolfenbüttel", status=(p.get("STAND") or "").strip() or None,
+            stichtag=_past_date(ms_date(p.get("INKRAFT"))), link=link, source=src)
+
+    # Hameln: QGIS Server GetFeatureInfo (EPSG:25832); no document links.
+    src = "Bebauungsplanauskunft Stadt Hameln (BürgerGIS)"
+    hm = json.loads((base / "hameln.json").read_text())
+    for key in ("bplan", "aenderung"):
+        for f in hm.get(key) or []:
+            p = f["properties"]
+            if key == "bplan":
+                nr = (p.get("Bebauungsplan Nr.") or "").strip()
+                title = (p.get("Kurzbezeichnung") or "").strip()
+            else:
+                nr = (p.get("Änderung Nr") or "").strip()
+                title = (p.get("Kurzbeschreibung") or "").strip()
+            name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+            status = "aufgehoben" if (p.get("aufgehoben") or "").strip() else "rechtsverbindlich"
+            fid = (f.get("id") or "").rsplit(".", 1)[-1]
+            g = safe_shape(f["geometry"]) if f.get("geometry") else None
+            add(f"hameln-{key}-{fid}", to4326(g) if g is not None else None,
+                name=name, municipality="Hameln", status=status,
+                stichtag=_past_date(p.get("rechtsverbindlich")), source=src)
     print(f"  NI: {len(geoms)} plans from further Region-Hannover towns and cities")
     return geoms
 

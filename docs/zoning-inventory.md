@@ -224,6 +224,29 @@ per-Land sections below.
   `https://services7.arcgis.com/trmg2NhJbLzZxYMC/arcgis/rest/services/BPlan_Bereiche/FeatureServer/0`
   (664, rechtskräftig; behind the SZMaps viewer). Link = Pfad_Plan PDF.
   No license stated.
+- Goslar (03153017): ArcGIS Online FeatureServer
+  `https://services3.arcgis.com/X0EQlGp2g40JN62M/arcgis/rest/services/Bebauungsplanübersicht/FeatureServer/0`
+  (490 rechtskräftig, 2 without geometry). Link = `Bebauungsplan` PDF on
+  goslar.de (its WAF answers 403 to non-browser clients). Contact fields
+  (Auskunft_erteilt, Telefon, E_Mail) never requested. No license stated.
+- Wolfenbüttel (03158037): city ArcGIS
+  `https://gis.wolfenbuettel.de/arcgis/rest/services/themenkarten/Planauskunft/MapServer/1`
+  (320: 311 rechtskräftig, 9 in Aufstellung; NUMMER, PLANNAME, FASSUNG,
+  STAND, INKRAFT). The city's own document links point to an internal host;
+  public PDFs are on the Landkreis server
+  (`https://geoportal.lkwf.de/Dokumente/wf_bplaene/<PLANDATEI>`) and are
+  linked only when the Landkreis layer
+  (`geoportal.lkwf.de/arcgis/rest/services/fachdaten/FB60_extern/MapServer/1`)
+  lists that file (292 of 320).
+- Hameln (03252006): QGIS Server, WMS only
+  (`https://buergergis.hameln.de/wms/Buergergis_Bebauungsplanauskunft`).
+  GetFeatureInfo with the QGIS `FILTER` extension, `WITH_GEOMETRY=true`
+  and no I/J returns a whole layer in one call (with I/J the filter is
+  ignored): B-Pläne 352 + Änderungen 206, EPSG:25832. Its certificate
+  chain lacks the intermediate, so the download uses the system curl
+  (verification stays on). No document links in the B-Plan layers. Not
+  in the Landkreis Hameln-Pyrmont services.
+- Empty-date placeholders (1899-12-30 / 1900-01-01) are stored as NULL.
 - Lüneburg (03355022): not loaded. The Hansestadt's plans are only in the
   district's TerraWeb viewer (geoportal.lklg.net), entered via a guest
   login and drawn by a session-bound MapServer with HTML popups — no data
