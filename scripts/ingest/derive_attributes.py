@@ -43,7 +43,7 @@ TILES = Path(__file__).parent / "out" / "tiles"
 ATTRS = Path(__file__).parent / "out" / "attrs"
 
 # Länder whose LoD2 is complete; others get null building fields.
-LOD2_COMPLETE = {"01", "02", "03", "04", "05", "06", "07", "08", "11", "12", "13", "14", "15"}
+LOD2_COMPLETE = {"01", "02", "03", "04", "05", "06", "07", "08", "10", "11", "12", "13", "14", "15"}
 
 # VBORIS Nutzungsart -> asset class.
 CLASSES = {

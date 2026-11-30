@@ -88,7 +88,7 @@ a { color: inherit; }
 .rl-sub { color: rgba(31,35,34,0.62); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rl-sub2 { color: rgba(31,35,34,0.62); font-size: 12px; text-align: right; white-space: nowrap; }
 /* A: docked sidebar */
-.rl-a { top: 14px; left: 280px; bottom: 14px; width: 340px; }
+.rl-a { top: 14px; right: 14px; bottom: 14px; width: 370px; }
 .rl-a.min { bottom: auto; }
 .rl-a.min .rl-rows, .rl-a.min .rl-cov { display: none; }
 /* B: bottom sheet — peek strip of cards, expands to a table */
@@ -101,6 +101,21 @@ a { color: inherit; }
 .rl-b.open .rl-row { border: 0; border-bottom: 1px solid rgba(31,35,34,0.07); border-radius: 0; }
 /* C: compact list that pops out into a table */
 .rl-c { top: 14px; left: 280px; width: 320px; max-height: 420px; }
+/* One sidebar, two states: in a result set the Flurstück panel opens in the
+   list's place with a way back and a stepper through the set. */
+@media (min-width: 1001px) {
+  body.rs-mode .legend { right: 398px; }
+  body.rs-mode .panel { width: 330px; }
+}
+body.rs-mode .panel-close { display: none; }
+.rs-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 0 12px; font-size: 12.5px; }
+.rs-nav[hidden] { display: none; }
+.rs-nav button { font: inherit; border: 0; background: none; cursor: pointer; color: var(--accent); padding: 2px 0; }
+.rs-step { display: flex; align-items: center; gap: 6px; color: rgba(31,35,34,0.7); white-space: nowrap; }
+.rs-step button { width: 26px; height: 26px; border: 1px solid var(--rule); border-radius: 50%; color: var(--ink); background: #fff; padding: 0; }
+.rs-step button:disabled { opacity: 0.35; cursor: default; }
+.rl-addr { grid-column: 2 / 4; font-size: 11.5px; color: rgba(31,35,34,0.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-addr:empty { display: none; }
 .rl-tbl-wrap { position: fixed; inset: 40px 60px; z-index: 31; }
 .rl-tbl-wrap[hidden] { display: none; }
 .rl-tbl-box { position: relative; height: 100%; background: #fff; border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
@@ -447,12 +462,6 @@ a { color: inherit; }
     <div class="rl-tbl-scroll"><table class="rl-tbl" id="rlTblT"></table></div>
   </div>
 </div>
-<div class="card rl-proto" id="rlProto" hidden>
-  <span style="color:rgba(31,35,34,0.6)">Prototyp Liste:</span>
-  <button type="button" data-ui="a">A · Seitenleiste</button>
-  <button type="button" data-ui="b">B · Leiste unten</button>
-  <button type="button" data-ui="c">C · Liste + Tabelle</button>
-</div>
 
 <div class="card rs-chip" id="rsChip" hidden role="status">
   <span class="rs-n" id="rsN"></span><span class="rs-q" id="rsQ"></span>
@@ -577,6 +586,10 @@ a { color: inherit; }
 </div>
 
 <aside class="card panel" id="panel" hidden aria-label="Flurstück-Details">
+  <div class="rs-nav" id="rsNav" hidden>
+    <button id="rsBack" type="button">← Zurück zu <span id="rsBackN"></span> Ergebnissen</button>
+    <span class="rs-step" id="rsStep"><button id="rsPrev" type="button" aria-label="Vorheriges Ergebnis">‹</button><span id="rsPos"></span><button id="rsNext" type="button" aria-label="Nächstes Ergebnis">›</button></span>
+  </div>
   <button class="panel-close" id="panelClose" type="button" aria-label="Schließen">×</button>
   <div class="panel-kicker" id="panelKicker">Flurstück</div>
   <h2 class="panel-id" id="panelId"></h2>
@@ -1986,6 +1999,7 @@ a { color: inherit; }
         map.setFilter("parcel-selected", ["==", ["get", "id"], id]);
       }
       panel.hidden = false;
+      rsNavUpdate();
       panelId.textContent = formatId(id);
       panelBody.innerHTML = '<div class="panel-loading">Lade Daten …</div>';
       fetch("/map/api/parcel?id=" + encodeURIComponent(id))
@@ -2136,7 +2150,10 @@ a { color: inherit; }
     var rs = { set: null, bounds: null };
     var rsChip = document.getElementById("rsChip");
     function rsFit() {
-      if (rs.bounds) map.fitBounds(rs.bounds, { padding: { top: 80, bottom: 80, left: 60, right: panel.hidden ? 60 : 400 }, maxZoom: 17, duration: 700 });
+      var wide = window.innerWidth > 1000;
+      var side = wide && (document.body.classList.contains("rs-mode") || !panel.hidden);
+      if (rs.bounds) map.fitBounds(rs.bounds, { padding: { top: 80, bottom: wide ? 80 : Math.round(window.innerHeight * 0.45),
+                                                           left: 60, right: side ? 410 : 60 }, maxZoom: 17, duration: 700 });
     }
     function rsClear() {
       rs.set = null; rs.bounds = null;
@@ -2197,9 +2214,7 @@ a { color: inherit; }
       document.getElementById("rsN").textContent = set.rows.length + (set.rows.length === 1 ? " Treffer" : " Treffer");
       document.getElementById("rsQ").textContent = set.summary;
       rsChip.title = set.summary + (set.coverage_note ? "\\n\\n" + set.coverage_note : "");
-      var ui = new URL(location.href).searchParams.get("ui");
-      if (ui === "a" || ui === "b" || ui === "c") rlShow(ui);
-      else rsChip.hidden = false;
+      rlShow(window.innerWidth <= 1000 ? "b" : "a");
       rsFit();
     }
 
@@ -2258,14 +2273,93 @@ a { color: inherit; }
         '<span class="rl-loc">' + esc(rlLoc(r)) + "</span>" +
         '<span class="rl-main">' + rlSize(r.size_m2) + "</span>" +
         '<span class="rl-sub">' + esc(crit.join(" · ") || "Flur " + (r.flur || "–")) + "</span>" +
-        '<span class="rl-sub2">' + rlEur(r.est_land_value_eur) + "</span></div>";
+        '<span class="rl-sub2">' + rlEur(r.est_land_value_eur) + "</span>" +
+        '<span class="rl-addr" data-addr="' + esc(r.id) + '">' + esc(addrText(r.id)) + "</span></div>";
     }
     function rlRender() {
       if (!rs.set) return;
       rlRows.innerHTML = rlOrdered().map(rlRowHtml).join("");
       var on = rlRows.querySelector(".rl-row.on");
       if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+      watchAddresses();
     }
+
+    // Nearest address per visible row: reverse geocoding via Photon
+    // (OpenStreetMap), from the browser, only for rows on screen, one at a
+    // time. Street and house number only — never a place or business name.
+    var addr = {}, addrQueue = [], addrBusy = false, addrObs = null;
+    function addrText(id) {
+      var a = addr[id];
+      return a && a.label ? "nächste Adresse (ca. " + a.dist + " m): " + a.label : "";
+    }
+    function watchAddresses() {
+      if (!("IntersectionObserver" in window)) return;
+      if (addrObs) addrObs.disconnect();
+      addrObs = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          var id = e.target.getAttribute("data-id");
+          if (e.isIntersecting && !(id in addr)) { addr[id] = null; addrQueue.push(id); }
+        });
+        addrNext();
+      }, { root: rl.classList.contains("rl-b") && !rl.classList.contains("open") ? rlRows : null });
+      Array.prototype.forEach.call(rlRows.querySelectorAll(".rl-row"), function (el) { addrObs.observe(el); });
+    }
+    function addrNext() {
+      if (addrBusy || !addrQueue.length || !rs.set) return;
+      var id = addrQueue.shift();
+      var r = rs.set.rows.filter(function (x) { return x.id === id; })[0];
+      if (!r || typeof r.lat !== "number") { addrNext(); return; }
+      addrBusy = true;
+      fetch("https://photon.komoot.io/reverse?lat=" + r.lat.toFixed(5) + "&lon=" + r.lng.toFixed(5) + "&lang=de&limit=1&radius=0.2")
+        .then(function (res) { return res.json(); })
+        .then(function (d) {
+          var f = d && d.features && d.features[0], p = f && f.properties;
+          if (p && p.street) {
+            var c = f.geometry.coordinates;
+            var dist = Math.round(Math.hypot((c[0] - r.lng) * 71500, (c[1] - r.lat) * 111200) / 10) * 10;
+            addr[id] = { label: p.street + (p.housenumber ? " " + p.housenumber : "") + (p.postcode ? ", " + p.postcode : ""), dist: Math.max(dist, 10) };
+          } else {
+            addr[id] = { label: "", dist: 0 };
+          }
+          var el = rlRows.querySelector('[data-addr="' + id.replace(/"/g, "") + '"]');
+          if (el) el.textContent = addrText(id);
+        })
+        .catch(function () { addr[id] = { label: "", dist: 0 }; })
+        .then(function () { addrBusy = false; setTimeout(addrNext, 150); });
+    }
+
+    // Two states in one place: opening a parcel hides the list behind it,
+    // closing it (or "Zurück") brings the list back.
+    var rsNav = document.getElementById("rsNav");
+    function rsOrderIds() { return rs.set ? rlOrdered().map(function (x) { return x.r.id; }) : []; }
+    function rsNavUpdate() {
+      var on = document.body.classList.contains("rs-mode") && rs.set;
+      rsNav.hidden = !on;
+      if (!on) return;
+      var ids = rsOrderIds(), i = ids.indexOf(state.selectedId);
+      document.getElementById("rsBackN").textContent = ids.length;
+      document.getElementById("rsStep").hidden = i < 0;
+      document.getElementById("rsStep").style.display = i < 0 ? "none" : "";
+      document.getElementById("rsPos").textContent = (i + 1) + " / " + ids.length;
+      document.getElementById("rsPrev").disabled = i <= 0;
+      document.getElementById("rsNext").disabled = i < 0 || i >= ids.length - 1;
+      if (i >= 0 && rlState.active !== state.selectedId) rlState.active = state.selectedId;
+    }
+    document.getElementById("rsBack").addEventListener("click", function () { closePanel(); });
+    document.getElementById("rsPrev").addEventListener("click", function () {
+      var ids = rsOrderIds(), i = ids.indexOf(state.selectedId);
+      if (i > 0) goToResult(ids[i - 1]);
+    });
+    document.getElementById("rsNext").addEventListener("click", function () {
+      var ids = rsOrderIds(), i = ids.indexOf(state.selectedId);
+      if (i >= 0 && i < ids.length - 1) goToResult(ids[i + 1]);
+    });
+    new MutationObserver(function () {
+      if (!document.body.classList.contains("rs-mode")) return;
+      rl.hidden = !panel.hidden;
+      if (panel.hidden) rlRender();
+      rsNavUpdate();
+    }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     function rlShow(ui) {
       rlState.ui = ui;
       rsChip.hidden = true;
@@ -2287,12 +2381,11 @@ a { color: inherit; }
                (x[0] === "dist" && has("distance_km"));
       }).map(function (x) { return '<option value="' + x[0] + '">' + x[1] + "</option>"; }).join("");
       rlSort.value = rlState.order;
-      rlMore.textContent = ui === "a" ? "Einklappen" : ui === "b" ? "Aufklappen ▲" : "⤢ Tabelle";
-      document.getElementById("rlProto").hidden = false;
-      Array.prototype.forEach.call(document.querySelectorAll("#rlProto button"), function (b) {
-        b.classList.toggle("on", b.getAttribute("data-ui") === ui);
-      });
+      rlMore.textContent = ui === "b" ? "Aufklappen ▲" : "⤢ Tabelle";
+      document.body.classList.add("rs-mode");
+      if (!panel.hidden) rl.hidden = true;  // a parcel is open: the list waits behind it
       rlRender();
+      rsNavUpdate();
     }
     function rlHover(id, from) {
       if (rlState.hl && map.getSource("rs-points")) map.setFeatureState({ source: "rs-points", id: rlState.hl }, { hl: false });
@@ -2311,8 +2404,12 @@ a { color: inherit; }
       if (!r || typeof r.lat !== "number") return;
       rlState.active = id;
       rlRender();
-      map.flyTo({ center: [r.lng, r.lat], zoom: 17, duration: 900,
-                  offset: [window.innerWidth > 1000 && rlState.ui === "a" ? 0 : 0, window.innerWidth <= 1000 ? -120 : 0] });
+      var wide = window.innerWidth > 1000;
+      // Zoom to the parcel's size: a 9 ha site needs z15, a house plot z18.
+      var side = Math.sqrt(r.size_m2 || 1000);
+      var z = Math.max(14, Math.min(18, 18 - Math.log(side / 40) / Math.LN2));
+      map.flyTo({ center: [r.lng, r.lat], zoom: z, duration: 900,
+                  offset: [wide ? -192 : 0, wide ? 0 : -140] });
       map.once("idle", function () { selectParcel(id); });
     }
     rlRows.addEventListener("click", function (e) {
@@ -2327,20 +2424,14 @@ a { color: inherit; }
     rlSort.addEventListener("change", function () { rlState.order = rlSort.value; rlRender(); });
     document.getElementById("rlFit").addEventListener("click", rsFit);
     document.getElementById("rlX").addEventListener("click", function () {
-      rl.hidden = true; document.getElementById("rlProto").hidden = true;
-      document.body.classList.remove("has-rl"); rsClear();
+      rl.hidden = true;
+      document.body.classList.remove("has-rl", "rs-mode");
+      rsClear();
+      rsNavUpdate();
     });
     rlMore.addEventListener("click", function () {
-      if (rlState.ui === "a") { rl.classList.toggle("min"); rlMore.textContent = rl.classList.contains("min") ? "Ausklappen" : "Einklappen"; }
-      else if (rlState.ui === "b") { rl.classList.toggle("open"); rlMore.textContent = rl.classList.contains("open") ? "Zuklappen ▼" : "Aufklappen ▲"; }
+      if (rlState.ui === "b") { rl.classList.toggle("open"); rlMore.textContent = rl.classList.contains("open") ? "Zuklappen ▼" : "Aufklappen ▲"; }
       else rlTable();
-    });
-    Array.prototype.forEach.call(document.querySelectorAll("#rlProto button"), function (b) {
-      b.addEventListener("click", function () {
-        var ui = b.getAttribute("data-ui");
-        var u = new URL(location.href); u.searchParams.set("ui", ui); history.replaceState(null, "", u.toString());
-        rlShow(ui);
-      });
     });
     // C: the whole set as a sortable table.
     var RL_COLS = [

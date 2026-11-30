@@ -24,7 +24,7 @@ const SOURCES: Source[] = [
   { land: "Hessen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Daten verändert", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
   { land: "Rheinland-Pfalz", data: "Flurstücke, Luftbilder, 3D-Gebäude, Bodenrichtwerte 2026 (aus dem offenen BORIS-Kartendienst übernommen)", credit: "©GeoBasis-DE / LVermGeoRP (2026), dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Baden-Württemberg", data: "Flurstücke, Luftbilder, 3D-Gebäude", credit: "Datenquelle: LGL, www.lgl-bw.de", license: "dl-de/by-2.0", licenseUrl: DL_BY },
-  { land: "Saarland", data: "Flurstücke, Luftbilder", credit: "© GeoBasis DE/LVGL-SL 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Saarland", data: "Flurstücke, Luftbilder, 3D-Gebäude (aus dem INSPIRE-Dienst Gebäude 3D, in Kacheln umgerechnet)", credit: "© GeoBasis DE/LVGL-SL 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Berlin", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "Geoportal Berlin", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
   { land: "Brandenburg", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE/LGB", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Mecklenburg-Vorpommern", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE/M-V 2026", license: "CC BY 4.0", licenseUrl: CC_BY },
@@ -86,7 +86,7 @@ ${rows}
   </table>
   </div>
   <p style="margin-top:24px">Grundkarte: OpenFreeMap, © OpenMapTiles, Daten © OpenStreetMap-Mitwirkende.</p>
-  <p>Adresssuche: <a href="https://photon.komoot.io/">Photon</a> (komoot), Daten © OpenStreetMap-Mitwirkende (ODbL). Eingegebene Adressen gehen direkt vom Browser an Photon; Flurstücks-, Gemeinde- und Gemarkungssuche laufen über 1Sense.</p>
+  <p>Adresssuche: <a href="https://photon.komoot.io/">Photon</a> (komoot), Daten © OpenStreetMap-Mitwirkende (ODbL). Eingegebene Adressen gehen direkt vom Browser an Photon; Flurstücks-, Gemeinde- und Gemarkungssuche laufen über 1Sense. In Suchergebnislisten fragt der Browser Photon außerdem nach der nächstgelegenen Adresse der angezeigten Flurstücke (nur Straße, Hausnummer, PLZ; Flurstücke selbst haben keine Adresse).</p>
   <p>Standortebenen: Stromnetz (Leitungen ab 60 kV, Umspannwerke) © OpenStreetMap-Mitwirkende (<a href="https://opendatacommons.org/licenses/odbl/">ODbL</a>), als eigene Ebene getrennt von den Katasterdaten.
   Erzeugungseinheiten ab 1 MW: Datenquelle: Marktstammdatenregister, © Bundesnetzagentur (<a href="${DL_BY}">dl-de/by-2.0</a>); Einheiten ohne Koordinaten im Register sind beim zugehörigen Kraftwerk aus OpenStreetMap oder ungefähr in der Mitte ihrer Gemeinde bzw. ihres Kreises (VG250) eingezeichnet.
   Schutzgebiete © BfN 2026; Wasserschutz- und Überschwemmungsgebiete © WasserBLIcK/BfG und Länder (<a href="${CC_BY}">CC BY 4.0</a>).
