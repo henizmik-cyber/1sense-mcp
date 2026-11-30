@@ -1019,7 +1019,7 @@ body.rs-mode .panel-close { display: none; }
       });
       map.addSource("buildings", {
         type: "vector",
-        url: "pmtiles://" + origin + "/map/tiles/buildings_v2.pmtiles",
+        url: "pmtiles://" + origin + "/map/tiles/buildings_v3.pmtiles",
         attribution: '3D-Gebäude: LoD2 © GeoBasis-DE / Vermessungsverwaltungen der Länder · <a href="/map/quellen">Quellen &amp; Lizenzen</a>'
       });
 
