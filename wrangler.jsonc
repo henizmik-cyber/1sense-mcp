@@ -50,6 +50,11 @@
   // domain; these more specific routes carve /access out of it for this Worker.
   // Daily data-retention clean-up (src/lib/retention.ts), 03:23 UTC.
   "triggers": { "crons": ["23 3 * * *"] },
+  // Public values (secrets go through `wrangler secret put`). Clerk publishable
+  // key: Development instance for now; swap for pk_live_ with the production instance.
+  "vars": {
+    "CLERK_PUBLISHABLE_KEY": "pk_test_c3VyZS1tb2xlLTI2LmNsZXJrLmFjY291bnRzLmRldiQ"
+  },
   "routes": [
     { "pattern": "1sensedata.com/access*", "zone_name": "1sensedata.com" },
     { "pattern": "www.1sensedata.com/access*", "zone_name": "1sensedata.com" },

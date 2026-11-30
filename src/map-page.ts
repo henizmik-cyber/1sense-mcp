@@ -3371,7 +3371,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     function loadClerk() {
       if (clerkLoading) return clerkLoading;
       var fapi = "";
-      try { fapi = atob(CLERK_PK.split("_")[2]).replace(/\$$/, ""); } catch (e) { fapi = ""; }
+      try { fapi = atob(CLERK_PK.split("_")[2]).split("$")[0]; } catch (e) { fapi = ""; }
       if (!/^[a-z0-9.-]+$/i.test(fapi)) return Promise.reject(new Error("bad key"));
       var loadClerkScript = function (src) {
         return new Promise(function (res, rej) {
