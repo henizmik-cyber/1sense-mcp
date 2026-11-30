@@ -1046,9 +1046,14 @@ def add_region_hannover(out: Out) -> list:
 
     # Neustadt a. Rbge.: ArcGIS MapServer, names but no documents.
     src = "Bebauungspläne Stadt Neustadt a. Rbge. (Geoportal hannIT)"
+    seen_kombi = set()
     for key in ("neustadt", "neustadt_extra"):
         for f in json.loads((base / f"{key}.geojson").read_text())["features"]:
             p = f["properties"]
+            kombi = (p.get("KOMBI") or "").replace(" ", "")
+            if key == "neustadt_extra" and kombi in seen_kombi:
+                continue  # layer 1 repeats plans already in the overview layer
+            seen_kombi.add(kombi)
             nr, title = (p.get("NUMMER") or "").strip(), (p.get("NAME") or "").strip()
             zusatz = (p.get("ZUSATZ") or "").strip()
             name = " ".join(x for x in (nr, title) if x) or None
