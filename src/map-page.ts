@@ -246,6 +246,11 @@ a { color: inherit; }
 
 .street-pano { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; margin-top: 4px; background-color: var(--sand-100); background-size: 400% auto; background-repeat: repeat-x; }
 .street-open { display: inline-block; margin-top: 6px; font: inherit; font-size: 12.5px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.street-live { position: relative; margin-top: 4px; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; cursor: grab; touch-action: none; }
+.street-live .street-pano { position: absolute; inset: 0; margin: 0; height: 100%; aspect-ratio: auto; border-radius: 0; }
+.street-live-psv { position: absolute; inset: 0; opacity: 0; transition: opacity .25s; }
+.street-live-psv.on { opacity: 1; }
+.street-enlarge { position: absolute; right: 6px; top: 6px; z-index: 2; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: rgba(255,255,255,0.92); color: var(--ink); cursor: pointer; box-shadow: var(--shadow); }
 .street .street-pic { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 /* In-page street viewer */
 /* Desktop: docked left, the map (with the camera marker) and the parcel
@@ -1954,6 +1959,7 @@ a { color: inherit; }
     var COMPASS = ["Norden", "Nordosten", "Osten", "Südosten", "Süden", "Südwesten", "Westen", "Nordwesten"];
     function dirName(b) { return COMPASS[Math.round(((b % 360) + 360) % 360 / 45) % 8]; }
     function loadStreetImage(p) {
+      dropInlinePano();
       var box = document.getElementById("streetImg");
       // Look at the clicked building when the panel came from one, else at
       // the parcel's centre.
@@ -1986,10 +1992,15 @@ a { color: inherit; }
             // box shows the band around the horizon.
             var f = (((im.bearing - im.heading) / 360 + 0.5) % 1 + 1) % 1;
             var posX = ((4 * f - 0.5) / 3) * 100;
-            pic = '<button type="button" class="street-pic" title="Straßenansicht öffnen"><span class="street-pano" role="img" ' +
+            // The static slice shows at once; the draggable 360° view replaces
+            // it as soon as the viewer has loaded (like a map's street-view preview).
+            pic = '<div class="street-live"><span class="street-pano" role="img" ' +
               'aria-label="360°-Straßenbild, Blick zum ' + what + '" style="background-image:url(&quot;' + url(im.pano) +
-              '&quot;);background-position:' + posX.toFixed(3) + '% 50%"></span></button>';
-            view = "360°-Foto, Blick zum " + what + " (nach " + dirName(im.bearing) + "), " + dist;
+              '&quot;);background-position:' + posX.toFixed(3) + '% 50%"></span><div class="street-live-psv"></div>' +
+              '<button type="button" class="street-enlarge" title="Vergrößern und in der Straße umsehen" aria-label="Vergrößern">' +
+              '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 5V1h4M9 1h4v4M13 9v4H9M5 13H1V9" ' +
+              'fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button></div>';
+            view = "360°-Foto, ziehen zum Umsehen; Blick zum " + what + " (nach " + dirName(im.bearing) + "), " + dist;
           } else {
             pic = '<button type="button" class="street-pic" title="Straßenansicht öffnen"><img src="' + url(im.thumb) +
               '" alt="Straßenbild nahe dem ' + what + '" loading="lazy" referrerpolicy="no-referrer"></button>';
@@ -2006,10 +2017,36 @@ a { color: inherit; }
             '<a href="' + url(im.license_url) + '" target="_blank" rel="noopener">' + esc(licenseName(im.license)) + "</a>.</div>" +
             '<button type="button" class="street-open">' + (im.pic ? "In der Straße umsehen ›" : "Größer ansehen ›") + "</button>";
           var open = function () { openStreetViewer(im, t, what); };
-          box.querySelector(".street-pic").addEventListener("click", open);
+          var flat = box.querySelector(".street-pic");
+          if (flat) flat.addEventListener("click", open);
+          var big = box.querySelector(".street-enlarge");
+          if (big) big.addEventListener("click", open);
+          var live = box.querySelector(".street-live-psv");
+          if (live) inlinePano(live, im);
           box.querySelector(".street-open").addEventListener("click", open);
         })
         .catch(function () { if (document.body.contains(box)) box.remove(); });
+    }
+
+    // Draggable 360° preview inside the parcel panel. One at a time; it is
+    // destroyed when the panel changes or closes (frees its WebGL context).
+    var inlinePsv = null;
+    function dropInlinePano() {
+      if (inlinePsv) { try { inlinePsv.destroy(); } catch (e) { /* already gone */ } inlinePsv = null; }
+    }
+    function inlinePano(el, im) {
+      dropInlinePano();
+      loadPsv().then(function (m) {
+        if (!document.body.contains(el)) return;
+        dropInlinePano();
+        inlinePsv = new m.Viewer({
+          container: el, panorama: svUrl(im.view), sphereCorrection: { pan: -im.heading * RAD },
+          defaultYaw: im.bearing * RAD, defaultPitch: 0, defaultZoomLvl: 0,
+          navbar: false, mousewheel: false, loadingTxt: "", loadingImg: null,
+          touchmoveTwoFingers: false, moveInertia: true
+        });
+        inlinePsv.addEventListener("ready", function () { el.classList.add("on"); }, { once: true });
+      }).catch(function () { /* the static slice stays */ });
     }
 
     // ---- In-page street viewer: look around 360° pictures and walk along
@@ -2437,6 +2474,7 @@ a { color: inherit; }
       if (e.key === "Escape") closePanel();
     });
     function closePanel() {
+      dropInlinePano();
       panel.hidden = true;
       state.selectedId = null;
       state.building = null;
