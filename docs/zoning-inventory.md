@@ -322,6 +322,51 @@ per-Land sections below.
   was found for the city or the Landkreis, and Minonexus has no Peine
   outlines either. Digitizing the overview PDFs would be inventing
   geometry, so Peine stays empty.
+- Source finder: Minonexus' `quelle` column per AGS (e.g. `adapter:nolis_bergen`,
+  `land:NI_ROTENBURG_MRH`) and the Metropolregion Hamburg Masterportal's
+  service list (`https://geodienste.hamburg.de/services-mrh.json`, linked
+  from geoportal.metropolregion.hamburg.de/mrhportal) point to the
+  original municipal/Kreis services. The MRH portal's old Mapbender entry
+  uses a guest login and is not used.
+- Bergen (03351004, Landkreis Celle): NOLIS navigator
+  `https://navigator.stadt-bergen.de` (147, plan PDFs). The rest of
+  Landkreis Celle: Wathlingen/Nienhagen/Adelheidsdorf outlines in
+  Minonexus come from an unnamed source ("land:NI_WATHLINGEN"); no public
+  service found for them or for the other Kreis municipalities → outlines
+  only / none.
+- Verden (Aller) (03361012): ipsyscon MapSolution ArcGIS
+  `https://gis.verden.de/arcgis/rest/services/Bauleitplanung_public/MapServer`
+  layers 1 (341 B-Pläne) + 3 (10 Satzungen/örtliche Bauvorschriften, SO).
+  PDF = `https://gis.verden.de/dokumente/` + URKUNDE (the viewer's own
+  hyperlink config). SACHBEARB/TELEFON/EMAIL never requested.
+- Achim (03361001, Landkreis Verden): same schema,
+  `https://gis.achim.de/arcgis/rest/services/Planauskunft/MapServer` layers
+  1 (376), 5 (11 Satzungen), 13 (6 sonstige). Document URLs are only
+  served by the viewer's per-plan API, which also returns case-worker
+  contacts → not used, no links. Other Landkreis Verden municipalities:
+  no source found.
+- Landkreis Rotenburg (Wümme) (all 57 municipalities incl. Rotenburg
+  03357039): the district's ArcGIS
+  `https://gis.lk-row.de/server/rest/services/Geoportal_BPlaene_LKROW_MRH/MapServer`
+  (layers 7 B-Plan 2,266, 8 Satzung 41, 9 Sonstige 24) returns attributes
+  but empty geometries (REST JSON/GeoJSON and WFS alike). Outlines come
+  from LGV's copy `https://geodienste.hamburg.de/MRH_WFS_Rotenburg`
+  (`mrh_row_bplan`, 2,106, EPSG:25832, older snapshot); PDF link from the
+  district record with the same INTERNALID (2,072 matched), else the MRH
+  copy's link. planart 1000/2000/3000/6000 → BP, 4000/5000/9999/… → SO.
+  ~225 newer district records have no outline anywhere public.
+- Landkreis Harburg (all municipalities): ArcGIS
+  `https://gis.itk-harburg.de/arcgis/rest/services/WMS/LKHarburg_Bebauungsplan/MapServer/0`
+  (2,322; NAME, STADT, PLANART, RECHTSKRAFT, PLANZEICHNUNG = Kreis PDF or
+  Seevetal plan page). XPlanung PLANART 9999/7000/4xxx/5000/8000 → SO.
+- Landkreis Lüchow-Dannenberg: ArcGIS
+  `https://arcgis.luechow-dannenberg.de/arcgis/rest/services/WMS/BauleitplanungDAN_wms/MapServer`
+  layers 0 (627; 611 B-Pläne + 16 städtebauliche Verträge as SO) and 1
+  (119 Satzungen, SO). Link = plan scan (JPG) else text PDF; "Dummie"
+  placeholders dropped.
+- Landkreis Helmstedt (Kreis municipalities, not Stadt Helmstedt):
+  ipsyscon hosting `https://hosting.ipsyscon.de/arcgis/rest/services/LK_Helmstedt/LK_HE_Planauskunft/MapServer/1`
+  (868). URKUNDE paths have no public base URL found → no links.
 - Gifhorn (03151009): Minonexus outlines only (286, source "stadt:GIFHORN",
   no name/number/document). The city lists plan PDFs per Ortsteil on
   stadt-gifhorn.de but publishes no geodata service; gis.gifhorn.de is a

@@ -407,6 +407,7 @@ def dl_ni(out: Path, resume: bool) -> None:
     dl_cities_ni_6(out, resume)
     dl_cities_ni_7(out, resume)
     dl_cities_ni_8(out, resume)
+    dl_cities_ni_9(out, resume)
 
 
 LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
@@ -455,6 +456,7 @@ REGION_NOLIS = {
     # Landkreis Stade navigator: Hansestadt Stade (and Buxtehude, which the
     # ingest takes from the Landkreis layer instead).
     "stade": "https://navigator.landkreis-stade.de",
+    "bergen": "https://navigator.stadt-bergen.de",  # Stadt Bergen, Landkreis Celle
 }
 SEELZE_WFS = "https://geodata.o-sp.de/service/seelze.cgi"  # o-sp.de/seelze/opendata, dl-de/by-2.0
 LAATZEN_LIST = "https://www.laatzen.de/de/mod/4,91,1191/ajax/1/objectList/"
@@ -958,6 +960,78 @@ def dl_cities_ni_8(out: Path, resume: bool) -> None:
             raise SystemExit(f"landkreis leer: incomplete answer {str(got)[:200]}")
         path.write_text(json.dumps(got, ensure_ascii=False))
         print(f"  landkreis leer: {len(got.get('features') or [])}")
+
+
+# MapSolution/ipsyscon "Planauskunft" schema (PLAN_NR, PLANNAME, FASSUNG,
+# STAND, INKRAFT, URKUNDE, PLANART, GEMEINDE); SACHBEARB/TELEFON/EMAIL are
+# never requested.
+MAPSOL_FIELDS = "OBJECTID,PLAN_NR,PLANNAME,FASSUNG,STAND,INKRAFT,URKUNDE,PLANART,GEMEINDE"
+NI9_ARCGIS = {
+    # name: [(layer url, fields, kind)]
+    "verden": [("https://gis.verden.de/arcgis/rest/services/Bauleitplanung_public/MapServer/1",
+                MAPSOL_FIELDS, "bplan"),
+               ("https://gis.verden.de/arcgis/rest/services/Bauleitplanung_public/MapServer/3",
+                MAPSOL_FIELDS, "satzung")],
+    "achim": [("https://gis.achim.de/arcgis/rest/services/Planauskunft/MapServer/1",
+               MAPSOL_FIELDS, "bplan"),
+              ("https://gis.achim.de/arcgis/rest/services/Planauskunft/MapServer/5",
+               MAPSOL_FIELDS, "satzung"),
+              ("https://gis.achim.de/arcgis/rest/services/Planauskunft/MapServer/13",
+               MAPSOL_FIELDS, "sonstige")],
+    "lkhelmstedt": [("https://hosting.ipsyscon.de/arcgis/rest/services/LK_Helmstedt/"
+                     "LK_HE_Planauskunft/MapServer/1", MAPSOL_FIELDS, "bplan")],
+    # Landkreis Rotenburg (Wümme), MRH geoportal source; KONTAKT is a municipal
+    # web page, not requested anyway.
+    "lkrow": [(f"https://gis.lk-row.de/server/rest/services/Geoportal_BPlaene_LKROW_MRH/MapServer/{n}",
+               "OBJECTID,NAME,NUMMER,AENDERUNG,PLANART,GKZ,STADT,ORTSTEIL,INTERNALID,RECHTSURL_I,"
+               "RECHTSDATUM",
+               kind) for n, kind in ((7, "bplan"), (8, "satzung"), (9, "sonstige"))],
+    "lkharburg": [("https://gis.itk-harburg.de/arcgis/rest/services/WMS/LKHarburg_Bebauungsplan/MapServer/0",
+                   "OBJECTID,NAME,STADT,PLANART,RECHTSKRAFT,PLANZEICHNUNG", "bplan")],
+    "lkdan": [("https://arcgis.luechow-dannenberg.de/arcgis/rest/services/WMS/BauleitplanungDAN_wms/MapServer/0",
+               "OBJECTID,BPlan_Nr,PlanName,Inkraft,Plan_Typ,Gemeinde,HLin_Pln,HLin_Txt", "bplan"),
+              ("https://arcgis.luechow-dannenberg.de/arcgis/rest/services/WMS/BauleitplanungDAN_wms/MapServer/1",
+               "OBJECTID,AZ,SatzNam,Satztyp,Fassung,Gemeinde,HLin_Pln,HLin_Txt,Inkraft", "satzung")],
+}
+
+
+def dl_cities_ni_9(out: Path, resume: bool) -> None:
+    """Verden, Achim (Landkreis Verden), Landkreis Rotenburg (Wümme),
+    Landkreis Harburg, Landkreis Lüchow-Dannenberg and Landkreis Helmstedt —
+    all public ArcGIS MapServers (the Rotenburg, Harburg and
+    Lüchow-Dannenberg ones are the sources listed in the Metropolregion
+    Hamburg geoportal). Stadt Bergen (Landkreis Celle) is a NOLIS navigator
+    (REGION_NOLIS)."""
+    for name, layers in NI9_ARCGIS.items():
+        path = out / f"{name}.json"
+        if resume and path.exists():
+            continue
+        got = {}
+        for url, fields, kind in layers:
+            got.setdefault(kind, []).extend(_arcgis_all(url, fields, "OBJECTID"))
+        path.write_text(json.dumps(got, ensure_ascii=False))
+        print(f"  {name}:", {k: len(v) for k, v in got.items()})
+    # Landkreis Rotenburg's own MapServer/WFS withhold coordinates (empty
+    # geometries), so the outlines come from LGV's MRH WFS copy (EPSG:25832);
+    # the district attributes above supply current PDF links by internal id.
+    path = out / "lkrow_mrh.geojson"
+    if not (resume and path.exists()):
+        feats, start = [], 0
+        while True:
+            params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                      "TYPENAMES": "mrh_row_bplan", "COUNT": "1000", "STARTINDEX": str(start),
+                      "OUTPUTFORMAT": "application/geo+json"}
+            batch = json.loads(fetch(MRH_ROW_WFS + "?" + urllib.parse.urlencode(params)))["features"]
+            feats += batch
+            if len(batch) < 1000:
+                break
+            start += 1000
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  lkrow (MRH WFS): {len(feats)}")
+
+
+MRH_ROW_WFS = "https://geodienste.hamburg.de/MRH_WFS_Rotenburg"
 
 
 def dl_cities_ni(out: Path, resume: bool) -> None:

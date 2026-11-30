@@ -1127,7 +1127,8 @@ def add_more_ni(out: Out) -> list:
     nolis = {"wedemark": ("Wedemark", "03241019"), "wunstorf": ("Wunstorf", "03241021"),
              "gehrden": ("Gehrden", "03241006"), "springe": ("Springe", "03241017"),
              "sehnde": ("Sehnde", "03241016"), "ronnenberg": ("Ronnenberg", "03241014"),
-             "stade": ("Stade", "03359038"), "buxtehude": ("Buxtehude", "03359010")}
+             "stade": ("Stade", "03359038"), "buxtehude": ("Buxtehude", "03359010"),
+             "bergen": ("Bergen", "03351004")}
     nolis_file = {"buxtehude": "stade"}  # Buxtehude's records are in the Stade navigator
     bux_start = bux_end = 0
     for key, (muni, ags) in nolis.items():
@@ -1579,6 +1580,93 @@ def add_more_ni(out: Out) -> list:
             plan_type="BP" if art in ("B", "VB", "V+E", "BI", "BQ", "BE") else "SO",
             name=name, municipality=lkleer_muni.get(gem, gem) or None,
             link=_clean_url((p.get("URKUNDE") or "").strip()), source=src)
+
+    def muni_name(v):
+        return re.sub(r",\s*(Stadt|Flecken|Gemeinde|Hansestadt)\s*$", "", (v or "").strip()) or None
+
+    # MapSolution/ipsyscon Planauskunft schema: Verden (PDF under
+    # gis.verden.de/dokumente/), Achim and Landkreis Helmstedt (their
+    # document links are served only through the viewer's per-plan API,
+    # which also returns case-worker contacts — not used, so no link).
+    mapsol = (("verden", "Bauleitplanung Stadt Verden (Aller)", "https://gis.verden.de/dokumente/"),
+              ("achim", "Planauskunft Stadt Achim", None),
+              ("lkhelmstedt", "Planauskunft Landkreis Helmstedt", None))
+    for key, src, docbase in mapsol:
+        data = json.loads((base / f"{key}.json").read_text())
+        for kind, feats in data.items():
+            for f in feats:
+                p = f["properties"]
+                nr, title = (p.get("PLAN_NR") or "").strip(), (p.get("PLANNAME") or "").strip()
+                name = title if nr == title else " ".join(x for x in (nr, title) if x) or None
+                fass = (p.get("FASSUNG") or "").strip()
+                if name and fass and fass not in ("Urschrift", "Ursprung"):
+                    name = f"{name}, {fass}"
+                urk = (p.get("URKUNDE") or "").strip().replace("\\", "/")
+                add(f"{key}-{kind}-{p.get('OBJECTID')}",
+                    safe_shape(f["geometry"]) if f.get("geometry") else None,
+                    plan_type="BP" if kind == "bplan" else "SO", name=name,
+                    municipality=muni_name(p.get("GEMEINDE")),
+                    status=(p.get("STAND") or "").strip() or None,
+                    stichtag=_past_date(ms_date(p.get("INKRAFT"))),
+                    link=_clean_url(docbase + urk) if docbase and urk else None, source=src)
+
+    # Landkreis Rotenburg (Wümme): outlines from LGV's MRH WFS copy (the
+    # district's services withhold coordinates); PDF link from the district's
+    # current record with the same internal id, else the MRH copy's link.
+    src = "Bebauungspläne Landkreis Rotenburg (Wümme) (Geoportal Metropolregion Hamburg)"
+    dist = json.loads((base / "lkrow.json").read_text())
+    by_id = {r["properties"].get("INTERNALID"): r["properties"] for v in dist.values() for r in v}
+    row_bp = {1000, 2000, 3000, 3100, 6000, 10000, 10001, 10002}
+    for f in json.loads((base / "lkrow_mrh.geojson").read_text())["features"]:
+        p = f["properties"]
+        d = by_id.get(p.get("internalid")) or {}
+        nr, title = (p.get("nummer") or "").strip(), (p.get("name") or "").strip()
+        name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+        g = safe_shape(f["geometry"]) if f.get("geometry") else None
+        add(f"lkrow-{p.get('internalid') or f.get('id')}", to4326(g) if g is not None else None,
+            plan_type="BP" if p.get("planart") in row_bp else "SO", name=name,
+            municipality=(p.get("stadt") or "").strip() or None,
+            stichtag=_past_date(p.get("rechtsdatu")),
+            link=_clean_url(d.get("RECHTSURL_I")) or _clean_url(p.get("internet")), source=src)
+
+    # Landkreis Harburg: Kreis ArcGIS (MRH source). PLANART follows the
+    # XPlanung codes; 9999/7000/4xxx/5000/8000 (sonstige, örtliche
+    # Bauvorschriften, Satzungen) are SO, -1 (not set) stays BP as the layer
+    # is the B-Plan layer. Link = Planzeichnung (Kreis PDF or municipal page).
+    src = "Bebauungspläne Landkreis Harburg"
+    hb_so = {9999, 7000, 4000, 4002, 40000, 40001, 40002, 5000, 8000}
+    for f in json.loads((base / "lkharburg.json").read_text())["bplan"]:
+        p = f["properties"]
+        add(f"lkharburg-{p.get('OBJECTID')}",
+            safe_shape(f["geometry"]) if f.get("geometry") else None,
+            plan_type="SO" if p.get("PLANART") in hb_so else "BP",
+            name=(p.get("NAME") or "").strip() or None, municipality=muni_name(p.get("STADT")),
+            stichtag=_past_date(ms_date(p.get("RECHTSKRAFT"))),
+            link=_clean_url((p.get("PLANZEICHNUNG") or "").strip()), source=src)
+
+    # Landkreis Lüchow-Dannenberg: Kreis ArcGIS (MRH source); link = plan
+    # scan, else the text PDF; "Dummie" placeholders dropped.
+    src = "Bauleitplanung Landkreis Lüchow-Dannenberg"
+    dn = json.loads((base / "lkdan.json").read_text())
+    for kind, feats in dn.items():
+        for f in feats:
+            p = f["properties"]
+            if kind == "bplan":
+                nr, title = (p.get("BPlan_Nr") or "").strip(), (p.get("PlanName") or "").strip()
+                name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+                is_bp = (p.get("Plan_Typ") or "") == "Bebauungsplan"
+            else:
+                name = " ".join(x for x in ((p.get("Satztyp") or "").strip(),
+                                            (p.get("SatzNam") or "").strip().replace("_", " ")) if x) or None
+                is_bp = False
+            docs = [p.get("HLin_Pln"), p.get("HLin_Txt")]
+            link = next((u for u in (_clean_url((x or "").strip()) for x in docs
+                                     if x and "Dummie" not in x) if u), None)
+            add(f"lkdan-{kind}-{p.get('OBJECTID')}",
+                safe_shape(f["geometry"]) if f.get("geometry") else None,
+                plan_type="BP" if is_bp else "SO", name=name,
+                municipality=muni_name(p.get("Gemeinde")),
+                stichtag=_past_date(ms_date(p.get("Inkraft"))), link=link, source=src)
     print(f"  NI: {len(geoms)} plans from further Region-Hannover towns and cities")
     return geoms
 
