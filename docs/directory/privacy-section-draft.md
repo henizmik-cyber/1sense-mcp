@@ -1,6 +1,7 @@
 # Draft: privacy-policy section for the connector and the map
 
-**Status: draft for Benjamin — not published.** The current policy at
+**Status: final draft for Benjamin's sign-off — not published.** Retention
+periods as decided (7 days / 90 days); the daily deletion job is live. The current policy at
 https://1sensedata.com/privacy covers the pre-launch website only. The directory
 requires a privacy policy URL and rejects incomplete policies, and the connector
 and the map process data that the policy does not mention yet. The policy is the
@@ -53,10 +54,11 @@ These providers receive your IP address and the request as technically
 necessary to deliver the content. Legal basis: Art. 6 (1) (f) GDPR. The map sets
 no cookies and stores nothing in your browser.
 
-**Retention.** Result sets: no longer served after 90 days and then deleted in a
-regular clean-up. Rate-limit counters
-and the tool-call log: [Benjamin: fix a period, e.g. 30 / 90 days — both are
-currently kept without automatic deletion; tell me the period and I add the
-clean-up]. Early-access requests: as above.
+**Retention.** Daily automatic deletion:
+- rate-limit counters (hashed address per day): after **7 days**;
+- tool-call log: after **90 days**;
+- search result sets: after **90 days**.
+
+Early-access requests: as described above.
 
 **Contact** for this service: bl@1sensedata.com (data protection: info@1sensedata.com).

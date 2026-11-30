@@ -8,18 +8,16 @@ managing-your-listing.
 
 ## Before you open the portal
 
-1. **Privacy policy — needs your action.** https://1sensedata.com/privacy covers
-   only the pre-launch website, not the connector or the map. Anthropic rejects
-   incomplete policies. Review `privacy-section-draft.md` (factual description of
-   what the connector and map process), fill in the two retention periods, and
-   add it to the policy on the landing site. I don't touch the landing site.
-2. **Decide on `request_access`.** All tools have a title; 7 are marked
-   read-only. `request_access` records an email + use case, so it is marked
-   *not read-only, not destructive*. The review criteria say every tool needs
-   "readOnlyHint: true or destructiveHint: true". If the portal flags it, the
-   choices are: mark it `destructiveHint: true` (inaccurate — it deletes
-   nothing), or remove the tool and point users to 1sensedata.com/access. Tell me
-   which and I change it.
+1. **Privacy policy — needs your sign-off.** https://1sensedata.com/privacy
+   covers only the pre-launch website, not the connector or the map, and
+   Anthropic rejects incomplete policies. `privacy-section-draft.md` is the
+   final draft (retention as decided: rate-limit counters 7 days, tool-call log
+   90 days, result sets 90 days — the daily deletion job is live since
+   2026-11-30). After your approval it goes onto the landing site's policy; I
+   don't touch the landing site.
+2. **`request_access` stays as it is** (truthfully: not read-only, not
+   destructive). Only if the portal actually rejects it: remove the tool and
+   point users to 1sensedata.com/access. Never mark it destructive.
 
 ## What to paste / upload where
 

@@ -8,6 +8,7 @@ import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
 import { sourcesPage } from "./sources-page.js";
 import { docsPage } from "./docs-page.js";
+import { runRetention } from "./lib/retention.js";
 import { SERVER_ICON_PNG } from "./apps/server-icon.js";
 import { handleParcelApi, handlePlacesApi, handleResultsApi, handleSearchApi, handleStreetPicApi, handleStreetViewApi, handleTileRequest } from "./map-api.js";
 
@@ -117,6 +118,15 @@ export default {
       return withCors(route(request, env, ctx, url));
     }
     return route(request, env, ctx, url);
+  },
+
+  /** Daily retention clean-up (see lib/retention.ts and the privacy policy). */
+  scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(
+      runRetention(env.DB)
+        .then((n) => console.log(JSON.stringify({ event: "retention", ...n })))
+        .catch((e) => console.error(JSON.stringify({ event: "retention_error", message: String(e) }))),
+    );
   },
 } satisfies ExportedHandler<Env>;
 

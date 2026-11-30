@@ -128,14 +128,7 @@ export async function storeResultSet(
     .bind(id, created, expires, set.source, JSON.stringify(set.criteria), describeCriteria(set.criteria),
           set.coverage_note, JSON.stringify(set.rows))
     .run();
-  // Opportunistic clean-up of expired sets (bounded, roughly every 50th insert).
-  if (Math.random() < 0.02) {
-    await db
-      .prepare("DELETE FROM result_sets WHERE id IN (SELECT id FROM result_sets WHERE expires_at < ? LIMIT 200)")
-      .bind(created)
-      .run()
-      .catch(() => undefined);
-  }
+  // Expired sets are deleted by the daily retention job (lib/retention.ts).
   return id;
 }
 

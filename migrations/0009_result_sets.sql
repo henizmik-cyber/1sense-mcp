@@ -2,7 +2,7 @@
 -- under an unguessable short id, so a chat search can hand its results to
 -- the map (https://1sensedata.com/map?s=<id>) and the link can be shared.
 -- Rows hold open parcel facts only (no owner data). Expired sets are
--- deleted opportunistically on insert.
+-- deleted by the daily retention job (src/lib/retention.ts).
 CREATE TABLE IF NOT EXISTS result_sets (
   id TEXT PRIMARY KEY,
   created_at INTEGER NOT NULL,

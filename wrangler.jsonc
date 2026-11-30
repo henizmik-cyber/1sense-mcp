@@ -48,6 +48,8 @@
   "r2_buckets": [{ "binding": "GEO", "bucket_name": "onesense-geo" }],
   // The landing site (a separate Worker) owns 1sensedata.com via a custom
   // domain; these more specific routes carve /access out of it for this Worker.
+  // Daily data-retention clean-up (src/lib/retention.ts), 03:23 UTC.
+  "triggers": { "crons": ["23 3 * * *"] },
   "routes": [
     { "pattern": "1sensedata.com/access*", "zone_name": "1sensedata.com" },
     { "pattern": "www.1sensedata.com/access*", "zone_name": "1sensedata.com" },
