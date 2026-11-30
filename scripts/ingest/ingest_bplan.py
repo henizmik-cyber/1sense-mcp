@@ -1475,6 +1475,98 @@ def add_more_ni(out: Out) -> list:
             status=status, stichtag=_past_date(p.get("rdate")),
             link=_clean_url(f"https://www.o-sp.de/delmenhorst/plan?pid={p.get('id')}&L1=2"),
             source=src)
+
+    # Nordhorn: city ArcGIS MapServer (B-Pläne; Satzungen and other plans
+    # as SO). Link = plan scan (TIFF), else the Begründung PDF.
+    src = "Bebauungspläne & sonstige Satzungsgebiete Stadt Nordhorn"
+    nh = json.loads((base / "nordhorn.json").read_text())
+    for key in ("bplan", "satzung", "sonstige"):
+        for f in nh.get(key) or []:
+            p = f["properties"]
+            nr = (p.get("PLAN_NR") or "").strip().replace("_", " ")
+            title = (p.get("PLANNAME") or "").strip()
+            name = " ".join(x for x in (nr, title) if x) or None
+            fass = (p.get("FASSUNG") or "").strip()
+            if name and fass and fass != "Urschrift":
+                name = f"{name}, {fass}"
+            docs = ([p.get("Doc_Plan_1"), p.get("Doc_Begr_1")] if key == "bplan"
+                    else [p.get("Dokument")])
+            link = next((u for u in (_clean_url((x or "").strip()) for x in docs) if u), None)
+            add(f"nordhorn-{key}-{p.get('OBJECTID')}",
+                safe_shape(f["geometry"]) if f.get("geometry") else None,
+                plan_type="BP" if key == "bplan" else "SO", name=name, municipality="Nordhorn",
+                status=(p.get("STAND") or "").strip() or None,
+                stichtag=_past_date(ms_date(p.get("INKRAFT"))), link=link, source=src)
+
+    # Wilhelmshaven: QGIS Server GetFeatureInfo (WKT, EPSG:25832). Name
+    # BP<nr>_<UR|nAE|nvAE>: Urschrift, n-te (vereinfachte) Änderung.
+    src = "Bebauungspläne Stadt Wilhelmshaven"
+    for r in json.loads((base / "wilhelmshaven.json").read_text()):
+        m = re.fullmatch(r"BP0*([0-9]+[A-Z]?)_(UR|(\d+)(v?)AE)", (r.get("Name") or "").strip())
+        nr = m[1] if m else (r.get("BPlannummer") or "").strip()
+        title = (r.get("Bezeichnung") or "").strip()
+        title = "" if title == "NULL" else title
+        name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+        if name and m and m[3]:
+            name = f"{name}, {m[3]}. {'vereinfachte ' if m[4] else ''}Änderung"
+        href = re.search(r'href="([^"]+)"', r.get("Plan") or "")
+        link = _clean_url("https://service.wilhelmshaven.de" + href[1]) if href and href[1].startswith("/") else None
+        g = to4326(shapely_wkt.loads(r["geometry"])) if r.get("geometry") else None
+        add(f"wilhelmshaven-{r.get('id')}", g, name=name, municipality="Wilhelmshaven",
+            stichtag=_past_date(de_date(r.get("Rechtkraftsdatum"))), link=link, source=src)
+
+    # Emden: Stadtwerke Emden MapServer — WFS outlines (EPSG:25832) joined
+    # with the WMS popup (plan number, Stadtteil, documents) at download.
+    src = "Bebauungspläne Stadt Emden (Geoportal Emden)"
+    em = json.loads((base / "emden.json").read_text())
+    for pop in em["popups"]:
+        f = em["features"][pop["index"]]
+        g = safe_shape(f["geometry"]) if f.get("geometry") else None
+        nr = (pop.get("number") or "").strip()
+        part = re.sub(r"^\d+\s+", "", (pop.get("stadtteil") or "").strip())
+        name = (f"B-Plan {nr}" + (f" ({part})" if part else "")) if nr else None
+        docs = pop.get("docs") or []
+        link = next((u for u in docs if "_BPlan" in u), docs[0] if docs else None)
+        add(f"emden-{pop['index']}-{nr}", to4326(g) if g is not None else None, name=name,
+            municipality="Emden", link=_clean_url(link), source=src)
+
+    # Lingen (Ems): city ArcGIS Online layer. Link = the city's document
+    # index page for the plan (from the Dokumente HTML snippet).
+    src = "Bauleitplanung Stadt Lingen (Ems)"
+    for f in json.loads((base / "lingen.geojson").read_text())["features"]:
+        p = f["properties"]
+        nr = re.sub(r"^Lin0*", "", (p.get("PLAN_NR") or "").strip())
+        title = (p.get("PLANNAME") or "").strip()
+        name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+        fass = (p.get("FASSUNG") or "").strip()
+        if name and fass and fass != "Urschrift":
+            name = f"{name}, {fass}"
+        href = re.search(r"href='([^']+)'", p.get("Dokumente") or "")
+        add(f"lingen-{p.get('OBJECTID')}",
+            safe_shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Lingen (Ems)", status=(p.get("STAND") or "").strip() or None,
+            stichtag=_past_date(ms_date(p.get("INKRAFT"))),
+            link=_clean_url(href[1]) if href else None, source=src)
+
+    # Landkreis Leer: Bauleitplan-Geltungsbereiche of all member
+    # municipalities (Stadt Leer included). PLANART B/VB/V+E/BI/BQ/BE are
+    # Bebauungspläne; I/A/S/OBV (Innen-/Außenbereichs-, sonstige Satzungen,
+    # örtliche Bauvorschriften) are SO.
+    src = "Bauleitplanung im Landkreis Leer"
+    lkleer_muni = {"Stadt Leer": "Leer (Ostfriesland)", "Stadt Weener": "Weener",
+                   "Stadt Borkum": "Borkum"}
+    for f in json.loads((base / "lkleer.geojson").read_text())["features"]:
+        p = f["properties"]
+        art = (p.get("PLANART") or "").strip()
+        name = (p.get("PLANNAME") or "").strip() or None
+        fass = (p.get("FASSUNG") or "").strip()
+        if name and fass and fass not in ("Urschrift", "1. Ausfertigung"):
+            name = f"{name}, {fass}"
+        gem = (p.get("GEMEINDE") or "").strip()
+        add(f"lkleer-{p.get('FID')}", safe_shape(f["geometry"]) if f.get("geometry") else None,
+            plan_type="BP" if art in ("B", "VB", "V+E", "BI", "BQ", "BE") else "SO",
+            name=name, municipality=lkleer_muni.get(gem, gem) or None,
+            link=_clean_url((p.get("URKUNDE") or "").strip()), source=src)
     print(f"  NI: {len(geoms)} plans from further Region-Hannover towns and cities")
     return geoms
 

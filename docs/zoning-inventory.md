@@ -276,6 +276,47 @@ per-Land sections below.
   none). Link = the plan's o-sp.de page (`plan?pid=<id>&L1=2`), which lists
   the documents. The page's WMS/WFS is mentioned but its URL is not
   published; the inline layer is the same data.
+- Nordhorn (03456015): city ArcGIS MapServer
+  `https://geo.nordhorn.org/server/rest/services/web/BPL/MapServer`, layer 2
+  (523 B-Pläne incl. Änderungen; PLAN_NR, PLANNAME, FASSUNG, STAND,
+  INKRAFT), layers 3+4 (11 other Satzungen/Stadtumbausatzungen, plan_type
+  SO). Link = Doc_Plan_1 (plan scan, mostly TIFF), else Doc_Begr_1 PDF.
+  SACHBEARB/TELEFON/EMAIL and the I_* contact fields are never requested.
+  Layer 5 (planned amendments, label only) not loaded. No license stated.
+- Wilhelmshaven (03405000): QGIS Server, WMS only
+  (`https://service.wilhelmshaven.de/maps/wms/WHV_Bebauungsplaene_public`,
+  the city's QWC2 viewer). GetFeatureInfo `text/xml` (GeoJSON not offered)
+  with `FILTER=geltungsbereiche:"fid" > 0` and `WITH_GEOMETRY=true` returns
+  all 440 Geltungsbereiche (Urschriften + Änderungen) as WKT, EPSG:25832.
+  Name decoded from `BP<nr>_<UR|nAE|nvAE>` + Bezeichnung; Rechtkraftsdatum;
+  Plan-PDF = `https://service.wilhelmshaven.de` + the popup's relative
+  href (399 of 440). No status field (the layer shows plans in force).
+- Emden (03402000): Stadtwerke Emden MapServer
+  `https://gis.stadtwerke-emden.de/services/bplan` (Geoportal Emden). WFS
+  `ms:BPLAN_GRENZEN` has outlines only (352, no attributes); the WMS
+  GetFeatureInfo HTML popup has plan number, Stadtteil and document links.
+  Each outline is queried at an interior point; the GML answer (same order,
+  with bboxes) identifies its popup card. Outlines stored twice (plan +
+  amendment with one boundary) are assigned in data order when counts
+  agree → all 352 matched. Link = the `_BPlan` PDF on geoportal-emden.de.
+  No dates or status in the popup.
+- Lingen (Ems) (03454032): ArcGIS Online FeatureServer
+  `https://services-eu1.arcgis.com/mXFxBdDVD5n9z0Wr/arcgis/rest/services/Bebauungspläne_Layer/FeatureServer/0`
+  (705; PLAN_NR `Lin<nr>`, PLANNAME, FASSUNG, STAND, INKRAFT). Link = the
+  city's document index page (`geodaten.lingen.de/Dokumente/index.php?…`)
+  from the Dokumente snippet. SACHBEARB/TELEFON/EMAIL never requested.
+- Landkreis Leer (all 19 member municipalities, incl. Stadt Leer with 317
+  records): ArcGIS MapServer
+  `https://gis.lkleer.de/arcgis/rest/services/www_Bauleitplanung/MapServer/0`
+  (2,414; no pagination, maxRecordCount 10,000, so one request).
+  PLANNAME, GEMEINDE, FASSUNG, URKUNDE (scan PDF on gis.lkleer.de), PLANART:
+  B/VB/V+E/BI/BQ/BE → BP; I/A/S/OBV → SO. No dates or status.
+  SACHBEARB/TELEFON never requested.
+- Peine (03157006): not loaded. The city publishes its plans only as PDF
+  documents and overview-map PDFs on peine.de; no WMS/WFS/ArcGIS service
+  was found for the city or the Landkreis, and Minonexus has no Peine
+  outlines either. Digitizing the overview PDFs would be inventing
+  geometry, so Peine stays empty.
 - Empty-date placeholders (1899-12-30 / 1900-01-01) are stored as NULL.
 - Lüneburg (03355022): not loaded. The Hansestadt's plans are only in the
   district's TerraWeb viewer (geoportal.lklg.net), entered via a guest

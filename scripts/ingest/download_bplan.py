@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -404,6 +405,8 @@ def dl_ni(out: Path, resume: bool) -> None:
     dl_cities_ni_4(out, resume)
     dl_cities_ni_5(out, resume)
     dl_cities_ni_6(out, resume)
+    dl_cities_ni_7(out, resume)
+    dl_cities_ni_8(out, resume)
 
 
 LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
@@ -830,6 +833,131 @@ def dl_cities_ni_6(out: Path, resume: bool) -> None:
         path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
                                    ensure_ascii=False))
         print(f"  delmenhorst: {len(feats)}")
+
+
+NORDHORN_MS = "https://geo.nordhorn.org/server/rest/services/web/BPL/MapServer"
+WHV_WMS = "https://service.wilhelmshaven.de/maps/wms/WHV_Bebauungsplaene_public"
+EMDEN_OWS = "https://gis.stadtwerke-emden.de/services/bplan"  # MapServer, Stadtwerke Emden GIS
+
+
+def _emden_popups(feats: list) -> list:
+    """Emden's WFS has outlines only; number, Stadtteil and documents are in
+    the WMS GetFeatureInfo HTML popup. Each outline is queried at an interior
+    point; the GML answer (same order, with each hit's bbox) says which popup
+    card belongs to this outline. Outlines stored twice (a plan and its
+    amendment with one boundary) give several hits with the same bbox; they
+    are assigned in data order when the counts agree. Anything else stays
+    unmatched."""
+    from shapely.geometry import shape
+    shapes = [shape(f["geometry"]) for f in feats]
+    seen_bounds: dict = {}
+    rows = []
+    for i, g in enumerate(shapes):
+        own_key = tuple(round(v, 1) for v in g.bounds)
+        occurrence = seen_bounds.get(own_key, 0)
+        seen_bounds[own_key] = occurrence + 1
+        twins = sum(1 for s in shapes if tuple(round(v, 1) for v in s.bounds) == own_key)
+        pt = g.representative_point()
+        bbox = f"{pt.x - 5},{pt.y - 5},{pt.x + 5},{pt.y + 5}"
+        base = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetFeatureInfo",
+                "LAYERS": "BPLAN_GRENZEN", "QUERY_LAYERS": "BPLAN_GRENZEN", "STYLES": "",
+                "CRS": "EPSG:25832", "BBOX": bbox, "WIDTH": "11", "HEIGHT": "11",
+                "I": "5", "J": "5", "FEATURE_COUNT": "20"}
+        gml = fetch(EMDEN_OWS + "?" + urllib.parse.urlencode(
+            {**base, "INFO_FORMAT": "application/vnd.ogc.gml"})).decode("utf-8", "replace")
+        page = fetch(EMDEN_OWS + "?" + urllib.parse.urlencode(
+            {**base, "INFO_FORMAT": "text/html"})).decode("utf-8", "replace")
+        boxes = [tuple(round(float(v), 1) for v in re.split(r"[ ,]", m.strip()))
+                 for m in re.findall(r"<gml:coordinates>([^<]+)</gml:coordinates>", gml)]
+        cards = page.split('<div class="bplan-card">')[1:]
+        hit = [k for k, b in enumerate(boxes) if b == own_key]
+        rec = {"index": i}
+        if len(cards) == len(boxes) and hit and len(hit) == twins:
+            card = cards[hit[occurrence]]
+            vals = re.findall(r'<div class="info-label">([^<]+)</div>\s*<div class="info-value">\s*([^<]*?)\s*</div>',
+                              card)
+            info = {k.strip(): v.strip() for k, v in vals}
+            rec.update({"number": info.get("B-Plan"), "stadtteil": info.get("Stadtteil"),
+                        "docs": re.findall(r'href="(https://geoportal-emden\.de/download/[^"]+)"',
+                                           card)})
+        rows.append(rec)
+        time.sleep(0.2)
+    return rows
+
+
+def dl_cities_ni_7(out: Path, resume: bool) -> None:
+    """Emden (Stadtwerke Emden MapServer: WFS outlines + WMS popups),
+    Wilhelmshaven (QGIS Server WMS only: GetFeatureInfo text/xml with FILTER
+    and WITH_GEOMETRY, WKT in EPSG:25832) and Nordhorn (city ArcGIS
+    MapServer; contact fields are never requested)."""
+    path = out / "nordhorn.json"
+    if not (resume and path.exists()):
+        layers = {
+            "bplan": _arcgis_all(NORDHORN_MS + "/2", "OBJECTID,PLAN_NR,PLANNAME,STAND,FASSUNG,"
+                                 "INKRAFT,Doc_Plan_1,Doc_Begr_1", "OBJECTID"),
+            "satzung": _arcgis_all(NORDHORN_MS + "/3", "OBJECTID,PLAN_NR,PLANNAME,STAND,FASSUNG,"
+                                   "INKRAFT,Dokument", "OBJECTID"),
+            "sonstige": _arcgis_all(NORDHORN_MS + "/4", "OBJECTID,PLAN_NR,PLANNAME,STAND,FASSUNG,"
+                                    "INKRAFT,Dokument", "OBJECTID"),
+        }
+        path.write_text(json.dumps(layers, ensure_ascii=False))
+        print("  nordhorn:", {k: len(v) for k, v in layers.items()})
+    path = out / "wilhelmshaven.json"
+    if not (resume and path.exists()):
+        lyr = "geltungsbereiche"
+        params = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetFeatureInfo",
+                  "LAYERS": lyr, "QUERY_LAYERS": lyr, "CRS": "EPSG:25832",
+                  "BBOX": "428050,5928770,450680,5943980", "WIDTH": "900", "HEIGHT": "900",
+                  "FILTER": f'{lyr}:"fid" > 0', "FEATURE_COUNT": "5000",
+                  "INFO_FORMAT": "text/xml", "WITH_GEOMETRY": "true"}
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(fetch(WHV_WMS + "?" + urllib.parse.urlencode(params)))
+        keep = ("Name", "BPlannummer", "Änderung", "Plan", "Bezeichnung", "Rechtkraftsdatum",
+                "geometry")
+        rows = []
+        for feat in root.iter("Feature"):
+            attrs = {a.get("name"): a.get("value") for a in feat.iter("Attribute")}
+            rows.append({"id": feat.get("id"), **{k: attrs.get(k) for k in keep}})
+        path.write_text(json.dumps(rows, ensure_ascii=False))
+        print(f"  wilhelmshaven: {len(rows)}")
+    path = out / "emden.json"
+    if not (resume and path.exists()):
+        params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                  "TYPENAMES": "ms:BPLAN_GRENZEN",
+                  "OUTPUTFORMAT": "application/json; subtype=geojson; charset=utf-8"}
+        feats = json.loads(fetch(EMDEN_OWS + "?" + urllib.parse.urlencode(params)))["features"]
+        popups = _emden_popups(feats)
+        path.write_text(json.dumps({"features": feats, "popups": popups}, ensure_ascii=False))
+        print(f"  emden: {len(feats)} outlines, "
+              f"{sum(1 for p in popups if p.get('number'))} matched popups")
+
+
+LINGEN_LAYER = ("https://services-eu1.arcgis.com/mXFxBdDVD5n9z0Wr/arcgis/rest/services/"
+                "Bebauungspl%C3%A4ne_Layer/FeatureServer/0")  # Stadt Lingen (Ems)
+LKLEER_LAYER = "https://gis.lkleer.de/arcgis/rest/services/www_Bauleitplanung/MapServer/0"
+
+
+def dl_cities_ni_8(out: Path, resume: bool) -> None:
+    """Lingen (Ems) (city ArcGIS Online layer) and the Landkreis Leer
+    Bauleitplanung service (all member municipalities incl. Stadt Leer).
+    SACHBEARB/TELEFON/EMAIL are never requested."""
+    path = out / "lingen.geojson"
+    if not (resume and path.exists()):
+        feats = _arcgis_all(LINGEN_LAYER, "OBJECTID,PLAN_NR,PLANNAME,FASSUNG,STAND,INKRAFT,"
+                            "ORTSTEILNAME,Dokumente", "OBJECTID")
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  lingen: {len(feats)}")
+    path = out / "lkleer.geojson"
+    if not (resume and path.exists()):
+        # No pagination on this MapServer; maxRecordCount 10,000 > its 2,414 rows.
+        params = {"where": "1=1", "outFields": "FID,PLANNAME,GEMEINDE,FASSUNG,URKUNDE,PLANART",
+                  "outSR": "4326", "f": "geojson"}
+        got = json.loads(fetch(LKLEER_LAYER + "/query?" + urllib.parse.urlencode(params)))
+        if "error" in got or got.get("exceededTransferLimit"):
+            raise SystemExit(f"landkreis leer: incomplete answer {str(got)[:200]}")
+        path.write_text(json.dumps(got, ensure_ascii=False))
+        print(f"  landkreis leer: {len(got.get('features') or [])}")
 
 
 def dl_cities_ni(out: Path, resume: bool) -> None:
