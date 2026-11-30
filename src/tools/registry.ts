@@ -1,4 +1,4 @@
-import { ACTUAL_USES, ACTUAL_USE_LIVE } from "../lib/actual-use.js";
+import { ACTUAL_USES, ACTUAL_USE_SEARCH } from "../lib/actual-use.js";
 import { z, type ZodRawShape } from "zod";
 import type { ToolContext } from "../lib/types.js";
 import {
@@ -75,12 +75,12 @@ export const TOOLS: ToolDef[] = [
         .array(z.enum(ASSET_CLASSES))
         .optional()
         .describe("Asset classes to include (use of the parcel's Bodenrichtwert zone; parcels outside open BRW coverage have none)"),
-      ...(ACTUAL_USE_LIVE
+      ...(ACTUAL_USE_SEARCH !== "off"
         ? {
             actual_use: z
               .array(z.enum(ACTUAL_USES))
               .optional()
-              .describe("Actual use recorded in the cadastre (ALKIS tatsächliche Nutzung, dominant use by area; parking also matches parcels where a car park covers >= 20 %). Not zoning: says nothing about what may be built. Loaded for HH, NI, HB, NW, HE, BW, BB, MV, SN"),
+              .describe("Actual use recorded in the cadastre (ALKIS tatsächliche Nutzung, dominant use by area; parking also matches parcels where a car park covers >= 20 %). Not zoning: says nothing about what may be built. Länder without actual use yet are reported in the warnings"),
             min_site_m2: z
               .number()
               .min(0)

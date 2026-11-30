@@ -13,7 +13,9 @@ export interface SearchWarning {
     | "value_is_estimate"
     | "buildings_estimate"
     | "coverage_gap"
-    | "incomplete";
+    | "incomplete"
+    | "actual_use_is_cadastre"
+    | "actual_use_missing";
   text: string;
 }
 

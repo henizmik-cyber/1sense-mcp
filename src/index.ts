@@ -10,7 +10,8 @@ import { sourcesPage } from "./sources-page.js";
 import { docsPage } from "./docs-page.js";
 import { runRetention } from "./lib/retention.js";
 import { SERVER_ICON_PNG } from "./apps/server-icon.js";
-import { handleParcelApi, handlePlacesApi, handleResultsApi, handleSearchApi, handleStreetPicApi, handleStreetViewApi, handleTileRequest } from "./map-api.js";
+import { handleParcelApi, handlePlacesApi, handleResultsApi, handleSearchApi,
+  handleAskApi, handleStreetPicApi, handleStreetViewApi, handleTileRequest } from "./map-api.js";
 
 export interface SessionProps extends Record<string, unknown> {
   ip: string;
@@ -175,6 +176,9 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
     }
     if (url.pathname === "/map/api/search") {
       return handleSearchApi(request, env);
+    }
+    if (url.pathname === "/map/api/ask") {
+      return handleAskApi(request, env);
     }
     if (url.pathname === "/map/api/places") {
       return handlePlacesApi(request, env, ctx);

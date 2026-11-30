@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ACTUAL_USE_LIVE, ACTUAL_USES, actualUseCondition, actualUseFacts } from "../src/lib/actual-use.js";
+import { ACTUAL_USE_LIVE, ACTUAL_USE_SEARCH, ACTUAL_USES, actualUseCondition, actualUseFacts } from "../src/lib/actual-use.js";
 
 describe("actual use", () => {
-  it("stays out of search until the D1 columns are loaded", () => {
-    expect(ACTUAL_USE_LIVE).toBe(false);
+  it("never filters in SQL before the D1 columns are loaded", () => {
+    expect(ACTUAL_USE_LIVE).toBe(ACTUAL_USE_SEARCH === "d1");
   });
 
   it("maps a row to facts, with the site only when present", () => {

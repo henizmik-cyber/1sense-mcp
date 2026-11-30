@@ -8,6 +8,8 @@
  * open parcel facts only, never owner data.
  */
 
+import { ACTUAL_USE_DE, type ActualUse } from "./actual-use.js";
+
 export const MAP_BASE = "https://1sensedata.com/map";
 /** Shared links stay valid this long. */
 export const RESULT_SET_TTL_DAYS = 90;
@@ -96,6 +98,10 @@ export function describeCriteria(a: Record<string, unknown>): string {
   if (Array.isArray(a.asset_class) && a.asset_class.length) {
     parts.push((a.asset_class as string[]).map((c) => ASSET_DE[c] ?? c).join("/"));
   }
+  if (Array.isArray(a.actual_use) && a.actual_use.length) {
+    parts.push((a.actual_use as string[]).map((u) => ACTUAL_USE_DE[u as ActualUse] ?? u).join("/"));
+  }
+  if (num("min_site_m2") !== null) parts.push(`zusammenhängend ab ${fmt(num("min_site_m2")! / 10000)} ha`);
   const brw = range(num("min_brw_eur_m2"), num("max_brw_eur_m2"), "€/m² BRW");
   if (brw) parts.push(brw);
   const val = range(num("min_land_value_eur"), num("max_land_value_eur"), "Mio. € Bodenwert", 1e6);

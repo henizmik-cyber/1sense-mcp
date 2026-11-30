@@ -1,3 +1,6 @@
+import type { SearchOptions } from "../tools/parcels.js";
+import type { SearchWarning } from "./search-warnings.js";
+
 /**
  * Actual use: the land use recorded in the cadastre (ALKIS tatsächliche
  * Nutzung), per parcel the dominant use by area. Not zoning, and no statement
@@ -6,11 +9,15 @@
  */
 
 /**
- * Search by actual use needs the D1 columns of migration 0010 / shard 0004
- * filled (one row write per parcel). Until then the parameters stay hidden;
- * the map already filters on the same data from the parcel tiles.
+ * How search_parcels filters by actual use:
+ *   "off" – parameters hidden (lookup data not published yet)
+ *   "r2"  – free: candidates post-filtered through the R2 lookup files below
+ *   "d1"  – the D1 columns of migration 0010 / shard 0004 are loaded (SQL filter)
+ * The map filters on the same data from the parcel tiles in every mode.
  */
-export const ACTUAL_USE_LIVE = false;
+export const ACTUAL_USE_SEARCH = "off" as "off" | "r2" | "d1";
+/** D1 columns loaded: filter in SQL. */
+export const ACTUAL_USE_LIVE = ACTUAL_USE_SEARCH === "d1";
 
 export const ACTUAL_USES = [
   "residential", "mixed", "retail_services", "industrial", "commercial", "storage", "utility",
@@ -66,5 +73,95 @@ export function actualUseCondition(uses: string[]): { sql: string; binds: string
   return {
     sql: parking ? `(actual_use IN (${ph}) OR actual_use2 = 'parking')` : `actual_use IN (${ph})`,
     binds: uses,
+  };
+}
+
+/**
+ * Until the D1 columns are loaded, searches filter by actual use through small
+ * lookup files in R2, one per Gemarkung (first 6 characters of the parcel id):
+ *   au/v1/<land+gemarkung>.json = { "<parcel id>": [au, a2, site_area_m2] }
+ * (scripts/ingest/build_actual_use_r2.py). A missing file means the Land or
+ * Gemarkung has no actual use yet: its parcels are dropped and reported.
+ */
+export const AU_R2_PREFIX = "au/v1/";
+
+type AuEntry = [string, string, number];
+
+export function matchesActualUse(entry: AuEntry | undefined, sizeM2: number | null,
+  uses: string[], minSiteM2: number | undefined): boolean {
+  if (!entry) return false;
+  const [au, a2, siteArea] = entry;
+  if (uses.length && !(uses.includes(au) || (uses.includes("parking") && a2 === "parking"))) return false;
+  if (typeof minSiteM2 === "number" && Math.max(siteArea || 0, sizeM2 ?? 0) < minSiteM2) return false;
+  return true;
+}
+
+export async function filterByActualUse<T extends { id: string; area_m2?: number | null }>(
+  bucket: R2Bucket,
+  rows: T[],
+  uses: string[],
+  minSiteM2: number | undefined,
+): Promise<{ rows: T[]; missingLands: string[] }> {
+  const prefixes = [...new Set(rows.map((r) => r.id.slice(0, 6)))];
+  const files = new Map<string, Record<string, AuEntry> | null>();
+  await Promise.all(prefixes.map(async (p) => {
+    try {
+      const obj = await bucket.get(`${AU_R2_PREFIX}${p}.json`);
+      files.set(p, obj ? await obj.json<Record<string, AuEntry>>() : null);
+    } catch {
+      files.set(p, null);
+    }
+  }));
+  const missing = new Set<string>();
+  const kept = rows.filter((r) => {
+    const f = files.get(r.id.slice(0, 6));
+    if (!f) { missing.add(r.id.slice(0, 2)); return false; }
+    return matchesActualUse(f[r.id], r.area_m2 ?? null, uses, minSiteM2);
+  });
+  return { rows: kept, missingLands: [...missing].sort() };
+}
+
+export const ACTUAL_USE_IS_CADASTRE =
+  "Tatsächliche Nutzung = heutige Nutzung laut Liegenschaftskataster, kein Planungsrecht; „zusammenhängend“ heißt angrenzend, " +
+  "nicht derselbe Eigentümer. / Actual use is the current use recorded in the cadastre, not zoning; a 'site' means " +
+  "touching parcels, not one owner.";
+
+/**
+ * Search options that filter candidates by actual use / site size through the
+ * R2 lookup files. Reads up to 2000 candidates (in the search's sort order),
+ * so a broad search can miss matches further down: reported as `incomplete`.
+ */
+export function actualUsePostFilter(
+  bucket: R2Bucket,
+  uses: string[],
+  minSiteM2: number | undefined,
+  landNames: Record<string, string>,
+  source: string,
+): SearchOptions {
+  const candidateLimit = 2000;
+  return {
+    source,
+    candidateLimit,
+    postFilter: async (rows) => {
+      const { rows: kept, missingLands } = await filterByActualUse(bucket, rows, uses, minSiteM2);
+      const warnings: SearchWarning[] = [{ code: "actual_use_is_cadastre", text: ACTUAL_USE_IS_CADASTRE }];
+      if (missingLands.length) {
+        const names = missingLands.map((l) => landNames[l] ?? l).join(", ");
+        warnings.push({
+          code: "actual_use_missing",
+          text: `Tatsächliche Nutzung liegt noch nicht vor für: ${names} – Flurstücke dort sind nicht enthalten. / ` +
+            `Actual use is not available yet for: ${names} – parcels there are not included.`,
+        });
+      }
+      if (rows.length >= candidateLimit) {
+        warnings.push({
+          code: "incomplete",
+          text: `Nur die ersten ${candidateLimit} Flurstücke der Suche wurden nach tatsächlicher Nutzung geprüft – ` +
+            "es kann weitere Treffer geben; Gebiet oder Größe eingrenzen. / Only the first " +
+            `${candidateLimit} parcels were checked for actual use – there may be more matches; narrow the area or size.`,
+        });
+      }
+      return { rows: kept, warnings };
+    },
   };
 }

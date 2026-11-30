@@ -1,4 +1,6 @@
-import { ACTUAL_USES, ACTUAL_USE_LIVE, actualUseCondition, actualUseFacts, type ActualUseFacts } from "../lib/actual-use.js";
+import { LAND_NAMES } from "../lib/coverage.js";
+import { ACTUAL_USES, ACTUAL_USE_LIVE, ACTUAL_USE_SEARCH, actualUseCondition, actualUseFacts, actualUsePostFilter,
+  type ActualUseFacts } from "../lib/actual-use.js";
 import {
   type Envelope,
   type ToolContext,
@@ -213,10 +215,26 @@ const RANGES: [keyof SearchParcelsArgs, string, ">=" | "<="][] = [
   ["max_floor_area_m2", "bldg_floor_area_m2", "<="],
 ];
 
+/** Internal options for callers other than the MCP tool (the map's chat search). */
+export interface SearchOptions {
+  /** Stored as the result set's source. */
+  source?: string;
+  /** Read this many candidates per shard before `postFilter` narrows them (max 2000). */
+  candidateLimit?: number;
+  /** Runs on the candidates before they are cut to `limit` and stored. */
+  postFilter?: (rows: ParcelRow[]) => Promise<{ rows: ParcelRow[]; warnings?: SearchWarning[] }>;
+}
+
 export async function searchParcels(
   ctx: ToolContext,
   args: SearchParcelsArgs,
+  opts: SearchOptions = {},
 ): Promise<Envelope<unknown>> {
+  if (ACTUAL_USE_SEARCH === "r2" && !opts.postFilter &&
+      ((args.actual_use?.length ?? 0) > 0 || typeof args.min_site_m2 === "number")) {
+    const wanted = (args.actual_use ?? []).filter((u) => (ACTUAL_USES as readonly string[]).includes(u));
+    opts = actualUsePostFilter(ctx.env.GEO, wanted, args.min_site_m2, LAND_NAMES, opts.source ?? "mcp:search_parcels");
+  }
   if (!args.city && !args.bbox && !args.kreis && !args.center && !args.postcode) {
     return err(
       "invalid_arguments",
@@ -384,6 +402,8 @@ export async function searchParcels(
   const siting = typeof args.max_substation_km === "number" || exclusions.length > 0 ||
     sort === "substation_asc";
   const limit = Math.min(Math.max(args.limit ?? 20, 1), 100);
+  // More candidates when a post-filter narrows them afterwards.
+  const sqlLimit = opts.postFilter ? Math.max(limit, Math.min(opts.candidateLimit ?? limit, 2000)) : limit;
   const [sortColBase, sortDir] = SORTS[sort];
   const sortCol = sort === "substation_asc" ? distCol : sortColBase;
 
@@ -422,7 +442,7 @@ export async function searchParcels(
           conds.unshift("(municipality = ? COLLATE NOCASE OR gemarkung_name = ? COLLATE NOCASE)");
           b.push(args.city.trim(), args.city.trim());
         }
-        b.push(...rc.binds, ...binds, limit);
+        b.push(...rc.binds, ...binds, sqlLimit);
         const sql = `${r === null ? select : sizeIndexFrom(r)} WHERE ${conds.join(" AND ")}
            ORDER BY ${orderBy} LIMIT ?`;
         return db
@@ -446,7 +466,7 @@ export async function searchParcels(
         if (y === null || y === undefined) return -1;
         return sortDir === "DESC" ? y - x : x - y;
       })
-      .slice(0, limit);
+      .slice(0, sqlLimit);
   };
   // Nearest-first radius searches widen step by step: once a smaller circle
   // holds `limit` matches they are the nearest overall, and the big circle
@@ -458,10 +478,16 @@ export async function searchParcels(
     const steps = [1, 3, 10, 25, 50, 100, 200].filter((x) => x < radiusKm).concat([radiusKm]);
     for (const r of steps) {
       results = await runAt(r);
-      if (results.length >= limit) break;
+      if (results.length >= sqlLimit) break;
     }
   } else {
     results = await runAt(radiusKm);
+  }
+  const extraWarnings: SearchWarning[] = [];
+  if (opts.postFilter) {
+    const pf = await opts.postFilter(results);
+    results = pf.rows.slice(0, limit);
+    extraWarnings.push(...(pf.warnings ?? []));
   }
   await fillGemarkungNames(ctx.env, results);
 
@@ -515,13 +541,13 @@ export async function searchParcels(
     areaLands = box ? await landsInBox(ctx.env.DB, box).catch(() => []) : [];
   }
   if (!areaLands.length) areaLands = lands;
-  const warnings: SearchWarning[] = searchWarnings({
+  const warnings: SearchWarning[] = [...searchWarnings({
     ...args,
     asset_class: classes,
     sort,
     lands: areaLands,
     failedShards,
-  });
+  }), ...extraWarnings];
 
   const parcels = results.map(toSummary);
   // The siting source notes are the same for every parcel: state them once
@@ -534,7 +560,7 @@ export async function searchParcels(
     try {
       const { limit: _l, ...criteria } = args;
       const id = await storeResultSet(ctx.env.DB, {
-        source: "mcp:search_parcels",
+        source: opts.source ?? "mcp:search_parcels",
         criteria: { ...criteria, sort },
         // The map shows these too: warnings first, then the coverage notes.
         coverage_note: [...warnings.map((w) => w.text), ...notes].join(" "),

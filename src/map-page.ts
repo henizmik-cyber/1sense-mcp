@@ -179,6 +179,23 @@ body.rs-mode .panel-close { display: none; }
 }
 .search input:focus { border-color: rgba(192,91,46,0.55); background: #fff; }
 .search svg { position: absolute; left: 9px; top: 9px; pointer-events: none; opacity: 0.55; }
+.ask { position: relative; margin-top: 6px; display: flex; gap: 6px; }
+.ask input {
+  flex: 1; min-width: 0; box-sizing: border-box;
+  font-family: var(--font-small); font-size: 13.5px; color: var(--ink);
+  background: var(--sand-100); border: 1px solid transparent; border-radius: 7px; padding: 7px 10px; outline: none;
+}
+.ask input:focus { border-color: rgba(192,91,46,0.55); background: #fff; }
+.ask button { font: 600 12.5px var(--font-small); color: #fff; background: #C05B2E; border: 0; border-radius: 7px;
+  padding: 0 11px; cursor: pointer; }
+.ask button:disabled { opacity: 0.55; cursor: default; }
+.toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 40; display: flex;
+  flex-direction: column; gap: 6px; width: min(560px, calc(100vw - 32px)); pointer-events: none; }
+.toast { pointer-events: auto; background: #1f2322; color: #fff; font: 13px/1.4 var(--font-small); border-radius: 8px;
+  padding: 9px 34px 9px 12px; position: relative; box-shadow: 0 4px 16px rgba(0,0,0,0.18); }
+.toast.warn { background: #7a3a1c; }
+.toast button { position: absolute; right: 6px; top: 4px; background: none; border: 0; color: #fff; font-size: 17px;
+  cursor: pointer; opacity: 0.8; }
 .s-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: 46vh; overflow-y: auto; }
 .s-list[hidden] { display: none; }
 .s-item { padding: 6px 8px; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
@@ -426,6 +443,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       role="combobox" aria-expanded="false" aria-controls="searchList">
     <ul class="s-list" id="searchList" role="listbox" hidden></ul>
   </div>
+  <form class="ask" id="askForm" role="search" aria-label="Suche in Worten">
+    <input id="askInput" type="text" autocomplete="off" maxlength="300"
+      placeholder="In Worten suchen: z. B. Parkplätze ab 1 ha in Köln" aria-label="Suche in Worten">
+    <button id="askBtn" type="submit">Suchen</button>
+  </form>
   <div class="radius" id="radiusBar" hidden>
     <div class="r-head"><span id="radiusLabel">Umkreissuche</span><button class="r-x" id="radiusClear" type="button" aria-label="Umkreis entfernen">×</button></div>
     <div class="r-slider">
@@ -476,6 +498,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   </div>
 </div>
 
+<div class="toasts" id="toasts" aria-live="polite"></div>
 <div class="card rs-chip" id="rsChip" hidden role="status">
   <span class="rs-n" id="rsN"></span><span class="rs-q" id="rsQ"></span>
   <button id="rsFit" type="button" title="Alle Treffer zeigen">Alle zeigen</button>
@@ -2698,6 +2721,51 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         // The hash already centres the map on the parcel; open it once tiles are in.
         map.once("idle", function () { selectParcel(pid); });
       }
+    });
+
+    // Text search: Claude fills the search fields server-side; the answer is
+    // the result set on the map, caveats come as small alerts.
+    var toastsEl = document.getElementById("toasts");
+    function toast(text, warn) {
+      var el = document.createElement("div");
+      el.className = "toast" + (warn ? " warn" : "");
+      el.textContent = String(text).split(" / ")[0];
+      var x = document.createElement("button");
+      x.type = "button"; x.setAttribute("aria-label", "Schließen"); x.textContent = "×";
+      x.addEventListener("click", function () { el.remove(); });
+      el.appendChild(x);
+      toastsEl.appendChild(el);
+      while (toastsEl.children.length > 4) toastsEl.firstChild.remove();
+      setTimeout(function () { el.remove(); }, warn ? 14000 : 8000);
+    }
+    var askForm = document.getElementById("askForm"), askInput = document.getElementById("askInput"),
+        askBtn = document.getElementById("askBtn");
+    askForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var q = askInput.value.trim();
+      if (q.length < 3) return;
+      var b = map.getBounds();
+      askBtn.disabled = true; askBtn.textContent = "Suche …";
+      fetch("/map/api/ask", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ q: q, bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          (d.alerts || []).forEach(function (a) { toast(a, true); });
+          if (!d.ok) { toast((d.error && d.error.message) || "Suche nicht möglich.", true); return; }
+          (d.warnings || []).forEach(function (w) { toast(w.text, w.code !== "value_is_estimate"); });
+          if (!d.set_id) { toast("Keine passenden Flurstücke gefunden."); return; }
+          return fetch("/map/api/results?s=" + d.set_id).then(function (r) { return r.json(); }).then(function (set) {
+            if (!set || !set.ok) { toast("Ergebnis konnte nicht geladen werden.", true); return; }
+            var u = new URL(location.href);
+            u.searchParams.set("s", d.set_id); u.searchParams.delete("p");
+            history.replaceState(null, "", u.pathname + u.search + u.hash);
+            showResultSet(set);
+          });
+        })
+        .catch(function () { toast("Suche nicht möglich. Bitte später erneut versuchen.", true); })
+        .then(function () { askBtn.disabled = false; askBtn.textContent = "Suchen"; });
     });
 
     // Draggable 360° preview inside the parcel panel. One at a time; it is

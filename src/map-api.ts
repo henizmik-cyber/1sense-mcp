@@ -19,6 +19,9 @@ import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./
 import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
 import type { ToolContext } from "./lib/types.js";
+import { ASK_MAX_CHARS, parseAsk, toSearchArgs } from "./lib/ask.js";
+import { actualUsePostFilter } from "./lib/actual-use.js";
+import { LAND_NAMES } from "./lib/coverage.js";
 
 /** Tileset files served from the onesense-geo bucket under tiles/. A
  * versioned name (parcels_v3.pmtiles) lets a new tileset be uploaded ahead of
@@ -516,4 +519,103 @@ export async function handlePlacesApi(
   );
   if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, res.clone()));
   return res;
+}
+
+/** Chat search: anonymous trial per IP and day, and a global daily cap that bounds inference cost. */
+export const ASK_ANON_DAILY_LIMIT = 5;
+export const ASK_GLOBAL_DAILY_LIMIT = 3000;
+
+/**
+ * POST /map/api/ask {q, bbox?} — one search sentence → a stored result set.
+ * Claude (src/lib/ask.ts) only fills search fields; the answer is the map.
+ * The sentence itself is not stored or logged.
+ */
+export async function handleAskApi(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  const fail = (status: number, code: string, message: string) =>
+    Response.json({ ok: false, error: { code, message } }, { status });
+  // Same-origin only: the public map API sends a wildcard CORS header, so a
+  // JSON body (forces a preflight, which only allows GET) plus an Origin check
+  // keep other sites from spending the inference budget.
+  const origin = request.headers.get("origin");
+  if (origin && new URL(request.url).origin !== origin) return fail(403, "forbidden", "Nicht erlaubt.");
+  if (!(request.headers.get("content-type") ?? "").includes("application/json")) {
+    return fail(415, "bad_request", "JSON erwartet.");
+  }
+  const apiKey = (env as unknown as { ANTHROPIC_API_KEY?: string }).ANTHROPIC_API_KEY;
+  if (!apiKey) return fail(503, "not_configured", "Die Suche per Text ist noch nicht eingerichtet.");
+  let body: { q?: unknown; bbox?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, "bad_request", "Ungültige Anfrage.");
+  }
+  const q = typeof body.q === "string" ? body.q.trim() : "";
+  if (q.length < 3) return fail(400, "bad_request", "Bitte eine Suche eingeben, z. B. „Parkplätze ab 3 ha in Köln“.");
+  if (q.length > ASK_MAX_CHARS) return fail(400, "bad_request", `Bitte kürzer fassen (höchstens ${ASK_MAX_CHARS} Zeichen).`);
+  const bbox = Array.isArray(body.bbox) && body.bbox.length === 4 && body.bbox.every((v) => typeof v === "number" && Number.isFinite(v))
+    ? (body.bbox as number[]) : null;
+
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+  const now = new Date();
+  const global = await checkAndCountRateLimit(env, "global", now, { keyPrefix: "ask:", limit: ASK_GLOBAL_DAILY_LIMIT });
+  if (!global.allowed) return fail(429, "rate_limited", "Die Textsuche ist für heute ausgelastet. Die Filter der Karte funktionieren weiter.");
+  const rl = await checkAndCountRateLimit(env, await sha256Hex(ip), now, { keyPrefix: "ask:", limit: ASK_ANON_DAILY_LIMIT });
+  if (!rl.allowed) {
+    return fail(429, "rate_limited", `Tageslimit für die Textsuche erreicht (${rl.limit}). Die Filter der Karte funktionieren weiter.`);
+  }
+
+  let parsed: Awaited<ReturnType<typeof parseAsk>>;
+  try {
+    parsed = await parseAsk(apiKey, q);
+  } catch (e) {
+    console.error("ask: model call failed", String(e).slice(0, 200));
+    return fail(502, "model_unavailable", "Die Suche konnte gerade nicht ausgewertet werden. Bitte gleich noch einmal versuchen.");
+  }
+  if (!parsed || "refusal" in parsed) return fail(422, "not_understood", "Diese Suche konnte nicht ausgewertet werden.");
+  const p = parsed.params;
+  const alerts: string[] = [];
+  if (p.owner_request) {
+    alerts.push("Eigentümer- und Firmendaten sind Teil des Early Access und hier nicht durchsuchbar.");
+  }
+  if (p.not_mapped) alerts.push(`Nicht berücksichtigt: ${p.not_mapped}`);
+  if (!p.understood) {
+    return Response.json({ ok: false, error: { code: "not_understood", message: "Das sieht nicht nach einer Flächensuche aus. Beispiel: „Gewerbeflächen ab 2 ha bei Bielefeld“." }, alerts });
+  }
+
+  const args = toSearchArgs(p, bbox);
+  // "bei Köln, 10 km": our place index gives the centre for a radius search.
+  if (p.city && typeof p.radius_km === "number" && !p.postcode) {
+    const hit = (await searchPlaces(env, p.city).catch(() => [])).find((h) => h.kind === "gemeinde" && h.bbox);
+    if (hit?.bbox) {
+      const [a, b, c, d] = hit.bbox;
+      args.center = hit.center ?? [(a + c) / 2, (b + d) / 2];
+      args.radius_km = Math.min(Math.max(p.radius_km, 0.5), 200);
+      delete args.city;
+      if (args.radius_km > 25) args.sort = "distance_asc";
+    }
+  }
+  if (!args.city && !args.kreis && !args.postcode && !args.center && !args.bbox) {
+    return Response.json({ ok: false, error: { code: "no_area", message: "Bitte einen Ort nennen oder die Karte auf das Gebiet zoomen." }, alerts });
+  }
+  const uses = [...p.actual_use];
+  const minSite = typeof p.min_site_m2 === "number" ? p.min_site_m2 : undefined;
+  if (uses.length) args.actual_use = uses;
+  if (minSite !== undefined) args.min_site_m2 = minSite;
+  const ctx: ToolContext = { env, ip, country: request.headers.get("cf-ipcountry") ?? "unknown" };
+  const opts = uses.length || minSite !== undefined
+    ? actualUsePostFilter(env.GEO, uses, minSite, LAND_NAMES, "map:ask")
+    : { source: "map:ask" };
+  const res = await searchParcels(ctx, args, opts);
+  if (!res.ok) return Response.json({ ...res, alerts }, { status: 400 });
+  const data = res.data as { count: number; map_url: string | null };
+  const setId = data.map_url ? new URL(data.map_url).searchParams.get("s") : null;
+  return Response.json({
+    ok: true,
+    count: data.count,
+    set_id: setId,
+    warnings: res.warnings ?? [],
+    alerts,
+    remaining: Math.max(0, rl.limit - rl.count),
+  });
 }
