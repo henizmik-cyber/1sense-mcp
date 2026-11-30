@@ -64,6 +64,66 @@ a { color: inherit; }
 
 /* Top-left: brand */
 .brand { top: 14px; left: 14px; padding: 12px 16px 11px; max-width: 250px; }
+/* ---- Result list prototypes (?s=<id>&ui=a|b|c) — for choosing the layout */
+.rl { position: absolute; z-index: 7; display: flex; flex-direction: column; font-size: 13px; }
+.rl[hidden] { display: none; }
+.rl-head { padding: 12px 14px 8px; border-bottom: 1px solid var(--rule); }
+.rl-title { display: flex; align-items: baseline; gap: 8px; }
+.rl-title b { color: var(--accent); font-weight: 500; font-size: 15px; }
+.rl-q { color: rgba(31,35,34,0.75); font-size: 12.5px; margin-top: 2px; }
+.rl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: 12px; }
+.rl-tools label { display: flex; align-items: center; gap: 6px; }
+.rl-tools select { font: inherit; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+.rl-tools button, .rl-x { border: 0; background: none; cursor: pointer; font: inherit; color: var(--ink); padding: 2px 4px; }
+.rl-x { position: absolute; top: 8px; right: 8px; font-size: 18px; line-height: 1; }
+.rl-cov { font-size: 11px; color: rgba(31,35,34,0.55); margin-top: 6px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.rl-cov.open { display: block; }
+.rl-rows { overflow-y: auto; flex: 1; }
+.rl-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 10px; padding: 9px 14px; border-bottom: 1px solid rgba(31,35,34,0.07); cursor: pointer; }
+.rl-row:hover, .rl-row.hl { background: var(--sand-100); }
+.rl-row.on { box-shadow: inset 3px 0 0 var(--accent); background: var(--sand-100); }
+.rl-rank { grid-row: span 2; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10.5px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.rl-loc { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-main { text-align: right; font-weight: 500; white-space: nowrap; }
+.rl-sub { color: rgba(31,35,34,0.62); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rl-sub2 { color: rgba(31,35,34,0.62); font-size: 12px; text-align: right; white-space: nowrap; }
+/* A: docked sidebar */
+.rl-a { top: 14px; left: 280px; bottom: 14px; width: 340px; }
+.rl-a.min { bottom: auto; }
+.rl-a.min .rl-rows, .rl-a.min .rl-cov { display: none; }
+/* B: bottom sheet — peek strip of cards, expands to a table */
+.rl-b { left: 395px; right: 358px; bottom: 14px; max-height: 210px; }
+.rl-b:not(.open) .rl-cov { display: none; }
+.rl-b .rl-rows { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 10px 14px 12px; }
+.rl-b .rl-row { flex: 0 0 230px; border: 1px solid var(--rule); border-radius: 10px; }
+.rl-b.open { max-height: 60vh; }
+.rl-b.open .rl-rows { display: block; overflow-y: auto; padding: 0; }
+.rl-b.open .rl-row { border: 0; border-bottom: 1px solid rgba(31,35,34,0.07); border-radius: 0; }
+/* C: compact list that pops out into a table */
+.rl-c { top: 14px; left: 280px; width: 320px; max-height: 420px; }
+.rl-tbl-wrap { position: fixed; inset: 40px 60px; z-index: 31; }
+.rl-tbl-wrap[hidden] { display: none; }
+.rl-tbl-box { position: relative; height: 100%; background: #fff; border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
+.rl-tbl-scroll { overflow: auto; flex: 1; }
+.rl-tbl { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.rl-tbl th { position: sticky; top: 0; background: var(--sand-100); text-align: left; font-weight: 500; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
+.rl-tbl td { padding: 7px 10px; border-top: 1px solid rgba(31,35,34,0.07); white-space: nowrap; }
+.rl-tbl td.num, .rl-tbl th.num { text-align: right; }
+.rl-tbl tr:hover td { background: var(--sand-100); cursor: pointer; }
+.rl-proto { position: absolute; z-index: 8; top: 14px; left: 50%; transform: translateX(-50%); padding: 6px 8px; font-size: 12px; display: flex; gap: 4px; align-items: center; }
+.rl-proto button { font: inherit; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: #fff; cursor: pointer; }
+.rl-proto button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+@media (max-width: 1000px) {
+  .rl-a, .rl-b, .rl-c { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 42vh; border-radius: 14px 14px 0 0; }
+  .rl-a.min { max-height: 120px; }
+  .rl-b .rl-row { flex-basis: 200px; }
+  .rl-b.open, .rl-a, .rl-c { max-height: 70vh; }
+  .rl-tbl-wrap { inset: 0; }
+  .rl-tbl-box { border-radius: 0; }
+  .rl-proto { top: auto; bottom: calc(42vh + 8px); }
+  .rl { z-index: 13; }
+  body.has-rl .controls { display: none; }
+}
 /* Result set from a chat search (/map?s=<id>): interim header until the
    list layout is chosen. */
 .rs-chip { top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 10px 8px 14px; display: flex; align-items: center; gap: 10px; max-width: min(560px, calc(100vw - 600px)); font-size: 13px; z-index: 6; }
@@ -365,6 +425,33 @@ a { color: inherit; }
     <button id="chipProt" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Schutzgebiete</button>
     <button id="chipFilter" class="chip" type="button">Filter</button>
   </div>
+</div>
+
+<div class="card rl" id="rl" hidden aria-label="Suchergebnisse">
+  <button class="rl-x" id="rlX" type="button" aria-label="Suchergebnis schließen">×</button>
+  <div class="rl-head">
+    <div class="rl-title"><b id="rlN"></b><span id="rlSrc" style="font-size:12px;color:rgba(31,35,34,0.55)"></span></div>
+    <div class="rl-q" id="rlQ"></div>
+    <div class="rl-tools">
+      <label>Sortieren <select id="rlSort"></select></label>
+      <button id="rlFit" type="button">Alle zeigen</button>
+      <button id="rlMore" type="button"></button>
+    </div>
+    <div class="rl-cov" id="rlCov"></div>
+  </div>
+  <div class="rl-rows" id="rlRows"></div>
+</div>
+<div class="rl-tbl-wrap" id="rlTbl" hidden role="dialog" aria-label="Suchergebnisse als Tabelle">
+  <div class="rl-tbl-box">
+    <div class="sv-head"><span id="rlTblTitle"></span><button class="sv-close" id="rlTblX" type="button" aria-label="Schließen">×</button></div>
+    <div class="rl-tbl-scroll"><table class="rl-tbl" id="rlTblT"></table></div>
+  </div>
+</div>
+<div class="card rl-proto" id="rlProto" hidden>
+  <span style="color:rgba(31,35,34,0.6)">Prototyp Liste:</span>
+  <button type="button" data-ui="a">A · Seitenleiste</button>
+  <button type="button" data-ui="b">B · Leiste unten</button>
+  <button type="button" data-ui="c">C · Liste + Tabelle</button>
 </div>
 
 <div class="card rs-chip" id="rsChip" hidden role="status">
@@ -2074,14 +2161,17 @@ a { color: inherit; }
       });
       // Outlines once the parcel tiles show (z13+), numbered dots at any zoom.
       if (!map.getSource("rs-points")) {
-        map.addSource("rs-points", { type: "geojson", data: EMPTY_FC });
+        map.addSource("rs-points", { type: "geojson", data: EMPTY_FC, promoteId: "id" });
         map.addLayer({ id: "rs-fill", type: "fill", source: "parcels", "source-layer": "parcels",
                        filter: ["==", ["get", "id"], ""], paint: { "fill-color": "#C05B2E", "fill-opacity": 0.28 } });
         map.addLayer({ id: "rs-line", type: "line", source: "parcels", "source-layer": "parcels",
                        filter: ["==", ["get", "id"], ""], paint: { "line-color": "#C05B2E", "line-width": 2 } });
         map.addLayer({ id: "rs-dots", type: "circle", source: "rs-points",
                        paint: { "circle-color": "#C05B2E", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
-                                "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 4, 12, 7, 16, 9],
+                                "circle-radius": ["interpolate", ["linear"], ["zoom"],
+                                  5, ["case", ["boolean", ["feature-state", "hl"], false], 6, 4],
+                                  12, ["case", ["boolean", ["feature-state", "hl"], false], 10, 7],
+                                  16, ["case", ["boolean", ["feature-state", "hl"], false], 13, 9]],
                                 "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 16, 0.35] } });
         map.addLayer({ id: "rs-rank", type: "symbol", source: "rs-points", minzoom: 9,
                        layout: { "text-field": ["to-string", ["get", "rank"]], "text-size": 10, "text-allow-overlap": true,
@@ -2089,13 +2179,14 @@ a { color: inherit; }
                        paint: { "text-color": "#fff" } });
         map.on("click", "rs-dots", function (e) {
           var f = e.features && e.features[0];
-          if (f && map.getZoom() < 14) {
-            map.flyTo({ center: f.geometry.coordinates, zoom: 17 });
-            map.once("idle", function () { selectParcel(f.properties.id); });
-          }
+          if (f && map.getZoom() < 14) goToResult(f.properties.id);
         });
-        map.on("mouseenter", "rs-dots", function () { map.getCanvas().style.cursor = "pointer"; });
-        map.on("mouseleave", "rs-dots", function () { map.getCanvas().style.cursor = ""; });
+        map.on("mousemove", "rs-dots", function (e) {
+          map.getCanvas().style.cursor = "pointer";
+          var f = e.features && e.features[0];
+          rlHover(f ? f.properties.id : null, "map");
+        });
+        map.on("mouseleave", "rs-dots", function () { map.getCanvas().style.cursor = ""; rlHover(null, "map"); });
       }
       map.getSource("rs-points").setData({ type: "FeatureCollection", features: feats });
       var inIds = ["in", ["get", "id"], ["literal", ids]];
@@ -2106,9 +2197,204 @@ a { color: inherit; }
       document.getElementById("rsN").textContent = set.rows.length + (set.rows.length === 1 ? " Treffer" : " Treffer");
       document.getElementById("rsQ").textContent = set.summary;
       rsChip.title = set.summary + (set.coverage_note ? "\\n\\n" + set.coverage_note : "");
-      rsChip.hidden = false;
+      var ui = new URL(location.href).searchParams.get("ui");
+      if (ui === "a" || ui === "b" || ui === "c") rlShow(ui);
+      else rsChip.hidden = false;
       rsFit();
     }
+
+    // ---- Result list prototypes: A docked sidebar, B bottom sheet (cards,
+    // expands to a list), C compact list that pops out into a table.
+    // Picked with ?ui=a|b|c on a result link; the switcher is only there
+    // for choosing the layout.
+    var rl = document.getElementById("rl"), rlRows = document.getElementById("rlRows");
+    var rlSort = document.getElementById("rlSort"), rlMore = document.getElementById("rlMore");
+    var rlTbl = document.getElementById("rlTbl"), rlState = { ui: null, order: "rank", active: null, hl: null, tblKey: null, tblDir: 1 };
+    var ASSET_LABEL_RL = { residential: "Wohnen", mixed: "Gemischt", commercial: "Gewerbe", special: "Sondergebiet",
+                           public: "Gemeinbedarf", agricultural: "Landwirtschaft", forest: "Wald", other: "Sonstige" };
+    function rlSize(m2) {
+      if (typeof m2 !== "number") return "–";
+      return m2 >= 10000 ? (m2 / 10000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " ha"
+                         : Math.round(m2).toLocaleString("de-DE") + " m²";
+    }
+    function rlEur(v) {
+      if (typeof v !== "number") return "–";
+      return v >= 1e6 ? (v / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €"
+                      : Math.round(v).toLocaleString("de-DE") + " €";
+    }
+    function rlLoc(r) {
+      var g = r.gemarkung && r.gemarkung !== r.municipality ? " · " + r.gemarkung : "";
+      return (r.municipality || "Flurstück") + g;
+    }
+    var RL_SORTS = [
+      ["rank", "wie gesucht", null],
+      ["size", "Größe", function (r) { return r.size_m2; }],
+      ["value", "Bodenwert (geschätzt)", function (r) { return r.est_land_value_eur; }],
+      ["brw", "Bodenrichtwert", function (r) { return r.brw_eur_m2; }],
+      ["sub", "Umspannwerk, nächstes zuerst", function (r) { return r.sub110_km === null ? null : -r.sub110_km; }],
+      ["dist", "Entfernung, nächstes zuerst", function (r) { return r.distance_km === null ? null : -r.distance_km; }]
+    ];
+    function rlOrdered() {
+      var rows = rs.set.rows.map(function (r, i) { return { r: r, rank: i + 1 }; });
+      var s = RL_SORTS.filter(function (x) { return x[0] === rlState.order; })[0];
+      if (s && s[2]) {
+        rows.sort(function (a, b) {
+          var va = s[2](a.r), vb = s[2](b.r);
+          if (va === null || va === undefined) return 1;
+          if (vb === null || vb === undefined) return -1;
+          return vb - va;
+        });
+      }
+      return rows;
+    }
+    function rlRowHtml(x) {
+      var r = x.r, crit = [];
+      if (typeof r.brw_eur_m2 === "number") crit.push(r.brw_eur_m2.toLocaleString("de-DE") + " €/m²");
+      if (r.asset_class) crit.push(ASSET_LABEL_RL[r.asset_class] || r.asset_class);
+      if (typeof r.sub110_km === "number") crit.push("UW " + r.sub110_km.toLocaleString("de-DE") + " km");
+      if (typeof r.distance_km === "number") crit.push(r.distance_km.toLocaleString("de-DE") + " km entfernt");
+      return '<div class="rl-row' + (rlState.active === r.id ? " on" : "") + '" data-id="' + esc(r.id) + '">' +
+        '<span class="rl-rank">' + x.rank + "</span>" +
+        '<span class="rl-loc">' + esc(rlLoc(r)) + "</span>" +
+        '<span class="rl-main">' + rlSize(r.size_m2) + "</span>" +
+        '<span class="rl-sub">' + esc(crit.join(" · ") || "Flur " + (r.flur || "–")) + "</span>" +
+        '<span class="rl-sub2">' + rlEur(r.est_land_value_eur) + "</span></div>";
+    }
+    function rlRender() {
+      if (!rs.set) return;
+      rlRows.innerHTML = rlOrdered().map(rlRowHtml).join("");
+      var on = rlRows.querySelector(".rl-row.on");
+      if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    function rlShow(ui) {
+      rlState.ui = ui;
+      rsChip.hidden = true;
+      rl.className = "card rl rl-" + ui;
+      rl.hidden = false;
+      document.body.classList.add("has-rl");
+      document.getElementById("rlN").textContent = rs.set.rows.length + " Treffer";
+      document.getElementById("rlSrc").textContent = rs.set.source.indexOf("mcp") === 0 ? "aus der Chat-Suche" : "";
+      document.getElementById("rlQ").textContent = rs.set.summary;
+      // Coverage stays honest but short: two lines, click for the full note.
+      var cov = document.getElementById("rlCov");
+      cov.textContent = rs.set.coverage_note ? "Abdeckung und Hinweise: " + rs.set.coverage_note : "";
+      cov.title = "Klicken für den ganzen Hinweis";
+      cov.onclick = function () { cov.classList.toggle("open"); };
+      var has = function (k) { return rs.set.rows.some(function (r) { return typeof r[k] === "number"; }); };
+      rlSort.innerHTML = RL_SORTS.filter(function (x) {
+        return x[0] === "rank" || x[0] === "size" || (x[0] === "value" && has("est_land_value_eur")) ||
+               (x[0] === "brw" && has("brw_eur_m2")) || (x[0] === "sub" && has("sub110_km")) ||
+               (x[0] === "dist" && has("distance_km"));
+      }).map(function (x) { return '<option value="' + x[0] + '">' + x[1] + "</option>"; }).join("");
+      rlSort.value = rlState.order;
+      rlMore.textContent = ui === "a" ? "Einklappen" : ui === "b" ? "Aufklappen ▲" : "⤢ Tabelle";
+      document.getElementById("rlProto").hidden = false;
+      Array.prototype.forEach.call(document.querySelectorAll("#rlProto button"), function (b) {
+        b.classList.toggle("on", b.getAttribute("data-ui") === ui);
+      });
+      rlRender();
+    }
+    function rlHover(id, from) {
+      if (rlState.hl && map.getSource("rs-points")) map.setFeatureState({ source: "rs-points", id: rlState.hl }, { hl: false });
+      rlState.hl = id;
+      if (id && map.getSource("rs-points")) map.setFeatureState({ source: "rs-points", id: id }, { hl: true });
+      if (from === "map") {
+        Array.prototype.forEach.call(rlRows.querySelectorAll(".rl-row"), function (el) {
+          var on = el.getAttribute("data-id") === id;
+          el.classList.toggle("hl", on);
+          if (on) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+        });
+      }
+    }
+    function goToResult(id) {
+      var r = rs.set && rs.set.rows.filter(function (x) { return x.id === id; })[0];
+      if (!r || typeof r.lat !== "number") return;
+      rlState.active = id;
+      rlRender();
+      map.flyTo({ center: [r.lng, r.lat], zoom: 17, duration: 900,
+                  offset: [window.innerWidth > 1000 && rlState.ui === "a" ? 0 : 0, window.innerWidth <= 1000 ? -120 : 0] });
+      map.once("idle", function () { selectParcel(id); });
+    }
+    rlRows.addEventListener("click", function (e) {
+      var row = e.target.closest(".rl-row");
+      if (row) goToResult(row.getAttribute("data-id"));
+    });
+    rlRows.addEventListener("mouseover", function (e) {
+      var row = e.target.closest(".rl-row");
+      rlHover(row ? row.getAttribute("data-id") : null, "list");
+    });
+    rlRows.addEventListener("mouseleave", function () { rlHover(null, "list"); });
+    rlSort.addEventListener("change", function () { rlState.order = rlSort.value; rlRender(); });
+    document.getElementById("rlFit").addEventListener("click", rsFit);
+    document.getElementById("rlX").addEventListener("click", function () {
+      rl.hidden = true; document.getElementById("rlProto").hidden = true;
+      document.body.classList.remove("has-rl"); rsClear();
+    });
+    rlMore.addEventListener("click", function () {
+      if (rlState.ui === "a") { rl.classList.toggle("min"); rlMore.textContent = rl.classList.contains("min") ? "Ausklappen" : "Einklappen"; }
+      else if (rlState.ui === "b") { rl.classList.toggle("open"); rlMore.textContent = rl.classList.contains("open") ? "Zuklappen ▼" : "Aufklappen ▲"; }
+      else rlTable();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#rlProto button"), function (b) {
+      b.addEventListener("click", function () {
+        var ui = b.getAttribute("data-ui");
+        var u = new URL(location.href); u.searchParams.set("ui", ui); history.replaceState(null, "", u.toString());
+        rlShow(ui);
+      });
+    });
+    // C: the whole set as a sortable table.
+    var RL_COLS = [
+      ["rank", "#", true], ["loc", "Lage", false], ["flur", "Flur", false], ["size_m2", "Fläche", true],
+      ["asset_class", "Nutzung (BRW-Zone)", false], ["brw_eur_m2", "BRW €/m²", true],
+      ["est_land_value_eur", "Bodenwert gesch.", true], ["bldg_count", "Gebäude", true],
+      ["sub110_km", "Umspannwerk km", true], ["distance_km", "Entfernung km", true]
+    ];
+    function rlTable() {
+      var rows = rs.set.rows.map(function (r, i) { return { r: r, rank: i + 1 }; });
+      var cols = RL_COLS.filter(function (c) {
+        return c[0] === "rank" || c[0] === "loc" || c[0] === "flur" || rows.some(function (x) { return x.r[c[0]] !== null && x.r[c[0]] !== undefined; });
+      });
+      if (rlState.tblKey) {
+        var k = rlState.tblKey;
+        rows.sort(function (a, b) {
+          var va = k === "rank" ? a.rank : k === "loc" ? rlLoc(a.r) : a.r[k];
+          var vb = k === "rank" ? b.rank : k === "loc" ? rlLoc(b.r) : b.r[k];
+          if (va === null || va === undefined) return 1;
+          if (vb === null || vb === undefined) return -1;
+          return (va > vb ? 1 : va < vb ? -1 : 0) * rlState.tblDir;
+        });
+      }
+      var cell = function (x, c) {
+        var v = c[0] === "rank" ? x.rank : c[0] === "loc" ? rlLoc(x.r) : x.r[c[0]];
+        if (c[0] === "size_m2") v = rlSize(v);
+        else if (c[0] === "est_land_value_eur") v = rlEur(v);
+        else if (c[0] === "asset_class") v = v ? (ASSET_LABEL_RL[v] || v) : "–";
+        else if (typeof v === "number") v = v.toLocaleString("de-DE");
+        return '<td class="' + (c[2] ? "num" : "") + '">' + esc(v === null || v === undefined ? "–" : String(v)) + "</td>";
+      };
+      document.getElementById("rlTblT").innerHTML =
+        "<thead><tr>" + cols.map(function (c) {
+          return '<th class="' + (c[2] ? "num" : "") + '" data-k="' + c[0] + '">' + c[1] +
+            (rlState.tblKey === c[0] ? (rlState.tblDir > 0 ? " ▲" : " ▼") : "") + "</th>";
+        }).join("") + "</tr></thead><tbody>" +
+        rows.map(function (x) { return '<tr data-id="' + esc(x.r.id) + '">' + cols.map(function (c) { return cell(x, c); }).join("") + "</tr>"; }).join("") +
+        "</tbody>";
+      document.getElementById("rlTblTitle").textContent = rs.set.rows.length + " Treffer · " + rs.set.summary;
+      rlTbl.hidden = false;
+    }
+    document.getElementById("rlTblT").addEventListener("click", function (e) {
+      var th = e.target.closest("th");
+      if (th) {
+        var k = th.getAttribute("data-k");
+        rlState.tblDir = rlState.tblKey === k ? -rlState.tblDir : (k === "loc" || k === "rank" ? 1 : -1);
+        rlState.tblKey = k;
+        rlTable();
+        return;
+      }
+      var tr = e.target.closest("tr[data-id]");
+      if (tr) { rlTbl.hidden = true; goToResult(tr.getAttribute("data-id")); }
+    });
+    document.getElementById("rlTblX").addEventListener("click", function () { rlTbl.hidden = true; });
     map.on("load", function () {
       var q = new URL(location.href).searchParams;
       var sid = q.get("s"), pid = q.get("p");
