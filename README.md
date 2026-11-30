@@ -71,6 +71,7 @@ URL above, or via `claude_desktop_config.json`:
 | `search_parcels` | open | Parcels by city/bbox + size filters: id, size, municipality, centroid, map link |
 | `get_parcel` | open | One parcel: GeoJSON geometry, size, Gemarkung/Flur, approximate neighbors, map link |
 | `get_bodenrichtwert` | open | Official land value zone(s) for a parcel or point: EUR/m², Stand, Nutzungsart |
+| `get_zoning` | open | Bauleitplan(e) at a parcel/point: plan name, status, link; vectorized Festsetzungen (Art der Nutzung, GRZ/GFZ) where a Land publishes them openly (HH, SH, ST, partly HB); boundaries + links elsewhere (see `docs/zoning-inventory.md`) |
 | `find_company` | open | Register data: court, seat, status, purpose, SPV indicator, officers (**legal entities only**), related entities |
 | `estimate_buildable` | open | Rough GFA estimate from default GRZ/floors — clearly labeled, no zoning/LoD2 in v1 |
 | `get_owner_chain` | early access | Locked preview: owner entity type + chain structure. Never a person's name |
@@ -162,6 +163,7 @@ from BKG VG250 (dl-de/by-2.0). NRW:
 | Bodenrichtwerte | [BORIS-NRW land-wide shapefile](https://www.opengeodata.nrw.de/produkte/infrastruktur_bauen_wohnen/boris/BRW/BRW_EPSG25832_Shape.zip) | [dl-de/zero-2.0](https://www.govdata.de/dl-de/zero-2-0) |
 | Companies (Handelsregister) | [OffeneRegister dump](https://daten.offeneregister.de/de_companies_ocdata.jsonl.bz2) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) — company data sourced from [OpenCorporates](https://opencorporates.com/) via OffeneRegister.de |
 | 3D buildings (LoD2) | [CityGML per 1-km kachel](https://www.opengeodata.nrw.de/produkte/geobasis/3dg/lod2_gml/lod2_gml/) | [dl-de/zero-2.0](https://www.govdata.de/dl-de/zero-2-0) |
+| Zoning (Bauleitpläne) | Per-Land XPlanung/B-Plan services — full inventory with endpoints, licenses and verified counts in [docs/zoning-inventory.md](docs/zoning-inventory.md) | Vectorized Festsetzungen: HH/SH dl-de/by-2.0, ST dl-de/zero-2.0, HB CC-BY. Boundaries: NRW/RP/BW/BB/MV/SN dl-de/by-2.0, BE dl-de/zero-2.0, TH CC BY 4.0. NI/HE/SL/BY boundaries: Minonexus compilation (CC BY 4.0), LVGL Saarland, DiPlanPortal Bayern, Stadt Hannover |
 
 Source geodata is EPSG:25832; the API serves WGS84. Parcels update quarterly,
 Bodenrichtwerte annually. The company dump is a **snapshot of 2019-02-05**

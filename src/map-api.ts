@@ -18,6 +18,7 @@ import { loadResultSet } from "./lib/result-sets.js";
 import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./lib/siting.js";
 import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
+import { type ZoningResult, zoningAtPoint, zoningNoteForLand } from "./lib/zoning.js";
 import type { ToolContext } from "./lib/types.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { ASK_MAX_CHARS, parseAsk, toSearchArgs } from "./lib/ask.js";
@@ -29,7 +30,7 @@ import { planFor } from "./account-api.js";
 /** Tileset files served from the onesense-geo bucket under tiles/. A
  * versioned name (parcels_v3.pmtiles) lets a new tileset be uploaded ahead of
  * time and switched on atomically by the deploy that references it. */
-const TILESET_RE = /^(parcels|brw|buildings|grid|siting|landuse_by|generation)(_v\d+)?\.pmtiles$/;
+const TILESET_RE = /^(parcels|brw|buildings|grid|siting|landuse_by|generation|bplan)(_v\d+)?\.pmtiles$/;
 
 const TILE_CACHE = "public, max-age=300";
 
@@ -301,6 +302,18 @@ export async function handleParcelApi(
     brwZones = null; // panel degrades to parcel facts only
   }
 
+  // Zoning (Bauleitplan) at the parcel's centroid. Degrades to null on any
+  // failure — the panel then shows nothing rather than something invented.
+  let zoning: (ZoningResult & { note: string }) | null = null;
+  if (row.centroid_lat !== null && row.centroid_lng !== null) {
+    try {
+      const z = await zoningAtPoint(env, { lat: row.centroid_lat, lng: row.centroid_lng });
+      zoning = { ...z, note: zoningNoteForLand(row.land) };
+    } catch {
+      zoning = null;
+    }
+  }
+
   return Response.json(
     {
       ok: true,
@@ -327,6 +340,7 @@ export async function handleParcelApi(
       },
       brw_zones: brwZones,
       brw_unavailable: brwUnavailable,
+      zoning,
       siting: toSiting(row),
       tso: { likely: LIKELY_TSO[row.land] ?? null, links: TSO_LINKS },
     },

@@ -17,6 +17,10 @@ import { ACTUAL_USE_IN_TILES, ACTUAL_USE_NOTE, PARCELS_TILESET } from "./lib/til
  * parcel_site tables are loaded, so the page never offers empty layers. */
 export const SITING_LIVE = true;
 
+/** Zoning UI (B-Plan layer + panel section). On: the bplan_v1 tileset and
+ * the DB_ZONING tables are loaded (12 Länder, see docs/zoning-inventory.md). */
+export const ZONING_LIVE = true;
+
 /** clerkPk: the Clerk publishable key (public); "" hides everything account-related. */
 export function mapPage(clerkPk = ""): string {
   const pk = /^pk_(test|live)_[A-Za-z0-9+/=_-]+$/.test(clerkPk) ? clerkPk : "";
@@ -561,6 +565,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     <button id="chipParcels" class="chip active" type="button"><span class="dot"></span>Flurstücke</button>
     <button id="chipBrw" class="chip active" type="button"><span class="dot"></span>Bodenrichtwerte</button>
     <button id="chipTn" class="chip active" type="button" hidden title="Tatsächliche Nutzung in Bayern (ALKIS) – Nutzungsflächen, keine Flurstücke"><span class="dot"></span>Nutzung</button>
+    <button id="chipBplan" class="chip" type="button"${ZONING_LIVE ? "" : " hidden"}><span class="dot"></span>B-Pläne</button>
     <button id="chip3d" class="chip" type="button"><span class="dot"></span>3D</button>
     <button id="chipGrid" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Stromnetz</button>
     <button id="chipGen" class="chip" type="button"${SITING_LIVE ? "" : " hidden"} title="Erzeugungseinheiten ab 1 MW (Marktstammdatenregister)"><span class="dot"></span>Erzeugung</button>
@@ -828,6 +833,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     }, true);
   }
   var SITING = ${SITING_LIVE ? "true" : "false"};
+  var ZONING = ${ZONING_LIVE ? "true" : "false"};
   var BRW_STOPS = [
     [0, "#efe4d0"],
     [50, "#e8cdb0"],
@@ -1037,7 +1043,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   maplibregl.addProtocol("pmtiles", protocol.tile);
 
   var PARCEL_MINZOOM = 13;
-  var state = { view: "karte", parcels: true, brw: true, tn: true, grid: false, gen: false, b3d: false, selectedId: null, radius: null };
+  var state = { view: "karte", parcels: true, brw: true, tn: true, grid: false, gen: false, b3d: false, bplan: false, selectedId: null, radius: null };
 
   fetch("https://tiles.openfreemap.org/styles/liberty")
     .then(function (r) { return r.json(); })
@@ -1230,6 +1236,15 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
                      "Erzeugung: Marktstammdatenregister © Bundesnetzagentur (dl-de/by-2.0)"
       });
       }
+      // Bauleitpläne: boundaries everywhere obtainable, vectorized content
+      // (Festsetzungen) where a Land publishes it openly. Dedicated tileset.
+      if (ZONING) {
+      map.addSource("bplan", {
+        type: "vector",
+        url: "pmtiles://" + origin + "/map/tiles/bplan_v1.pmtiles",
+        attribution: 'Bauleitpläne: XPlanung-Daten der Länder und Kommunen · <a href="/map/quellen">Quellen &amp; Lizenzen</a>'
+      });
+      }
       map.addSource("parcels", {
         type: "vector",
         url: "pmtiles://" + origin + "/map/tiles/${PARCELS_TILESET}",
@@ -1270,6 +1285,73 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         minzoom: 12,
         paint: { "line-color": "#C05B2E", "line-width": 0.4, "line-opacity": 0.3 }
       });
+
+      // B-Plan Geltungsbereiche: solid steel-blue line where the content is
+      // vectorized, dashed where only the boundary is open. Off by default;
+      // created with the chip's current state so a click before map load
+      // is not lost.
+      if (ZONING) {
+      var bplanVis = state.bplan ? "visible" : "none";
+      map.addLayer({
+        id: "bplan-fill",
+        type: "fill",
+        source: "bplan",
+        "source-layer": "bplan",
+        minzoom: 10,
+        layout: { visibility: bplanVis },
+        paint: {
+          "fill-color": "#3e5c76",
+          "fill-opacity": ["case", ["==", ["get", "lv"], "content"], 0.10, 0.05]
+        }
+      });
+      // Two outline layers: MapLibre does not accept a data-driven
+      // line-dasharray (and a throwing addLayer would abort every layer
+      // added after it), so content vs boundary is split by filter.
+      var bplanLinePaint = {
+        "line-color": "#3e5c76",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 16, 1.6],
+        "line-opacity": 0.65
+      };
+      map.addLayer({
+        id: "bplan-line",
+        type: "line",
+        source: "bplan",
+        "source-layer": "bplan",
+        minzoom: 10,
+        filter: ["==", ["get", "lv"], "content"],
+        layout: { visibility: bplanVis },
+        paint: bplanLinePaint
+      });
+      map.addLayer({
+        id: "bplan-line-boundary",
+        type: "line",
+        source: "bplan",
+        "source-layer": "bplan",
+        minzoom: 10,
+        filter: ["!=", ["get", "lv"], "content"],
+        layout: { visibility: bplanVis },
+        paint: Object.assign({ "line-dasharray": [2.2, 1.6] }, bplanLinePaint)
+      });
+      map.addLayer({
+        id: "bplan-label",
+        type: "symbol",
+        source: "bplan",
+        "source-layer": "bplan",
+        minzoom: 14,
+        layout: {
+          visibility: bplanVis,
+          "text-field": ["get", "name"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 11,
+          "symbol-placement": "point"
+        },
+        paint: {
+          "text-color": "#3e5c76",
+          "text-halo-color": "#faf6ef",
+          "text-halo-width": 1.2
+        }
+      });
+      }
 
       // LoD2 building models (official Geobasis NRW heights), off by default;
       // the 3D chip toggles the layer together with the camera pitch.
@@ -1670,6 +1752,16 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     });
     chipTn.addEventListener("click", function () {
       state.tn = !state.tn; syncLayers();
+    });
+    var chipBplan = document.getElementById("chipBplan");
+    chipBplan.addEventListener("click", function () {
+      state.bplan = !state.bplan;
+      chipBplan.classList.toggle("active", state.bplan);
+      ["bplan-fill", "bplan-line", "bplan-line-boundary", "bplan-label"].forEach(function (id) {
+        if (map.getLayer(id)) {
+          map.setLayoutProperty(id, "visibility", state.bplan ? "visible" : "none");
+        }
+      });
     });
     chip3d.addEventListener("click", function () {
       state.b3d = !state.b3d;
@@ -2383,6 +2475,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           : "keine");
       }
       html += "</dl>";
+      html += zoningHtml(data);
       html += '<div class="f-group street" id="streetImg" style="margin-top:10px"></div>';
       html += sitingHtml(data, p);
       panelBody.innerHTML = html;
@@ -3088,6 +3181,60 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       else if (e.key === "PageDown" || (e.key === "ArrowUp" && e.altKey)) step(1);
       else if (e.key === "PageUp" || (e.key === "ArrowDown" && e.altKey)) step(-1);
     });
+
+    // Baugebietstypen (BauNVO) for the Festsetzungen rows.
+    var ART = {
+      WR: "Reines Wohngebiet", WA: "Allgemeines Wohngebiet", WB: "Besonderes Wohngebiet",
+      WS: "Kleinsiedlungsgebiet", MD: "Dorfgebiet", MI: "Mischgebiet", MU: "Urbanes Gebiet",
+      MK: "Kerngebiet", GE: "Gewerbegebiet", GI: "Industriegebiet", SO: "Sondergebiet"
+    };
+    function zoningHtml(data) {
+      var z = data.zoning;
+      if (!z) return "";
+      var out = '<div class="f-group" style="margin-top:10px"><div class="f-label">Bauleitplanung</div>';
+      if (!z.plans || !z.plans.length) {
+        out += '<dl class="facts">' +
+          factRow("B-Plan", "keine offenen Plandaten an diesem Punkt") + "</dl>" +
+          '<div class="panel-note" style="margin-top:4px">Kein Treffer heißt nicht, dass kein Plan existiert – ' +
+          "nicht alle Länder und Kommunen veröffentlichen Bauleitpläne als offene Daten.</div></div>";
+        return out;
+      }
+      var fs = z.festsetzungen || [];
+      z.plans.forEach(function (plan) {
+        out += '<dl class="facts">';
+        var label = plan.plan_type === "FP" ? "F-Plan" : "B-Plan";
+        out += factRow(label, plan.name ? esc(plan.name) : "ohne Namen in der Quelle");
+        if (plan.status) out += factRow("Status", esc(plan.status));
+        if (plan.stichtag) out += factRow("Rechtskraft", esc(plan.stichtag));
+        var planZones = fs.filter(function (zo) { return zo.plan_id === plan.plan_id; });
+        planZones.forEach(function (zo) {
+          if (zo.art_der_nutzung) {
+            out += factRow("Art der Nutzung",
+              esc(zo.art_der_nutzung) + (ART[zo.art_der_nutzung] ? " · " + ART[zo.art_der_nutzung] : ""));
+          } else if (zo.allg_nutzung) {
+            out += factRow("Art der Nutzung", esc(zo.allg_nutzung));
+          }
+          if (zo.grz !== null && zo.grz !== undefined) out += factRow("GRZ", String(zo.grz).replace(".", ","));
+          if (zo.gfz !== null && zo.gfz !== undefined) out += factRow("GFZ", String(zo.gfz).replace(".", ","));
+          if (zo.max_floors !== null && zo.max_floors !== undefined) {
+            out += factRow("Vollgeschosse", String(zo.max_floors));
+          }
+        });
+        if (plan.level === "boundary") {
+          out += factRow("Inhalt", "nicht offen digitalisiert");
+        }
+        out += "</dl>";
+        if (plan.link && /^https?:\\/\\//i.test(plan.link)) {
+          out += '<div class="panel-note" style="margin-top:2px"><a href="' + esc(plan.link).replace(/"/g, "&quot;") +
+            '" target="_blank" rel="noopener">Plan ansehen</a>' +
+            (plan.source ? " · " + esc(plan.source) : "") + "</div>";
+        } else if (plan.source) {
+          out += '<div class="panel-note" style="margin-top:2px">' + esc(plan.source) + "</div>";
+        }
+      });
+      out += "</div>";
+      return out;
+    }
 
     function pctText(v) { return v ? v + " % der Fläche" : "nicht betroffen"; }
     function sitingHtml(data, p) {

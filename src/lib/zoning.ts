@@ -1,0 +1,247 @@
+/** Zoning (Bauleitplan) coverage and shared lookup logic.
+ *
+ * Two layers, both in the dedicated DB_ZONING database (10 GB headroom kept
+ * apart from the parcel shards):
+ *  - Layer 1 "content": vectorized XPlanung Festsetzungen (bplan_zones) —
+ *    Art der baulichen Nutzung, GRZ, GFZ per Baugebiets-Teilfläche.
+ *  - Layer 2 "boundary": the nationwide plan index (bplan_plans) — every
+ *    obtainable plan's Geltungsbereich with name + link, so any point can
+ *    answer "inside which plan" even where the content is not digitized.
+ *
+ * Geometry lives in R2 (geo/bplan/…), queried exactly like Bodenrichtwert
+ * zones: bbox candidates from D1, point-in-polygon against the R2 feature.
+ */
+
+import { type GeoJsonGeometry, pointInGeometry } from "./geo.js";
+import { LAND_NAMES } from "./coverage.js";
+
+/** Länder with vectorized plan CONTENT loaded (Festsetzungen in bplan_zones),
+ * with the source + license line returned with each answer. Verified live
+ * 2026-11-29 — see docs/zoning-inventory.md. */
+export const ZONING_CONTENT_LANDS: Record<string, string> = {
+  "01": "XPlanung Schleswig-Holstein, © GDI-SH / Gemeinden (dl-de/by-2.0) — only plans delivered to the Landesplattform (791); 676 with Festsetzungen",
+  "02": "XPlanungsdaten Hamburg, Freie und Hansestadt Hamburg, BSW (dl-de/by-2.0) — 2,111 of 3,049 plans with Festsetzungen, the rest boundary+scan",
+  "04": "XPlanung Bremen, Stadtgemeinde Bremen, SBMS (CC-BY) — 56 of 1,491 plans with Festsetzungen, the rest boundary+scan",
+  "15": "XPlanung Sachsen-Anhalt, GDI-LSA (dl-de/zero-2.0) — 5,117 of 5,702 plans with Festsetzungen",
+};
+
+/** Länder with plan BOUNDARIES loaded (Geltungsbereich + name + link only). */
+export const ZONING_BOUNDARY_LANDS: Record<string, string> = {
+  "05": "Räumliche Pläne nach BauGB NRW, © Land NRW (dl-de/by-2.0) — Umringe + Plan-PDF-Links",
+  "07": "Metadaten Bebauungspläne RP, Zentrale Stelle GDI-RP (dl-de/by-2.0) — Umringe + Scan-Links",
+  "08": "XPlanung BPL landesweit, © Geoportal Raumordnung Baden-Württemberg (dl-de/by-2.0) — Umringe (Teilabdeckung)",
+  "11": "Bebauungsplanverfahren Berlin, Geoportal Berlin (dl-de/zero-2.0) — Umringe + Scan-PDF je Plan",
+  "12": "Rechtswirksame Bebauungspläne, GL Berlin-Brandenburg (dl-de/by-2.0) — Umringe, keine Dokumentlinks",
+  "13": "Bauleitpläne M-V, Ministerium für Inneres und Bau M-V (dl-de/by-2.0) — Umringe + Bauportal-Link",
+  "14": "RAPIS Sachsen, Landesdirektion Sachsen (dl-de/by-2.0) — Umringe, keine Dokumentlinks",
+  "16": "Bauleitplanung Thüringen, © GDI-Th (CC BY 4.0) — Umringe + PDF/georeferenzierte Scans",
+  "03": "Niedersachsen: Hannover, Braunschweig, Hildesheim, Osnabrück, Oldenburg, Göttingen, Wolfsburg, Salzgitter, Celle, Hameln, Goslar, Wolfenbüttel, Cuxhaven, Stade, Delmenhorst, Emden, Wilhelmshaven, Nordhorn, Lingen, Leer, Buxtehude, Verden, Achim, Bergen, Rotenburg (Wümme), the Landkreis-Stade, -Leer, -Rotenburg, -Harburg, -Lüchow-Dannenberg, -Helmstedt and -Lüneburg towns, Kreis services for Cuxhaven, Osterholz, Hildesheim, Wolfenbüttel, Nienburg, Hameln-Pyrmont, Holzminden, Goslar, Heidekreis, Aurich, Grafschaft Bentheim and Diepholz, Northeim, Meppen, Papenburg, Twist, GovConnect municipalities and the RIWA municipalities in Cloppenburg, Vechta, Ammerland, Friesland and Oldenburg and 20 of 21 Region-Hannover municipalities (all but Isernhagen) with plan names and Plan-PDF where published, plus Minonexus compilation of ~100 municipal/Kreis sources — Umringe with municipality, no plan names",
+  "06": "Hessen: Frankfurt, Wiesbaden, Kassel (+ Landkreis Kassel), Darmstadt, Gießen, Hanau, Fulda, Rodgau, Regionalverband FrankfurtRheinMain, Wetteraukreis, Landkreis Fulda, GDI-Südhessen (Bergstraße, Hochtaunus, Rheingau-Taunus, Limburg-Weilburg, Groß-Gerau, Odenwald), Nordhessen, Vogelsberg and Marburg-Biedenkopf services with plan names and Plan-PDF where published, plus Minonexus outlines for the rest (no plan names)",
+  "09": "Bayern: DiPlanPortal (names, status, plan document or portal link) and the RIWA/vianovis Landkreis and Gemeinde layers (names, dates, Plan-PDF), plus Minonexus outlines for plans neither has (München: outlines only)",
+  "10": "Saarland: per-Gemeinde INSPIRE services of the LVGL (names) plus Minonexus outlines",
+};
+
+function landList(prefixes: string[]): string {
+  return prefixes
+    .map((p) => LAND_NAMES[p] ?? p)
+    .sort()
+    .join(", ");
+}
+
+export function zoningCoverageNote(): string {
+  const content = landList(Object.keys(ZONING_CONTENT_LANDS));
+  const boundary = landList(
+    Object.keys(ZONING_BOUNDARY_LANDS).filter((p) => !(p in ZONING_CONTENT_LANDS)),
+  );
+  return (
+    `Zoning coverage: vectorized plan content (Art der Nutzung, GRZ/GFZ) for ${content || "no Land yet"}` +
+    (boundary
+      ? `; plan boundaries with links (content not openly digitized) for ${boundary}`
+      : "") +
+    ". Coverage within each Land is partial — absence of a plan in this answer never means no plan exists."
+  );
+}
+
+export function zoningNoteForLand(prefix: string): string {
+  const name = LAND_NAMES[prefix] ?? `Bundesland prefix ${prefix}`;
+  if (prefix in ZONING_CONTENT_LANDS) return zoningCoverageNote();
+  if (prefix in ZONING_BOUNDARY_LANDS) {
+    return `For ${name} only plan boundaries are loaded (${ZONING_BOUNDARY_LANDS[prefix]}) — plan content (Festsetzungen) is not openly digitized there. ${zoningCoverageNote()}`;
+  }
+  return `No Bauleitplan data is loaded for ${name} yet. ${zoningCoverageNote()}`;
+}
+
+export interface PlanRow {
+  plan_id: string;
+  land: string;
+  name: string | null;
+  municipality: string | null;
+  plan_type: string | null;
+  status: string | null;
+  stichtag: string | null;
+  level: string;
+  link: string | null;
+  source: string | null;
+  geometry_key: string | null;
+}
+
+export interface ZoneRow {
+  zone_id: string;
+  plan_id: string;
+  land: string;
+  art_der_nutzung: string | null;
+  allg_nutzung: string | null;
+  grz: number | null;
+  gfz: number | null;
+  max_floors: number | null;
+  geometry_key: string | null;
+}
+
+export interface PlanHit {
+  plan_id: string;
+  land: string;
+  name: string | null;
+  municipality: string | null;
+  plan_type: string | null;
+  status: string | null;
+  stichtag: string | null;
+  /** 'content' = Festsetzungen below; 'boundary' = outline + link only. */
+  level: string;
+  link: string | null;
+  source: string | null;
+  /** Set for boundary-level plans: the content is not openly digitized. */
+  content_note?: string;
+}
+
+export interface ZoneHit {
+  zone_id: string;
+  plan_id: string;
+  art_der_nutzung: string | null;
+  allg_nutzung: string | null;
+  grz: number | null;
+  gfz: number | null;
+  max_floors: number | null;
+}
+
+export interface ZoningResult {
+  plans: PlanHit[];
+  festsetzungen: ZoneHit[];
+  /** Cheap derived signal, clearly labeled; never a legal statement. */
+  derived: { inside_bplan: boolean; note: string };
+}
+
+export const BOUNDARY_CONTENT_NOTE =
+  "Inhalt nicht offen digitalisiert — only the plan boundary and link are available as open data.";
+
+export const DERIVED_SIGNAL_NOTE =
+  "Derived signal only: inside_bplan says whether the point lies in a loaded B-Plan Geltungsbereich (§30 BauGB area). false does NOT mean Außenbereich — the plan may simply not be in the open data, and §34/§35 BauGB status is not derivable from this dataset.";
+
+/** Only absolute http(s) URLs leave this module. Upstream URL fields carry
+ * free text ("Nicht vorhanden") and are third-party input; the map panel
+ * renders the link as an href, so anything else (javascript: …) is dropped. */
+export function safeLink(link: string | null): string | null {
+  return link && /^https?:\/\/[^\s"'<>]+$/i.test(link.trim()) ? link.trim() : null;
+}
+
+/** Max distinct R2 geometry files tested per lookup (same guard as BRW). */
+const MAX_GEOMETRY_FETCHES = 25;
+
+async function pointInR2Geometry(
+  env: Env,
+  cache: Map<string, boolean>,
+  key: string | null,
+  point: { lat: number; lng: number },
+): Promise<boolean> {
+  if (!key) return false;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  if (cache.size >= MAX_GEOMETRY_FETCHES) return false;
+  let inside = false;
+  const obj = await env.GEO.get(key);
+  if (obj) {
+    try {
+      const feature = (await obj.json()) as { geometry?: GeoJsonGeometry };
+      inside = !!feature.geometry && pointInGeometry(point, feature.geometry);
+    } catch {
+      // Unparseable geometry: skip, never guess.
+    }
+  }
+  cache.set(key, inside);
+  return inside;
+}
+
+/** All plans (and, where vectorized, Festsetzungen) at a WGS84 point. */
+export async function zoningAtPoint(
+  env: Env,
+  point: { lat: number; lng: number },
+): Promise<ZoningResult> {
+  const { results: planCands } = await env.DB_ZONING.prepare(
+    `SELECT plan_id, land, name, municipality, plan_type, status, stichtag,
+            level, link, source, geometry_key
+     FROM bplan_plans
+     WHERE minx <= ?1 AND maxx >= ?1 AND miny <= ?2 AND maxy >= ?2
+     ORDER BY (maxx - minx) * (maxy - miny) ASC
+     LIMIT 60`,
+  )
+    .bind(point.lng, point.lat)
+    .all<PlanRow>();
+
+  const cache = new Map<string, boolean>();
+  const plans: PlanHit[] = [];
+  for (const p of planCands) {
+    if (!(await pointInR2Geometry(env, cache, p.geometry_key, point))) continue;
+    plans.push({
+      plan_id: p.plan_id,
+      land: p.land,
+      name: p.name,
+      municipality: p.municipality,
+      plan_type: p.plan_type,
+      status: p.status,
+      stichtag: p.stichtag,
+      level: p.level,
+      link: safeLink(p.link),
+      source: p.source,
+      ...(p.level === "boundary" ? { content_note: BOUNDARY_CONTENT_NOTE } : {}),
+    });
+  }
+
+  const festsetzungen: ZoneHit[] = [];
+  const contentPlans = plans.filter((p) => p.level === "content").map((p) => p.plan_id);
+  if (contentPlans.length > 0) {
+    const zoneCache = new Map<string, boolean>();
+    const placeholders = contentPlans.map(() => "?").join(", ");
+    const { results: zoneCands } = await env.DB_ZONING.prepare(
+      `SELECT zone_id, plan_id, land, art_der_nutzung, allg_nutzung, grz, gfz,
+              max_floors, geometry_key
+       FROM bplan_zones
+       WHERE plan_id IN (${placeholders})
+         AND minx <= ?${contentPlans.length + 1} AND maxx >= ?${contentPlans.length + 1}
+         AND miny <= ?${contentPlans.length + 2} AND maxy >= ?${contentPlans.length + 2}
+       ORDER BY (maxx - minx) * (maxy - miny) ASC
+       LIMIT 40`,
+    )
+      .bind(...contentPlans, point.lng, point.lat)
+      .all<ZoneRow>();
+    for (const zone of zoneCands) {
+      if (!(await pointInR2Geometry(env, zoneCache, zone.geometry_key, point))) continue;
+      festsetzungen.push({
+        zone_id: zone.zone_id,
+        plan_id: zone.plan_id,
+        art_der_nutzung: zone.art_der_nutzung,
+        allg_nutzung: zone.allg_nutzung,
+        grz: zone.grz,
+        gfz: zone.gfz,
+        max_floors: zone.max_floors,
+      });
+    }
+  }
+
+  // Only Bebauungspläne count for the §30 signal — an FNP covers whole cities.
+  // Only Bebauungspläne count: F-Pläne and other Satzungen (SO) are not §30 areas.
+  const insideBplan = plans.some((p) => p.plan_type === "BP");
+  return {
+    plans,
+    festsetzungen,
+    derived: { inside_bplan: insideBplan, note: DERIVED_SIGNAL_NOTE },
+  };
+}

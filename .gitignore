@@ -5,6 +5,8 @@ worker-configuration.d.ts
 scripts/ingest/.venv/
 scripts/ingest/downloads/
 scripts/ingest/out/
+scripts/ingest/out-*/
+__pycache__/
 .DS_Store
 scripts/ingest/.r2.env
 scripts/ingest/*.log

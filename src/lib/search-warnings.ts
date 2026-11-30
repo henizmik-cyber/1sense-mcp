@@ -37,9 +37,9 @@ export interface WarningInputs {
 
 export const NO_PLANNING_LAW =
   "Kein Bau- oder Planungsrecht geprüft: Diese Ergebnisse sagen nichts darüber aus, ob dort gebaut werden darf – " +
-  "Bebauungspläne sind nicht einbezogen, Baugenehmigungen sind nicht öffentlich. / " +
+  "Bebauungspläne sind nicht als Suchfilter einbezogen (get_zoning zeigt den Plan je Flurstück, wo veröffentlicht), Baugenehmigungen sind nicht öffentlich. / " +
   "No zoning or permit data was applied: these results say nothing about whether building is allowed there — " +
-  "zoning plans are not included and building permits are not public.";
+  "zoning plans are not used as a search filter (get_zoning shows a parcel's plan where published) and building permits are not public.";
 
 function landList(prefixes: string[]): string {
   return prefixes.map((p) => {

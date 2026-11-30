@@ -155,6 +155,63 @@ export async function seedGatedMeta(env: Env): Promise<void> {
   ]);
 }
 
+/** Zoning fixtures around the Köln test point (6.95, 50.94):
+ *  - BP-CONTENT: content-level plan with one WA zone (GRZ 0.4 / GFZ 1.2)
+ *  - BP-BOUNDARY: boundary-level plan (link only, content not digitized)
+ *  - BP-MISS: bbox overlaps the point, polygon does not (PIP must drop it)
+ *  - FP-KOELN: a Flächennutzungsplan (must not drive inside_bplan)
+ */
+export async function seedZoning(env: Env): Promise<void> {
+  const plans = `INSERT OR IGNORE INTO bplan_plans (plan_id, land, name, municipality,
+    plan_type, status, stichtag, level, link, source, minx, miny, maxx, maxy, geometry_key)`;
+  await env.DB_ZONING.batch([
+    env.DB_ZONING.prepare(
+      `${plans} VALUES ('05-BP-CONTENT', '05', 'Lindenthal Nr. 70500/02', 'Köln', 'BP',
+        'rechtsverbindlich', '1999-05-12', 'content', 'https://example.org/bplan/70500-02',
+        'XPlanung NRW (test)', 6.94, 50.93, 6.96, 50.95, 'geo/bplan/05/05-BP-CONTENT.json')`,
+    ),
+    env.DB_ZONING.prepare(
+      `${plans} VALUES ('05-BP-BOUNDARY', '05', 'Köln-Mitte Nr. 61234', 'Köln', 'BP',
+        'festgesetzt', NULL, 'boundary', 'https://example.org/bplan/61234.pdf',
+        'Geltungsbereiche NRW (test)', 6.94, 50.93, 6.96, 50.95, 'geo/bplan/05/05-BP-BOUNDARY.json')`,
+    ),
+    env.DB_ZONING.prepare(
+      `${plans} VALUES ('05-BP-MISS', '05', 'Nachbarplan', 'Köln', 'BP',
+        'festgesetzt', NULL, 'boundary', NULL,
+        'Geltungsbereiche NRW (test)', 6.94, 50.93, 6.96, 50.95, 'geo/bplan/05/05-BP-MISS.json')`,
+    ),
+    env.DB_ZONING.prepare(
+      `INSERT OR IGNORE INTO bplan_zones (zone_id, plan_id, land, art_der_nutzung,
+        allg_nutzung, grz, gfz, max_floors, minx, miny, maxx, maxy, geometry_key)
+       VALUES ('05-BP-CONTENT-z1', '05-BP-CONTENT', '05', 'WA', 'Wohnbaufläche',
+        0.4, 1.2, 3, 6.94, 50.93, 6.96, 50.95, 'geo/bplan/05/zones/05-BP-CONTENT-z1.json')`,
+    ),
+  ]);
+
+  const feature = (id: string, lng: number, lat: number, d: number) =>
+    JSON.stringify({
+      type: "Feature",
+      properties: { plan_id: id },
+      geometry: { type: "Polygon", coordinates: square(lng, lat, d) },
+    });
+  // Bavaria: outline without a published name.
+  await env.DB_ZONING.prepare(
+    `INSERT OR IGNORE INTO bplan_plans (plan_id, land, name, municipality, plan_type,
+      status, stichtag, level, link, source, minx, miny, maxx, maxy, geometry_key)
+     VALUES ('09-mino-BP-BY-1', '09', NULL, 'Erding', 'BP', NULL, NULL, 'boundary', NULL,
+      'Minonexus (test)', 11.89, 48.29, 11.91, 48.31, 'geo/bplan/09/09-mino-BP-BY-1.json')`,
+  ).run();
+  await env.GEO.put("geo/bplan/09/09-mino-BP-BY-1.json", feature("09-mino-BP-BY-1", 11.9, 48.3, 0.005));
+  await env.GEO.put("geo/bplan/05/05-BP-CONTENT.json", feature("05-BP-CONTENT", 6.95, 50.94, 0.004));
+  await env.GEO.put("geo/bplan/05/05-BP-BOUNDARY.json", feature("05-BP-BOUNDARY", 6.95, 50.94, 0.006));
+  // Polygon away from the point although the bbox row overlaps it.
+  await env.GEO.put("geo/bplan/05/05-BP-MISS.json", feature("05-BP-MISS", 6.958, 50.948, 0.001));
+  await env.GEO.put(
+    "geo/bplan/05/zones/05-BP-CONTENT-z1.json",
+    feature("05-BP-CONTENT-z1", 6.95, 50.94, 0.002),
+  );
+}
+
 export async function seedAll(env: Env): Promise<void> {
   await seedParcels(env);
   await seedBrw(env);
