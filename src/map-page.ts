@@ -241,6 +241,16 @@ a { color: inherit; }
   .filters { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
 }
 
+/* Stromnetz: what a line / substation is (hover on desktop, tap on touch) */
+.grid-pop .maplibregl-popup-content { font-family: var(--font-small); font-size: 12.5px; padding: 9px 12px 8px; border-radius: 8px; box-shadow: var(--shadow); color: #1f2322; }
+.grid-pop .gp-title { font-weight: 500; margin-bottom: 4px; }
+.grid-pop .gp-row { display: flex; gap: 10px; justify-content: space-between; margin: 1px 0; }
+.grid-pop .gp-row span:first-child { color: rgba(31,35,34,0.6); }
+.grid-pop .gp-note { font-size: 11px; color: rgba(31,35,34,0.5); margin-top: 5px; line-height: 1.35; }
+.legend-line { width: 16px; height: 0; border-top: 3px solid; }
+.legend-line.dash { border-top-style: dashed; }
+.legend-dot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(31,35,34,0.25); margin: 0 4px 0 3px; }
+
 /* MapLibre chrome in our look */
 .maplibregl-ctrl-group { border-radius: 8px; box-shadow: var(--shadow); }
 .maplibregl-ctrl-attrib { font-family: var(--font-small); font-size: 11px; }
@@ -316,6 +326,17 @@ a { color: inherit; }
   <div id="legendBrw">
     <div class="legend-title">Bodenrichtwert (€/m²)</div>
     <div id="legendRows"></div>
+  </div>
+  <div id="legendGrid" hidden>
+    <div class="legend-title">Stromnetz (OpenStreetMap)</div>
+    <div class="legend-row"><span class="legend-line" style="border-color:#7b2d8e"></span>380 kV und mehr</div>
+    <div class="legend-row"><span class="legend-line" style="border-color:#c0392b"></span>220 kV</div>
+    <div class="legend-row"><span class="legend-line" style="border-color:#d08a2e"></span>110 kV</div>
+    <div class="legend-row"><span class="legend-line" style="border-color:#9a9a9a"></span>60 bis unter 110 kV</div>
+    <div class="legend-row"><span class="legend-line" style="border-color:#1f2322"></span>Freileitung</div>
+    <div class="legend-row"><span class="legend-line dash" style="border-color:#1f2322"></span>Kabel</div>
+    <div class="legend-row"><span class="legend-dot" style="background:#c0392b"></span>Umspannwerk ab 110 kV (Farbe = Spannung)</div>
+    <div class="f-note" style="margin-top:4px">Darüberfahren oder antippen zeigt Details. Freie Netzanschlusskapazität ist nicht öffentlich.</div>
   </div>
   <div id="legendTn" hidden>
     <div class="legend-title">Nutzung Bayern (ALKIS)</div>
@@ -613,7 +634,7 @@ a { color: inherit; }
   maplibregl.addProtocol("pmtiles", protocol.tile);
 
   var PARCEL_MINZOOM = 13;
-  var state = { view: "karte", parcels: true, brw: true, tn: true, b3d: false, selectedId: null, radius: null };
+  var state = { view: "karte", parcels: true, brw: true, tn: true, grid: false, b3d: false, selectedId: null, radius: null };
 
   fetch("https://tiles.openfreemap.org/styles/liberty")
     .then(function (r) { return r.json(); })
@@ -790,7 +811,7 @@ a { color: inherit; }
       if (SITING) {
       map.addSource("grid", {
         type: "vector",
-        url: "pmtiles://" + origin + "/map/tiles/grid_v1.pmtiles",
+        url: "pmtiles://" + origin + "/map/tiles/grid_v2.pmtiles",
         attribution: 'Stromnetz: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende (ODbL)'
       });
       map.addSource("siting", {
@@ -964,13 +985,19 @@ a { color: inherit; }
           });
         });
       var KV_COLOR = ["step", ["coalesce", ["get", "kv"], 0], "#9a9a9a", 110, "#d08a2e", 220, "#c0392b", 380, "#7b2d8e"];
+      var KV_WIDTH = ["interpolate", ["linear"], ["zoom"], 6, ["step", ["get", "kv"], 0.5, 220, 1, 380, 1.4], 14, ["step", ["get", "kv"], 1.5, 220, 2.5, 380, 3.5]];
+      // Overhead lines solid, cables (OSM power=cable) dashed.
       map.addLayer({
         id: "grid-lines", type: "line", source: "grid", "source-layer": "lines",
+        filter: ["!=", ["get", "t"], "cable"],
         layout: { visibility: "none", "line-join": "round" },
-        paint: {
-          "line-color": KV_COLOR,
-          "line-width": ["interpolate", ["linear"], ["zoom"], 6, ["step", ["get", "kv"], 0.5, 220, 1, 380, 1.4], 14, ["step", ["get", "kv"], 1.5, 220, 2.5, 380, 3.5]]
-        }
+        paint: { "line-color": KV_COLOR, "line-width": KV_WIDTH }
+      });
+      map.addLayer({
+        id: "grid-cables", type: "line", source: "grid", "source-layer": "lines",
+        filter: ["==", ["get", "t"], "cable"],
+        layout: { visibility: "none" },
+        paint: { "line-color": KV_COLOR, "line-width": KV_WIDTH, "line-dasharray": [2, 1.5] }
       });
       map.addLayer({
         id: "grid-subs", type: "circle", source: "grid", "source-layer": "substations",
@@ -993,10 +1020,25 @@ a { color: inherit; }
         filter: [">=", ["coalesce", ["get", "kv"], 0], 110],
         paint: { "text-color": "#1f2322", "text-halo-color": "#fff", "text-halo-width": 1.2 }
       });
+      // A chip pressed before the map finished loading still applies.
+      [[chipGrid, GRID_LAYERS.concat(["grid-subs-label"])],
+       [chipProt, ["siting-prot", "siting-n2k", "siting-lsg", "siting-wsg", "siting-flood"]]]
+        .forEach(function (c) {
+          if (!c[0].classList.contains("active")) return;
+          c[1].forEach(function (id) { map.setLayoutProperty(id, "visibility", "visible"); });
+        });
       }
 
       // In the 3D view a click on a building wins over the parcel below it.
       map.on("click", function (e) {
+        // A tap (or click) right on a grid line / substation explains it and
+        // pins the info; touch gets a wider hit area than a mouse.
+        var oe = e.originalEvent || {};
+        var touch = oe.pointerType === "touch" || oe.pointerType === "pen" ||
+                    (window.matchMedia && window.matchMedia("(hover: none)").matches);
+        var g = gridFeatureAt(e.point, touch ? 12 : 4);
+        if (g) { showGridPopup(g, e.lngLat, true); return; }
+        if (gridPinned) closeGridPopup();
         var b = buildingAt(e.point);
         if (b) { selectBuilding(b); return; }
         var id = null;
@@ -1013,6 +1055,13 @@ a { color: inherit; }
       });
       map.on("mouseleave", "by-tn-fill", function () { map.getCanvas().style.cursor = ""; });
       map.on("mousemove", function (e) {
+        var g = gridFeatureAt(e.point, 5);
+        if (g) {
+          showGridPopup(g, e.lngLat, false);
+          map.getCanvas().style.cursor = "pointer";
+          return;
+        }
+        if (gridPopup && !gridPinned) { closeGridPopup(); map.getCanvas().style.cursor = ""; }
         var b = buildingAt(e.point);
         setBuildingHighlight("bldg-hover", b);
         if (b) {
@@ -1073,6 +1122,7 @@ a { color: inherit; }
     var legend = document.getElementById("legend");
     var legendBrw = document.getElementById("legendBrw");
     var legendTn = document.getElementById("legendTn");
+    var legendGrid = document.getElementById("legendGrid");
     var panel = document.getElementById("panel");
     var panelId = document.getElementById("panelId");
     var panelKicker = document.getElementById("panelKicker");
@@ -1139,7 +1189,8 @@ a { color: inherit; }
       var showTn = touchesBavaria && state.tn && map.getZoom() >= 10;
       legendBrw.hidden = !state.brw;
       legendTn.hidden = !showTn;
-      legend.style.display = state.brw || showTn ? "" : "none";
+      legendGrid.hidden = !state.grid;
+      legend.style.display = state.brw || showTn || state.grid ? "" : "none";
     }
 
     btnKarte.addEventListener("click", function () { setView("karte"); });
@@ -1194,8 +1245,81 @@ a { color: inherit; }
       });
     }
     chipGrid.addEventListener("click", function () {
-      toggleLayers(chipGrid, ["grid-lines", "grid-subs", "grid-subs-label"]);
+      toggleLayers(chipGrid, GRID_LAYERS.concat(["grid-subs-label"]));
+      state.grid = chipGrid.classList.contains("active");
+      if (!state.grid) closeGridPopup();
+      syncRegionalLayers();
     });
+
+    // ---- Stromnetz: say what a line / substation is. Only attributes the
+    // OSM data carries are shown; missing ones are left out.
+    var GRID_LAYERS = ["grid-lines", "grid-cables", "grid-subs"];
+    var SUB_KIND = {
+      transmission: "Übertragungsnetz", distribution: "Verteilnetz", industrial: "Industrieanlage",
+      generation: "Kraftwerksanschluss", transition: "Übergang Freileitung/Kabel",
+      converter: "Konverterstation (Gleichstrom)", switching: "Schaltanlage",
+      transformer: "Umspanner", measurement: "Messstelle"
+    };
+    var gridPopup = null, gridPinned = false, gridKey = "";
+    function gridFeatureAt(point, tol) {
+      if (!state.grid || !map.getLayer("grid-lines")) return null;
+      var box = [[point.x - tol, point.y - tol], [point.x + tol, point.y + tol]];
+      var subs = map.queryRenderedFeatures(box, { layers: ["grid-subs"] });
+      if (subs.length) return subs[0];
+      var lines = map.queryRenderedFeatures(box, { layers: ["grid-lines", "grid-cables"] });
+      if (!lines.length) return null;
+      // Highest voltage first where lines run together.
+      lines.sort(function (a, b) { return (Number(b.properties.kv) || 0) - (Number(a.properties.kv) || 0); });
+      return lines[0];
+    }
+    function gpRow(label, value) {
+      // OSM joins several values with ";" (or ","): show them as a list.
+      return value ? '<div class="gp-row"><span>' + label + "</span><span>" +
+        esc(String(value).replace(/\\s*[;,]\\s*/g, ", ")) + "</span></div>" : "";
+    }
+    function gridHtml(f) {
+      var p = f.properties || {};
+      var kv = Number(p.kv) || 0;
+      var html;
+      if (f.layer.id === "grid-subs") {
+        html = '<div class="gp-title">' + (p.kind === "converter" ? "Konverterstation" :
+                                           p.kind === "switching" ? "Schaltanlage" : "Umspannwerk") + "</div>" +
+          gpRow("Name", p.name) +
+          gpRow("Spannung", kv ? kv + " kV" + (p.kv_source === "lines" ? " (aus angeschlossenen Leitungen abgeleitet)" : "") : "") +
+          gpRow("Art", SUB_KIND[p.kind]) +
+          gpRow("Betreiber", p.operator);
+      } else {
+        var cable = p.t === "cable";
+        var dc = p.dc === true || p.dc === "true";
+        html = '<div class="gp-title">' + (cable ? "Kabel" : "Freileitung") + (kv ? " " + kv + " kV" : "") + "</div>" +
+          gpRow("Name", p.name) +
+          gpRow("Stromart", dc ? "Gleichstrom (HGÜ)" : "") +
+          gpRow("Spannungsebene", kv >= 220 ? "Höchstspannung" : kv >= 60 ? "Hochspannung" : "") +
+          gpRow("Betreiber", p.operator);
+      }
+      return html + '<div class="gp-note">Stromnetz: © OpenStreetMap-Mitwirkende (ODbL), Angaben ohne Gewähr. ' +
+        "Freie Netzanschlusskapazität ist nicht öffentlich.</div>";
+    }
+    function showGridPopup(f, lngLat, pinned) {
+      if (gridPopup && gridPinned && !pinned) return;  // a tapped/clicked popup stays until closed
+      var key = f.layer.id + JSON.stringify(f.properties);
+      if (gridPopup && !gridPinned && !pinned) {       // hover: move the open one
+        gridPopup.setLngLat(lngLat);
+        if (key !== gridKey) { gridPopup.setHTML(gridHtml(f)); gridKey = key; }
+        return;
+      }
+      closeGridPopup();
+      gridKey = key;
+      gridPinned = pinned;
+      gridPopup = new maplibregl.Popup({ closeButton: pinned, closeOnClick: false,
+                                         maxWidth: Math.min(280, window.innerWidth - 48) + "px",
+                                         className: "grid-pop", offset: 8 })
+        .setLngLat(lngLat).setHTML(gridHtml(f)).addTo(map);
+      gridPopup.on("close", function () { gridPopup = null; gridPinned = false; });
+    }
+    function closeGridPopup() {
+      if (gridPopup) { var p = gridPopup; gridPopup = null; gridPinned = false; p.remove(); }
+    }
     chipProt.addEventListener("click", function () {
       toggleLayers(chipProt, ["siting-prot", "siting-n2k", "siting-lsg", "siting-wsg", "siting-flood"]);
     });

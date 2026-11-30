@@ -1,6 +1,6 @@
 """Builds the two siting tilesets (separate from the parcel tiles):
 
-  out/tiles/grid_v1.pmtiles    layers substations, lines
+  out/tiles/grid_v2.pmtiles    layers substations, lines (v2: lines carry t, dc)
                                — OpenStreetMap, ODbL; nothing else mixed in
   out/tiles/siting_v1.pmtiles  layers prot, n2k, lsg, wsg, flood, generation
                                — BfN (GeoNutzV), BfG (CC BY 4.0), MaStR (dl-de/by-2.0)
@@ -61,7 +61,7 @@ def tippecanoe(out: str, layers: dict[str, Path], minzoom: int, extra: list[str]
 
 
 def build_grid() -> None:
-    tippecanoe("grid_v1.pmtiles", {"substations": DC / "substations.geojsonl",
+    tippecanoe("grid_v2.pmtiles", {"substations": DC / "substations.geojsonl",
                                    "lines": DC / "lines.geojsonl"}, 5, ["-r1"])
 
 
