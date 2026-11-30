@@ -8,6 +8,7 @@ import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
 import { printPage } from "./print-page.js";
 import { handleAccountApi } from "./account-api.js";
+import { handleBillingApi } from "./billing.js";
 import { sourcesPage } from "./sources-page.js";
 import { docsPage } from "./docs-page.js";
 import { runRetention } from "./lib/retention.js";
@@ -184,6 +185,9 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
     }
     if (url.pathname === "/map/api/search") {
       return handleSearchApi(request, env);
+    }
+    if (url.pathname.startsWith("/map/api/billing/") || url.pathname === "/map/api/stripe/webhook") {
+      return handleBillingApi(request, env, url.pathname);
     }
     if (url.pathname === "/map/api/me" || url.pathname === "/map/api/saved" || url.pathname.startsWith("/map/api/saved/")) {
       return handleAccountApi(request, env, url.pathname);

@@ -7,6 +7,7 @@
  * Rows hold the Clerk user id plus what the user saved; nothing else.
  */
 import { deleteClerkUser, userIdFrom } from "./lib/auth.js";
+import { billingConfigured } from "./billing.js";
 import { RESULT_SET_ID, RESULT_SET_TTL_DAYS } from "./lib/result-sets.js";
 import { parseParcelId } from "./lib/parcel-id.js";
 
@@ -57,7 +58,7 @@ export async function handleAccountApi(request: Request, env: Env, path: string)
   }
   if (path === "/map/api/me") {
     if (!userId) return json({ ok: true, signed_in: false });
-    return json({ ok: true, signed_in: true, plan: await planFor(env, userId) });
+    return json({ ok: true, signed_in: true, plan: await planFor(env, userId), billing: billingConfigured(env) });
   }
   if (!userId) return fail(401, "sign_in_required", "Bitte anmelden, um zu speichern.");
   const now = Math.floor(Date.now() / 1000);

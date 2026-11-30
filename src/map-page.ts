@@ -532,6 +532,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <h3>Gespeichert</h3>
   <h4>Suchen</h4><ul id="savedSearches"></ul>
   <h4>Flurstücke</h4><ul id="savedParcels"></ul>
+  <div id="billingBox" hidden><h4>Abo</h4><p class="s-empty" id="billingText"></p>
+    <button class="acct-btn" id="billingBtn" type="button"></button></div>
   <button class="s-del" id="acctDelete" type="button">Konto und gespeicherte Daten löschen</button>
 </aside>
 <div class="card rs-chip" id="rsChip" hidden role="status">
@@ -3328,6 +3330,23 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         sp.appendChild(li);
       });
     }
+    function acctBilling() {
+      return acctFetch("/map/api/me").then(function (me) {
+        var box = document.getElementById("billingBox");
+        box.hidden = !(me && me.signed_in && me.billing);
+        if (box.hidden) return;
+        var paid = me.plan === "paid";
+        document.getElementById("billingText").textContent = paid ? "Ihr Abo ist aktiv." : "Mehr Textsuchen pro Tag mit dem Abo.";
+        var btn = document.getElementById("billingBtn");
+        btn.textContent = paid ? "Abo verwalten" : "Abo abschließen";
+        btn.onclick = function () {
+          btn.disabled = true;
+          acctFetch(paid ? "/map/api/billing/portal" : "/map/api/billing/checkout", { method: "POST", body: "{}" })
+            .then(function (d) { if (d && d.ok && d.url) location.href = d.url; else toast((d && d.error && d.error.message) || "Nicht möglich.", true); })
+            .then(function () { btn.disabled = false; });
+        };
+      });
+    }
     function acctRender() {
       var inn = signedIn();
       document.getElementById("acct").hidden = false;
@@ -3335,7 +3354,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       document.getElementById("acctSaved").hidden = !inn;
       document.getElementById("rlSave").hidden = false;
       var userEl = document.getElementById("acctUser");
-      if (inn) { if (!userEl.childNodes.length) window.Clerk.mountUserButton(userEl); acctLoadSaved(); }
+      if (inn) { if (!userEl.childNodes.length) window.Clerk.mountUserButton(userEl); acctLoadSaved(); acctBilling(); }
       else { try { window.Clerk.unmountUserButton(userEl); } catch (e) { /* not mounted */ } userEl.innerHTML = "";
              acct.parcelIds = {}; document.getElementById("savedPanel").hidden = true; }
       if (state.selectedId) acctPanelState(state.selectedId);
@@ -3366,6 +3385,9 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         sp.hidden = !sp.hidden;
         if (!sp.hidden) acctLoadSaved();
       });
+      var billingQ = new URL(location.href).searchParams.get("billing");
+      if (billingQ === "ok") toast("Danke! Das Abo ist aktiv, sobald Stripe die Zahlung bestätigt hat.");
+      if (billingQ === "cancel") toast("Bezahlung abgebrochen – es wurde nichts berechnet.");
       document.getElementById("savedClose").addEventListener("click", function () { document.getElementById("savedPanel").hidden = true; });
       document.getElementById("panelSave").addEventListener("click", function () {
         if (!signedIn()) { needSignIn(); return; }
