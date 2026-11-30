@@ -14,6 +14,7 @@ import { sha256Hex } from "./lib/hash.js";
 import { fillGemarkungNames } from "./lib/places.js";
 import { searchPlaces } from "./lib/place-search.js";
 import { fetchPanoramaxPicture, nearestStreetImage } from "./lib/street-imagery.js";
+import { loadResultSet } from "./lib/result-sets.js";
 import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./lib/siting.js";
 import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
@@ -468,6 +469,23 @@ export async function handleStreetPicApi(
   const res = Response.json({ ok: true, ...pic }, { headers: { "cache-control": "public, max-age=86400" } });
   if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, res.clone()));
   return res;
+}
+
+/** GET /map/api/results?s=<id> — a stored search result set for the map. */
+export async function handleResultsApi(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  const id = new URL(request.url).searchParams.get("s") ?? "";
+  let set;
+  try {
+    set = await loadResultSet(env.DB, id);
+  } catch {
+    return Response.json({ ok: false, error: "unavailable" }, { status: 503 });
+  }
+  if (!set) {
+    return Response.json({ ok: false, error: "Dieses Suchergebnis gibt es nicht oder es ist abgelaufen." }, { status: 404 });
+  }
+  // A set never changes once written; it only expires.
+  return Response.json({ ok: true, ...set }, { headers: { "cache-control": "public, max-age=3600" } });
 }
 
 export async function handlePlacesApi(

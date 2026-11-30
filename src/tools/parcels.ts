@@ -12,7 +12,7 @@ import {
   coverageNoteForLandPrefix,
   coverageStatusForLand,
 } from "../lib/coverage.js";
-import { mapLink } from "../lib/geo.js";
+import { type ResultRow, parcelMapUrl, resultSetUrl, storeResultSet } from "../lib/result-sets.js";
 import { parseParcelId } from "../lib/parcel-id.js";
 import { allParcelDbs, dbForLand } from "../lib/shards.js";
 import { fillGemarkungNames, resolveKreis, resolveMunicipalities } from "../lib/places.js";
@@ -112,8 +112,9 @@ function toSummary(row: ParcelRow): ParcelSummary {
     centroid: hasCentroid
       ? { lat: row.centroid_lat as number, lng: row.centroid_lng as number }
       : null,
+    // Opens this parcel's panel on 1sensedata.com/map.
     map_link: hasCentroid
-      ? mapLink(row.centroid_lat as number, row.centroid_lng as number)
+      ? parcelMapUrl(row.id, row.centroid_lat as number, row.centroid_lng as number)
       : null,
     ...(typeof row.dist2 === "number"
       ? { distance_km: Math.round(Math.sqrt(row.dist2) * KM_PER_DEG_LAT * 100) / 100 }
@@ -470,11 +471,49 @@ export async function searchParcels(
     );
   }
 
+  const parcels = results.map(toSummary);
+  // Hand the result set to the map: one link that opens all matches
+  // highlighted and listed. A failed write never fails the search.
+  let mapUrl: string | null = null;
+  if (parcels.length) {
+    try {
+      const { limit: _l, ...criteria } = args;
+      const id = await storeResultSet(ctx.env.DB, {
+        source: "mcp:search_parcels",
+        criteria: { ...criteria, sort },
+        coverage_note: notes.join(" "),
+        rows: parcels.map(toResultRow),
+      });
+      mapUrl = resultSetUrl(id);
+      notes.push(`Open all ${parcels.length} results highlighted on the map: ${mapUrl}`);
+    } catch (e) {
+      console.error("result set not stored", e);
+    }
+  }
   return ok(
     searchCoverage,
-    { count: results.length, sort, parcels: results.map(toSummary) },
+    { count: parcels.length, sort, map_url: mapUrl, parcels },
     notes.join(" "),
   );
+}
+
+function toResultRow(p: ParcelSummary): ResultRow {
+  return {
+    id: p.id,
+    lat: p.centroid?.lat ?? null,
+    lng: p.centroid?.lng ?? null,
+    size_m2: p.size_m2,
+    municipality: p.municipality,
+    gemarkung: p.gemarkung,
+    flur: p.flur,
+    asset_class: p.asset_class,
+    brw_eur_m2: p.brw_eur_m2,
+    est_land_value_eur: p.est_land_value_eur,
+    bldg_count: p.buildings?.count ?? null,
+    floor_area_m2: p.buildings?.est_floor_area_m2 ?? null,
+    sub110_km: p.siting?.substations?.nearest_km["110kv"] ?? null,
+    distance_km: p.distance_km ?? null,
+  };
 }
 
 /** Explains the derived fields every search result carries. */

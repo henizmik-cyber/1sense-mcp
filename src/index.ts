@@ -6,7 +6,7 @@ import type { ToolContext } from "./lib/types.js";
 import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
 import { sourcesPage } from "./sources-page.js";
-import { handleParcelApi, handlePlacesApi, handleSearchApi, handleStreetPicApi, handleStreetViewApi, handleTileRequest } from "./map-api.js";
+import { handleParcelApi, handlePlacesApi, handleResultsApi, handleSearchApi, handleStreetPicApi, handleStreetViewApi, handleTileRequest } from "./map-api.js";
 
 export interface SessionProps extends Record<string, unknown> {
   ip: string;
@@ -90,6 +90,9 @@ export default {
     }
     if (url.pathname === "/map/api/places") {
       return handlePlacesApi(request, env, ctx);
+    }
+    if (url.pathname === "/map/api/results") {
+      return handleResultsApi(request, env);
     }
     if (url.pathname === "/map/api/streetview/pic") {
       return handleStreetPicApi(request, env, ctx);

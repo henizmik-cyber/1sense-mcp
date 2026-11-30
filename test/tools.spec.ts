@@ -34,7 +34,13 @@ describe("search_parcels", () => {
     expect(body.coverage).toBe("NRW");
     expect(body.data.count).toBe(2);
     expect(body.data.parcels[0].id).toBe(PARCEL_A); // larger first
-    expect(body.data.parcels[0].map_link).toContain("openstreetmap.org");
+    expect(body.data.parcels[0].map_link).toMatch(/^https:\/\/1sensedata\.com\/map\?p=/);
+    // The whole result set opens on the map via a stored snapshot.
+    const mapUrl = (body.data as unknown as { map_url: string }).map_url;
+    expect(mapUrl).toMatch(/^https:\/\/1sensedata\.com\/map\?s=[0-9A-Za-z]{10}$/);
+    const set = await env.DB.prepare("SELECT rows FROM result_sets WHERE id = ?")
+      .bind(mapUrl.split("s=")[1]).first<{ rows: string }>();
+    expect(JSON.parse(set!.rows).map((r: { id: string }) => r.id)).toEqual(body.data.parcels.map((p) => p.id));
   });
 
   it("applies min_m2 filter", async () => {

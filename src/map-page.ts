@@ -64,6 +64,14 @@ a { color: inherit; }
 
 /* Top-left: brand */
 .brand { top: 14px; left: 14px; padding: 12px 16px 11px; max-width: 250px; }
+/* Result set from a chat search (/map?s=<id>): interim header until the
+   list layout is chosen. */
+.rs-chip { top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 10px 8px 14px; display: flex; align-items: center; gap: 10px; max-width: min(560px, calc(100vw - 600px)); font-size: 13px; z-index: 6; }
+.rs-chip[hidden] { display: none; }
+.rs-chip .rs-n { font-weight: 500; white-space: nowrap; color: var(--accent); }
+.rs-chip .rs-q { color: rgba(31,35,34,0.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-chip button { border: 0; background: none; cursor: pointer; font: inherit; color: var(--ink); padding: 2px 4px; white-space: nowrap; }
+@media (max-width: 1000px) { .rs-chip { top: auto; bottom: 150px; max-width: calc(100vw - 28px); } }
 .brand .wordmark {
   font-family: var(--font-text);
   font-size: 22px;
@@ -357,6 +365,12 @@ a { color: inherit; }
     <button id="chipProt" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Schutzgebiete</button>
     <button id="chipFilter" class="chip" type="button">Filter</button>
   </div>
+</div>
+
+<div class="card rs-chip" id="rsChip" hidden role="status">
+  <span class="rs-n" id="rsN"></span><span class="rs-q" id="rsQ"></span>
+  <button id="rsFit" type="button" title="Alle Treffer zeigen">Alle zeigen</button>
+  <button id="rsClear" type="button" aria-label="Suchergebnis schließen" title="Suchergebnis schließen">×</button>
 </div>
 
 <div class="card legend" id="legend">
@@ -1108,7 +1122,7 @@ a { color: inherit; }
         layout: {
           visibility: "none",
           "text-field": ["concat", ["coalesce", ["get", "name"], "Umspannwerk"], " · ", ["to-string", ["get", "kv"]], " kV"],
-          "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top"
+          "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top", "text-font": ["Noto Sans Regular"]
         },
         filter: [">=", ["coalesce", ["get", "kv"], 0], 110],
         paint: { "text-color": "#1f2322", "text-halo-color": "#fff", "text-halo-width": 1.2 }
@@ -2027,6 +2041,94 @@ a { color: inherit; }
         })
         .catch(function () { if (document.body.contains(box)) box.remove(); });
     }
+
+    // ---- Result sets from chat searches: /map?s=<id> highlights and frames
+    // the stored matches; /map?p=<id> opens one parcel. The row list itself
+    // comes once its layout is chosen; until then a header chip shows the
+    // count and the criteria.
+    var rs = { set: null, bounds: null };
+    var rsChip = document.getElementById("rsChip");
+    function rsFit() {
+      if (rs.bounds) map.fitBounds(rs.bounds, { padding: { top: 80, bottom: 80, left: 60, right: panel.hidden ? 60 : 400 }, maxZoom: 17, duration: 700 });
+    }
+    function rsClear() {
+      rs.set = null; rs.bounds = null;
+      rsChip.hidden = true;
+      if (map.getSource("rs-points")) map.getSource("rs-points").setData(EMPTY_FC);
+      if (map.getLayer("rs-fill")) map.setFilter("rs-fill", ["==", ["get", "id"], ""]);
+      if (map.getLayer("rs-line")) map.setFilter("rs-line", ["==", ["get", "id"], ""]);
+      var u = new URL(location.href); u.searchParams.delete("s"); history.replaceState(null, "", u.toString());
+    }
+    document.getElementById("rsFit").addEventListener("click", rsFit);
+    document.getElementById("rsClear").addEventListener("click", rsClear);
+    function showResultSet(set) {
+      rs.set = set;
+      var ids = [], feats = [], b = null;
+      set.rows.forEach(function (r, i) {
+        ids.push(r.id);
+        if (typeof r.lat !== "number" || typeof r.lng !== "number") return;
+        feats.push({ type: "Feature", geometry: { type: "Point", coordinates: [r.lng, r.lat] },
+                     properties: { id: r.id, rank: i + 1 } });
+        b = b ? [Math.min(b[0], r.lng), Math.min(b[1], r.lat), Math.max(b[2], r.lng), Math.max(b[3], r.lat)]
+              : [r.lng, r.lat, r.lng, r.lat];
+      });
+      // Outlines once the parcel tiles show (z13+), numbered dots at any zoom.
+      if (!map.getSource("rs-points")) {
+        map.addSource("rs-points", { type: "geojson", data: EMPTY_FC });
+        map.addLayer({ id: "rs-fill", type: "fill", source: "parcels", "source-layer": "parcels",
+                       filter: ["==", ["get", "id"], ""], paint: { "fill-color": "#C05B2E", "fill-opacity": 0.28 } });
+        map.addLayer({ id: "rs-line", type: "line", source: "parcels", "source-layer": "parcels",
+                       filter: ["==", ["get", "id"], ""], paint: { "line-color": "#C05B2E", "line-width": 2 } });
+        map.addLayer({ id: "rs-dots", type: "circle", source: "rs-points",
+                       paint: { "circle-color": "#C05B2E", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
+                                "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 4, 12, 7, 16, 9],
+                                "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 16, 0.35] } });
+        map.addLayer({ id: "rs-rank", type: "symbol", source: "rs-points", minzoom: 9,
+                       layout: { "text-field": ["to-string", ["get", "rank"]], "text-size": 10, "text-allow-overlap": true,
+                                 "text-font": ["Noto Sans Bold"] },
+                       paint: { "text-color": "#fff" } });
+        map.on("click", "rs-dots", function (e) {
+          var f = e.features && e.features[0];
+          if (f && map.getZoom() < 14) {
+            map.flyTo({ center: f.geometry.coordinates, zoom: 17 });
+            map.once("idle", function () { selectParcel(f.properties.id); });
+          }
+        });
+        map.on("mouseenter", "rs-dots", function () { map.getCanvas().style.cursor = "pointer"; });
+        map.on("mouseleave", "rs-dots", function () { map.getCanvas().style.cursor = ""; });
+      }
+      map.getSource("rs-points").setData({ type: "FeatureCollection", features: feats });
+      var inIds = ["in", ["get", "id"], ["literal", ids]];
+      map.setFilter("rs-fill", inIds);
+      map.setFilter("rs-line", inIds);
+      rs.bounds = b ? (b[0] === b[2] && b[1] === b[3]
+        ? [[b[0] - 0.002, b[1] - 0.0015], [b[2] + 0.002, b[3] + 0.0015]] : [[b[0], b[1]], [b[2], b[3]]]) : null;
+      document.getElementById("rsN").textContent = set.rows.length + (set.rows.length === 1 ? " Treffer" : " Treffer");
+      document.getElementById("rsQ").textContent = set.summary;
+      rsChip.title = set.summary + (set.coverage_note ? "\\n\\n" + set.coverage_note : "");
+      rsChip.hidden = false;
+      rsFit();
+    }
+    map.on("load", function () {
+      var q = new URL(location.href).searchParams;
+      var sid = q.get("s"), pid = q.get("p");
+      if (sid && /^[0-9A-Za-z]{10}$/.test(sid)) {
+        fetch("/map/api/results?s=" + sid)
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d && d.ok) { showResultSet(d); return; }
+            document.getElementById("rsN").textContent = "Suchergebnis";
+            document.getElementById("rsQ").textContent = (d && d.error) || "nicht verfügbar";
+            document.getElementById("rsFit").hidden = true;
+            rsChip.hidden = false;
+          })
+          .catch(function () { /* map works without it */ });
+      }
+      if (pid) {
+        // The hash already centres the map on the parcel; open it once tiles are in.
+        map.once("idle", function () { selectParcel(pid); });
+      }
+    });
 
     // Draggable 360° preview inside the parcel panel. One at a time; it is
     // destroyed when the panel changes or closes (frees its WebGL context).
