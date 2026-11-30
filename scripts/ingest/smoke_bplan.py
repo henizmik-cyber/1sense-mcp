@@ -78,6 +78,7 @@ POINTS = {
     "Clenze 100_14_a (NI, LK Lüchow-Dannenberg)": (52.93547, 10.97298),
     "Königslutter 6.2 (NI, LK Helmstedt)": (52.24336, 10.81961),
     "Bergen Sülze Nr. 12 (NI, LK Celle)": (52.76402, 10.03763),
+    "Adendorf Nr. 21 (NI, LK Lüneburg)": (53.29041, 10.45627),
     "Frankfurt-Riedberg (HE)": (50.1747, 8.6328),
     "Bous (SL)": (49.2750, 6.8060),
     "Nordsee (expect none)": (54.2, 7.5),

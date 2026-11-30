@@ -1644,6 +1644,32 @@ def add_more_ni(out: Out) -> list:
             stichtag=_past_date(ms_date(p.get("RECHTSKRAFT"))),
             link=_clean_url((p.get("PLANZEICHNUNG") or "").strip()), source=src)
 
+    # Landkreis Lüneburg member municipalities: MRH plan WFS (GML 3.2,
+    # EPSG:25832); name, planart_text, gemeinde, rechtsdatum — no links.
+    # Bebauungsplan/VEP/Entwurf are BP (Entwurf kept as status), the rest SO.
+    from lxml import etree
+    src = "Bauleitplanung Landkreis Lüneburg (MRH-Dienst)"
+    for path in sorted((base / "lklg").glob("*.gml")):
+        root = etree.parse(str(path)).getroot()
+        for member in root.iter("{*}member"):
+            feat = next(iter(member), None)
+            if feat is None:
+                continue
+            vals = {local(c.tag): (c.text or "").strip() for c in feat}
+            art = vals.get("planart_text") or ""
+            title = re.sub(r"\s+", " ", vals.get("name") or "").strip()
+            name = (f"B-Plan {title}" if art in ("Bebauungsplan", "Entwurf") and title.startswith("Nr")
+                    else title) or None
+            if name and art and art not in ("Bebauungsplan", "Entwurf") and art not in name:
+                name = f"{name} ({art})"
+            g = gml_geometry(feat)
+            add(f"lklg-{feat.get('{http://www.opengis.net/gml/3.2}id')}",
+                to4326(g) if g is not None else None,
+                plan_type="BP" if art in ("Bebauungsplan", "VEP", "Entwurf") else "SO",
+                name=name, municipality=vals.get("gemeinde") or None,
+                status="Entwurf" if art == "Entwurf" else None,
+                stichtag=_past_date(de_date(vals.get("rechtsdatum"))), source=src)
+
     # Landkreis Lüchow-Dannenberg: Kreis ArcGIS (MRH source); link = plan
     # scan, else the text PDF; "Dummie" placeholders dropped.
     src = "Bauleitplanung Landkreis Lüchow-Dannenberg"

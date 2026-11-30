@@ -408,6 +408,7 @@ def dl_ni(out: Path, resume: bool) -> None:
     dl_cities_ni_7(out, resume)
     dl_cities_ni_8(out, resume)
     dl_cities_ni_9(out, resume)
+    dl_lklg(out, resume)
 
 
 LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
@@ -1032,6 +1033,34 @@ def dl_cities_ni_9(out: Path, resume: bool) -> None:
 
 
 MRH_ROW_WFS = "https://geodienste.hamburg.de/MRH_WFS_Rotenburg"
+# Landkreis Lüneburg's MRH plan service (MapServer, one WFS layer per
+# Samtgemeinde/Gemeinde; Hansestadt Lüneburg is not in it). GML only.
+LKLG_OWS = "https://geoportal.lklg.net/wms/bauleitplanung_mrh"
+
+
+def dl_lklg(out: Path, resume: bool) -> None:
+    """Landkreis Lüneburg member municipalities: raw WFS GML per layer
+    (EPSG:25832), paged; parsed at ingest."""
+    dest = out / "lklg"
+    if resume and dest.exists() and any(dest.iterdir()):
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    caps = fetch(LKLG_OWS + "?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetCapabilities").decode(
+        "utf-8", "replace")
+    names = re.findall(r"<(?:wfs:)?Name>(ms:[^<]+)</(?:wfs:)?Name>", caps)
+    for typ in names:
+        start, page = 0, 0
+        while True:
+            params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                      "TYPENAMES": typ, "COUNT": "500", "STARTINDEX": str(start)}
+            body = fetch(LKLG_OWS + "?" + urllib.parse.urlencode(params))
+            n = body.count(b"<wfs:member>")
+            (dest / f"{typ.split(':', 1)[1]}_{page}.gml").write_bytes(body)
+            if n < 500:
+                break
+            start += 500
+            page += 1
+        print(f"  lklg {typ}: {start + n}")
 
 
 def dl_cities_ni(out: Path, resume: bool) -> None:

@@ -367,6 +367,26 @@ per-Land sections below.
 - Landkreis Helmstedt (Kreis municipalities, not Stadt Helmstedt):
   ipsyscon hosting `https://hosting.ipsyscon.de/arcgis/rest/services/LK_Helmstedt/LK_HE_Planauskunft/MapServer/1`
   (868). URKUNDE paths have no public base URL found → no links.
+- Landkreis Lüneburg member municipalities (Adendorf, Amt Neuhaus,
+  Bleckede and the Samtgemeinden Amelinghausen, Bardowick, Dahlenburg,
+  Gellersen, Ilmenau, Ostheide, Scharnebeck): the district's MRH plan
+  service `https://geoportal.lklg.net/wms/bauleitplanung_mrh` (MapServer;
+  WFS, one layer per (Samt)Gemeinde, GML only, EPSG:25832). 1,307 records
+  → 1,290 loaded: name, planart_text, gemeinde, rechtsdatum; no document
+  links. Bebauungsplan/VEP/Entwurf → BP (Entwurf as status), Innen-/
+  Außenbereichssatzung, örtliche Bauvorschrift, Veränderungssperre etc. →
+  SO. License stated: CC BY-NC-ND 4.0 (covered by the project's
+  licenses-assumed decision). The map name is not published; found as
+  the `/wms/<map>` MapServer path. Hansestadt Lüneburg is not in it.
+- Heidekreis (all municipalities): Minonexus outlines only (1,304 +
+  Munster 160, unnamed). The MRH service list names
+  `http://www2.heidekreis.de/wmsconnector/com.esri.wms.Esrimap/B_Plan_MRH`,
+  but that host times out from outside (internal-only); no other public
+  service found.
+- Landkreis Uelzen: only Rosche has outlines (Minonexus, 99, unnamed);
+  `gis.rosche.de` resolves but times out. No public plan service for the
+  Kreis or the other municipalities found (the MRH list only has the
+  Kreis' Regionales Raumordnungsprogramm).
 - Gifhorn (03151009): Minonexus outlines only (286, source "stadt:GIFHORN",
   no name/number/document). The city lists plan PDFs per Ortsteil on
   stadt-gifhorn.de but publishes no geodata service; gis.gifhorn.de is a
