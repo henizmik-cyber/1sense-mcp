@@ -143,7 +143,8 @@ a { color: inherit; }
 .chip.active .dot { background: var(--accent); }
 
 /* Bottom-right: BRW legend */
-.legend { bottom: 44px; right: 14px; padding: 11px 14px 10px; }
+.legend { bottom: 44px; right: 14px; padding: 11px 14px 10px; max-width: 230px; max-height: calc(100vh - 140px); overflow-y: auto; }
+.legend > div + div:not([hidden]) { margin-top: 8px; }
 .legend-title { font-size: 12px; font-weight: 500; margin-bottom: 7px; }
 .legend-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(31,35,34,0.8); margin: 3px 0; }
 .legend-swatch { width: 16px; height: 11px; border-radius: 3px; border: 1px solid rgba(31,35,34,0.12); }
@@ -317,6 +318,7 @@ a { color: inherit; }
     <button id="chipTn" class="chip active" type="button" hidden title="Tatsächliche Nutzung in Bayern (ALKIS) – Nutzungsflächen, keine Flurstücke"><span class="dot"></span>Nutzung</button>
     <button id="chip3d" class="chip" type="button"><span class="dot"></span>3D</button>
     <button id="chipGrid" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Stromnetz</button>
+    <button id="chipGen" class="chip" type="button"${SITING_LIVE ? "" : " hidden"} title="Erzeugungseinheiten ab 1 MW (Marktstammdatenregister)"><span class="dot"></span>Erzeugung</button>
     <button id="chipProt" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Schutzgebiete</button>
     <button id="chipFilter" class="chip" type="button">Filter</button>
   </div>
@@ -337,6 +339,11 @@ a { color: inherit; }
     <div class="legend-row"><span class="legend-line dash" style="border-color:#1f2322"></span>Kabel</div>
     <div class="legend-row"><span class="legend-dot" style="background:#c0392b"></span>Umspannwerk ab 110 kV (Farbe = Spannung)</div>
     <div class="f-note" style="margin-top:4px">Darüberfahren oder antippen zeigt Details. Freie Netzanschlusskapazität ist nicht öffentlich.</div>
+  </div>
+  <div id="legendGen" hidden>
+    <div class="legend-title">Erzeugung (Marktstammdatenregister)</div>
+    <div id="legendGenRows"></div>
+    <div class="f-note" style="margin-top:4px">Einheiten ab 1 MW in Betrieb, Kreisgröße = Leistung. Kleinere Anlagen (z. B. Dach-Photovoltaik) sind nicht enthalten. Ab 50 MW überall, ab 10 MW ab mittlerer Zoomstufe, alle beim Heranzoomen.</div>
   </div>
   <div id="legendTn" hidden>
     <div class="legend-title">Nutzung Bayern (ALKIS)</div>
@@ -490,6 +497,22 @@ a { color: inherit; }
     ["v", "#cfcac4", "Verkehr"], ["a", "#eee4b5", "Landwirtschaft"], ["f", "#93b984", "Wald, Gehölz"],
     ["n", "#c3d1ad", "Heide, Moor, Unland"], ["h", "#9cc2df", "Gewässer"]
   ];
+  // Generation units by MaStR Energieträger class (dc_tiles.py GEN_CLASS).
+  var GEN_CLASSES = [
+    ["w", "#3f8fa8", "Wind"], ["s", "#e0b000", "Solar"], ["f", "#55524d", "Kohle, Gas, Öl"],
+    ["b", "#7f9a3b", "Biomasse, Abfall"], ["h", "#2f62b0", "Wasserkraft"], ["o", "#a87a5a", "Sonstige"]
+  ];
+  var legendGenRows = document.getElementById("legendGenRows");
+  GEN_CLASSES.forEach(function (t) {
+    var row = document.createElement("div");
+    row.className = "legend-row";
+    var sw = document.createElement("span");
+    sw.className = "legend-dot";
+    sw.style.background = t[1];
+    row.appendChild(sw);
+    row.appendChild(document.createTextNode(t[2]));
+    legendGenRows.appendChild(row);
+  });
   var legendTnRows = document.getElementById("legendTnRows");
   TN_GROUPS.forEach(function (t) {
     var row = document.createElement("div");
@@ -634,7 +657,7 @@ a { color: inherit; }
   maplibregl.addProtocol("pmtiles", protocol.tile);
 
   var PARCEL_MINZOOM = 13;
-  var state = { view: "karte", parcels: true, brw: true, tn: true, grid: false, b3d: false, selectedId: null, radius: null };
+  var state = { view: "karte", parcels: true, brw: true, tn: true, grid: false, gen: false, b3d: false, selectedId: null, radius: null };
 
   fetch("https://tiles.openfreemap.org/styles/liberty")
     .then(function (r) { return r.json(); })
@@ -813,6 +836,11 @@ a { color: inherit; }
         type: "vector",
         url: "pmtiles://" + origin + "/map/tiles/grid_v2.pmtiles",
         attribution: 'Stromnetz: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende (ODbL)'
+      });
+      map.addSource("generation", {
+        type: "vector",
+        url: "pmtiles://" + origin + "/map/tiles/generation_v2.pmtiles",
+        attribution: "Erzeugung: Datenquelle: Marktstammdatenregister, © Bundesnetzagentur (dl-de/by-2.0)"
       });
       map.addSource("siting", {
         type: "vector",
@@ -999,6 +1027,23 @@ a { color: inherit; }
         layout: { visibility: "none" },
         paint: { "line-color": KV_COLOR, "line-width": KV_WIDTH, "line-dasharray": [2, 1.5] }
       });
+      // Generation units (MaStR, >= 1 MW): below the substations so those
+      // stay on top. The tiles carry per-size minzooms.
+      var genColor = ["match", ["get", "c"]];
+      GEN_CLASSES.forEach(function (t) { genColor.push(t[0], t[1]); });
+      genColor.push("#a87a5a");
+      map.addLayer({
+        id: "gen-units", type: "circle", source: "generation", "source-layer": "gen",
+        layout: { visibility: "none", "circle-sort-key": ["get", "mw"] },
+        paint: {
+          "circle-color": genColor,
+          "circle-radius": ["interpolate", ["linear"], ["zoom"],
+            5, ["interpolate", ["linear"], ["sqrt", ["get", "mw"]], 1, 1.5, 10, 3, 32, 6],
+            12, ["interpolate", ["linear"], ["sqrt", ["get", "mw"]], 1, 3.5, 3.2, 5, 10, 8, 32, 13]],
+          "circle-opacity": 0.85,
+          "circle-stroke-color": "#1f2322", "circle-stroke-width": 0.6, "circle-stroke-opacity": 0.5
+        }
+      });
       map.addLayer({
         id: "grid-subs", type: "circle", source: "grid", "source-layer": "substations",
         layout: { visibility: "none" },
@@ -1021,7 +1066,7 @@ a { color: inherit; }
         paint: { "text-color": "#1f2322", "text-halo-color": "#fff", "text-halo-width": 1.2 }
       });
       // A chip pressed before the map finished loading still applies.
-      [[chipGrid, GRID_LAYERS.concat(["grid-subs-label"])],
+      [[chipGrid, GRID_LAYERS.concat(["grid-subs-label"])], [chipGen, ["gen-units"]],
        [chipProt, ["siting-prot", "siting-n2k", "siting-lsg", "siting-wsg", "siting-flood"]]]
         .forEach(function (c) {
           if (!c[0].classList.contains("active")) return;
@@ -1123,6 +1168,7 @@ a { color: inherit; }
     var legendBrw = document.getElementById("legendBrw");
     var legendTn = document.getElementById("legendTn");
     var legendGrid = document.getElementById("legendGrid");
+    var legendGen = document.getElementById("legendGen");
     var panel = document.getElementById("panel");
     var panelId = document.getElementById("panelId");
     var panelKicker = document.getElementById("panelKicker");
@@ -1190,7 +1236,8 @@ a { color: inherit; }
       legendBrw.hidden = !state.brw;
       legendTn.hidden = !showTn;
       legendGrid.hidden = !state.grid;
-      legend.style.display = state.brw || showTn || state.grid ? "" : "none";
+      legendGen.hidden = !state.gen;
+      legend.style.display = state.brw || showTn || state.grid || state.gen ? "" : "none";
     }
 
     btnKarte.addEventListener("click", function () { setView("karte"); });
@@ -1237,6 +1284,13 @@ a { color: inherit; }
     // ---- Stromnetz / Schutzgebiete layer chips
     var chipGrid = document.getElementById("chipGrid");
     var chipProt = document.getElementById("chipProt");
+    var chipGen = document.getElementById("chipGen");
+    chipGen.addEventListener("click", function () {
+      toggleLayers(chipGen, ["gen-units"]);
+      state.gen = chipGen.classList.contains("active");
+      if (!state.gen) closeGridPopup();
+      syncRegionalLayers();
+    });
     function toggleLayers(chip, ids) {
       var on = !chip.classList.contains("active");
       chip.classList.toggle("active", on);
@@ -1262,46 +1316,99 @@ a { color: inherit; }
     };
     var gridPopup = null, gridPinned = false, gridKey = "";
     function gridFeatureAt(point, tol) {
-      if (!state.grid || !map.getLayer("grid-lines")) return null;
+      if ((!state.grid && !state.gen) || !map.getLayer("grid-lines")) return null;
       var box = [[point.x - tol, point.y - tol], [point.x + tol, point.y + tol]];
-      var subs = map.queryRenderedFeatures(box, { layers: ["grid-subs"] });
-      if (subs.length) return subs[0];
+      if (state.grid) {
+        var subs = map.queryRenderedFeatures(box, { layers: ["grid-subs"] });
+        if (subs.length) return subs[0];
+      }
+      if (state.gen) {
+        // Nearest unit to the pointer (wind farms stand close together).
+        var units = map.queryRenderedFeatures(box, { layers: ["gen-units"] });
+        if (units.length) {
+          var best = null, bd = Infinity;
+          units.forEach(function (u) {
+            var q = map.project(u.geometry.coordinates);
+            var d = (q.x - point.x) * (q.x - point.x) + (q.y - point.y) * (q.y - point.y);
+            if (d < bd) { bd = d; best = u; }
+          });
+          // Units placed on the same point (e.g. blocks of one plant put at a
+          // Kreis centre) are summed, not hidden under each other.
+          var at = String(best.geometry.coordinates), seen = {};
+          best._stack = units.filter(function (u) {
+            var k = String(u.properties.i);  // a unit can sit in two tiles' buffers
+            if (String(u.geometry.coordinates) !== at || seen[k]) return false;
+            seen[k] = true; return true;
+          });
+          return best;
+        }
+      }
+      if (!state.grid) return null;
       var lines = map.queryRenderedFeatures(box, { layers: ["grid-lines", "grid-cables"] });
       if (!lines.length) return null;
       // Highest voltage first where lines run together.
       lines.sort(function (a, b) { return (Number(b.properties.kv) || 0) - (Number(a.properties.kv) || 0); });
       return lines[0];
     }
-    function gpRow(label, value) {
-      // OSM joins several values with ";" (or ","): show them as a list.
-      return value ? '<div class="gp-row"><span>' + label + "</span><span>" +
-        esc(String(value).replace(/\\s*[;,]\\s*/g, ", ")) + "</span></div>" : "";
+    function gpRow(label, value, list) {
+      // OSM joins several names with ";" (or ","): show them as a list.
+      var v = list ? String(value || "").replace(/\\s*[;,]\\s*/g, ", ") : String(value || "");
+      return v ? '<div class="gp-row"><span>' + label + "</span><span>" + esc(v) + "</span></div>" : "";
     }
     function gridHtml(f) {
       var p = f.properties || {};
       var kv = Number(p.kv) || 0;
       var html;
+      if (f.layer.id === "gen-units") return genHtml(p, f._stack || []);
       if (f.layer.id === "grid-subs") {
         html = '<div class="gp-title">' + (p.kind === "converter" ? "Konverterstation" :
                                            p.kind === "switching" ? "Schaltanlage" : "Umspannwerk") + "</div>" +
-          gpRow("Name", p.name) +
+          gpRow("Name", p.name, true) +
           gpRow("Spannung", kv ? kv + " kV" + (p.kv_source === "lines" ? " (aus angeschlossenen Leitungen abgeleitet)" : "") : "") +
           gpRow("Art", SUB_KIND[p.kind]) +
-          gpRow("Betreiber", p.operator);
+          gpRow("Betreiber", p.operator, true);
       } else {
         var cable = p.t === "cable";
         var dc = p.dc === true || p.dc === "true";
         html = '<div class="gp-title">' + (cable ? "Kabel" : "Freileitung") + (kv ? " " + kv + " kV" : "") + "</div>" +
-          gpRow("Name", p.name) +
+          gpRow("Name", p.name, true) +
           gpRow("Stromart", dc ? "Gleichstrom (HGÜ)" : "") +
           gpRow("Spannungsebene", kv >= 220 ? "Höchstspannung" : kv >= 60 ? "Hochspannung" : "") +
-          gpRow("Betreiber", p.operator);
+          gpRow("Betreiber", p.operator, true);
       }
       return html + '<div class="gp-note">Stromnetz: © OpenStreetMap-Mitwirkende (ODbL), Angaben ohne Gewähr. ' +
         "Freie Netzanschlusskapazität ist nicht öffentlich.</div>";
     }
+    // MaStR Energieträger as registered; the title is a plain-language label.
+    var GEN_TITLE = {
+      "Wind": "Windenergieanlage", "Solare Strahlungsenergie": "Photovoltaikanlage",
+      "Braunkohle": "Braunkohle-Einheit", "Steinkohle": "Steinkohle-Einheit", "Erdgas": "Erdgas-Einheit",
+      "Mineralölprodukte": "Mineralöl-Einheit", "Biomasse": "Biomasse-Einheit", "Wasser": "Wasserkraft-Einheit",
+      "nicht biogener Abfall": "Abfall-Einheit", "Klärschlamm": "Klärschlamm-Einheit", "Geothermie": "Geothermie-Einheit"
+    };
+    var GEN_LOC = {
+      unit: "Standort laut Register",
+      osm_plant: "Register ohne Koordinaten – beim zugehörigen Kraftwerk in OpenStreetMap eingezeichnet",
+      gemeinde: "Register ohne Koordinaten – ungefähr, Mitte der Gemeinde",
+      kreis: "Register ohne Koordinaten – ungefähr, Mitte des Kreises"
+    };
+    function fmtMw(v) { return v.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " MW"; }
+    function genHtml(p, stack) {
+      var mw = Number(p.mw);
+      var total = 0;
+      stack.forEach(function (u) { total += Number(u.properties.mw) || 0; });
+      return '<div class="gp-title">' + esc(GEN_TITLE[p.carrier] || "Erzeugungseinheit") + "</div>" +
+        gpRow("Energieträger", p.carrier) +
+        gpRow("Leistung", mw ? fmtMw(mw) + " (brutto)" : "") +
+        (stack.length > 1 ? gpRow("An diesem Punkt", stack.length + " Einheiten, zusammen " + fmtMw(total)) : "") +
+        '<div class="gp-note" style="margin-top:3px">' + esc(GEN_LOC[p.loc] || "") + "</div>" +
+        '<div class="gp-note">Eine Einheit im Marktstammdatenregister (z. B. eine Windturbine, ein ' +
+        "Kraftwerksblock), in Betrieb. Datenquelle: Marktstammdatenregister, © Bundesnetzagentur " +
+        "(dl-de/by-2.0). Freie Netzanschlusskapazität ist nicht öffentlich.</div>";
+    }
     function showGridPopup(f, lngLat, pinned) {
       if (gridPopup && gridPinned && !pinned) return;  // a tapped/clicked popup stays until closed
+      if (f.geometry && f.geometry.type === "Point") lngLat = f.geometry.coordinates;  // anchor on the dot
       var key = f.layer.id + JSON.stringify(f.properties);
       if (gridPopup && !gridPinned && !pinned) {       // hover: move the open one
         gridPopup.setLngLat(lngLat);

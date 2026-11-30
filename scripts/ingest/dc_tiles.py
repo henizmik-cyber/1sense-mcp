@@ -4,8 +4,11 @@
                                — OpenStreetMap, ODbL; nothing else mixed in
   out/tiles/siting_v1.pmtiles  layers prot, n2k, lsg, wsg, flood, generation
                                — BfN (GeoNutzV), BfG (CC BY 4.0), MaStR (dl-de/by-2.0)
+  out/tiles/generation_v2.pmtiles  layer gen: MaStR units >= 1 MW for the map's
+                               Erzeugung layer (c class, mw, carrier, loc); big
+                               units from z5, >= 10 MW from z8, all from z10
 
-  python dc_tiles.py [grid|siting ...]
+  python dc_tiles.py [grid|siting|generation ...]
 """
 from __future__ import annotations
 
@@ -65,6 +68,34 @@ def build_grid() -> None:
                                    "lines": DC / "lines.geojsonl"}, 5, ["-r1"])
 
 
+# Map colour class per MaStR Energieträger (keep in sync with GEN_CLASSES in
+# src/map-page.ts): w wind, s solar, f fossil, b biomass/waste, h hydro, o other.
+GEN_CLASS = {
+    "Wind": "w", "Solare Strahlungsenergie": "s",
+    "Braunkohle": "f", "Steinkohle": "f", "Erdgas": "f", "Mineralölprodukte": "f",
+    "andere Gase": "f", "Grubengas": "f",
+    "Biomasse": "b", "Klärschlamm": "b", "nicht biogener Abfall": "b",
+    "Wasser": "h",
+}
+
+
+def build_generation() -> None:
+    path = DC / "layer_gen.geojsonl"
+    with (DC / "generation.geojsonl").open(encoding="utf-8") as src, path.open("w", encoding="utf-8") as out:
+        for i, line in enumerate(src):
+            f = json.loads(line)
+            p = f["properties"]
+            mw = float(p.get("mw") or 0)
+            # i: plain row number, only to tell units at one point apart.
+            f["properties"] = {"i": i, "c": GEN_CLASS.get(p.get("carrier"), "o"), "mw": round(mw, 2),
+                               "carrier": p.get("carrier"), "loc": p.get("loc")}
+            f["tippecanoe"] = {"minzoom": 5 if mw >= 50 else 8 if mw >= 10 else 10}
+            out.write(json.dumps(f, ensure_ascii=False) + "\n")
+    subprocess.run(["tippecanoe", "-o", str(TILES / "generation_v2.pmtiles"), "-l", "gen", "-Z5", "-z12",
+                    "-r1", "-q", "--force", str(path)], check=True)
+    print("built generation_v2.pmtiles", flush=True)
+
+
 def build_siting() -> None:
     strict = lambda p: str(p.get("ZONIERUNG") or "").startswith(("Kernzone", "Pflegezone"))  # noqa: E731
     layers = {
@@ -88,3 +119,5 @@ if __name__ == "__main__":
         build_grid()
     if "siting" in what:
         build_siting()
+    if "generation" in what:
+        build_generation()
