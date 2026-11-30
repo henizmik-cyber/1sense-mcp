@@ -10,7 +10,7 @@
  */
 
 import { BAVARIA_RING } from "./lib/bavaria.js";
-import { ACTUAL_USE_NOTE, PARCELS_TILESET } from "./lib/tilesets.js";
+import { ACTUAL_USE_IN_TILES, ACTUAL_USE_NOTE, PARCELS_TILESET } from "./lib/tilesets.js";
 
 /** Phase 4 siting UI (Stromnetz/Schutzgebiete layers, Standort filters,
  * panel section). Off until grid_v1/siting_v1 and the parcel_grid /
@@ -148,6 +148,7 @@ body.rs-mode .panel-close { display: none; }
 .rs-chip[hidden] { display: none; }
 .rs-chip .rs-n { font-weight: 500; white-space: nowrap; color: var(--accent); }
 .rs-chip .rs-q { color: rgba(31,35,34,0.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-print { display: inline-block; margin: 10px 0 2px; font-size: 12.5px; color: var(--accent); }
 .rs-chip button { border: 0; background: none; cursor: pointer; font: inherit; color: var(--ink); padding: 2px 4px; white-space: nowrap; }
 @media (max-width: 1000px) { .rs-chip { top: auto; bottom: 150px; max-width: calc(100vw - 28px); } }
 .brand .wordmark {
@@ -485,6 +486,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <label>Sortieren <select id="rlSort"></select></label>
       <button id="rlFit" type="button">Alle zeigen</button>
       <button id="rlMore" type="button"></button>
+      <button id="rlPrint" type="button" title="Druckansicht (kein amtlicher Auszug)">Drucken</button>
     </div>
     <div class="rl-hint">Klick zeigt das Flurstück auf der Karte, Doppelklick öffnet die Details.</div>
     <div class="rl-cov" id="rlCov"></div>
@@ -502,6 +504,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
 <div class="card rs-chip" id="rsChip" hidden role="status">
   <span class="rs-n" id="rsN"></span><span class="rs-q" id="rsQ"></span>
   <button id="rsFit" type="button" title="Alle Treffer zeigen">Alle zeigen</button>
+  <button id="rsPrint" type="button" title="Druckansicht (kein amtlicher Auszug)">Drucken</button>
   <button id="rsClear" type="button" aria-label="Suchergebnis schließen" title="Suchergebnis schließen">×</button>
 </div>
 
@@ -549,7 +552,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <button class="chip" type="button" data-u="x">Sonstige</button>
     </div>
   </div>
-  <div class="f-group">
+  <div class="f-group"${ACTUAL_USE_IN_TILES ? "" : " hidden"}>
     <div class="f-label">Tatsächliche Nutzung <span title="Heutige Nutzung laut Liegenschaftskataster (ALKIS) – kein Planungsrecht, keine Aussage darüber, was gebaut werden darf">(Kataster)</span></div>
     <div class="f-chips" id="fActual">
       <button class="chip" type="button" data-au="residential">Wohnen</button>
@@ -572,7 +575,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     <div class="f-label">Fläche (m²)</div>
     <div class="f-range"><input id="fAreaMin" inputmode="numeric" placeholder="min"> – <input id="fAreaMax" inputmode="numeric" placeholder="max"></div>
   </div>
-  <div class="f-group">
+  <div class="f-group"${ACTUAL_USE_IN_TILES ? "" : " hidden"}>
     <div class="f-label">Zusammenhängend gleiche Nutzung ab (ha) <span title="Fläche des Flurstücks zusammen mit angrenzenden Flurstücken gleicher tatsächlicher Nutzung. Angrenzend heißt nicht derselbe Eigentümer.">ⓘ</span></div>
     <div class="f-range"><input id="fSiteMin" inputmode="decimal" placeholder="ha"></div>
   </div>
@@ -653,6 +656,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <div class="panel-kicker" id="panelKicker">Flurstück</div>
   <h2 class="panel-id" id="panelId"></h2>
   <div id="panelBody"></div>
+  <a class="panel-print" id="panelPrint" href="#" target="_blank" rel="noopener">Druckansicht / PDF</a>
   <div class="locked" id="panelLocked">
     <div class="locked-head">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1f2322" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
@@ -2163,6 +2167,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       panel.hidden = false;
       rsNavUpdate();
       panelId.textContent = formatId(id);
+      document.getElementById("panelPrint").href = "/map/print?p=" + encodeURIComponent(id);
       if (map.getLayer("parcel-site")) map.setFilter("parcel-site", ["==", ["get", "site"], "-"]);
       panelBody.innerHTML = '<div class="panel-loading">Lade Daten …</div>';
       fetch("/map/api/parcel?id=" + encodeURIComponent(id))
@@ -2702,6 +2707,12 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       if (tr) { rlTbl.hidden = true; goToResult(tr.getAttribute("data-id")); }
     });
     document.getElementById("rlTblX").addEventListener("click", function () { rlTbl.hidden = true; });
+    ["rsPrint", "rlPrint"].forEach(function (bid) {
+      document.getElementById(bid).addEventListener("click", function () {
+        var sid = (rs.set && rs.set.id) || new URL(location.href).searchParams.get("s");
+        if (sid) window.open("/map/print?s=" + sid, "_blank", "noopener");
+      });
+    });
     map.on("load", function () {
       var q = new URL(location.href).searchParams;
       var sid = q.get("s"), pid = q.get("p");

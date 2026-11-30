@@ -6,6 +6,7 @@ import { MAP_APP_RESOURCE_META, MAP_APP_TOOL_META, MAP_APP_URI, MCP_APP_MIME, MA
 import type { ToolContext } from "./lib/types.js";
 import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
+import { printPage } from "./print-page.js";
 import { sourcesPage } from "./sources-page.js";
 import { docsPage } from "./docs-page.js";
 import { runRetention } from "./lib/retention.js";
@@ -157,6 +158,12 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
 
     if (url.pathname === "/map" || url.pathname === "/map/") {
       return new Response(mapPage(), {
+        headers: { ...HTML_HEADERS, "cache-control": "public, max-age=300" },
+      });
+    }
+
+    if (url.pathname === "/map/print") {
+      return new Response(printPage(), {
         headers: { ...HTML_HEADERS, "cache-control": "public, max-age=300" },
       });
     }

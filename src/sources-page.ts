@@ -51,6 +51,16 @@ export function creditsForLandPrefixes(prefixes: Iterable<string>): { land: stri
     .map((s) => ({ land: s.land, credit: s.credit, license: s.license, license_url: s.licenseUrl }));
 }
 
+/** Attribution line per Land prefix, for pages that show parcels (print view). */
+export function creditTextByPrefix(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const prefix of Object.keys(LAND_NAMES)) {
+    const c = creditsForLandPrefixes([prefix])[0];
+    if (c) out[prefix] = `${c.land}: ${c.credit} (${c.license})`;
+  }
+  return out;
+}
+
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }

@@ -19,6 +19,7 @@ import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./
 import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
 import type { ToolContext } from "./lib/types.js";
+import Anthropic from "@anthropic-ai/sdk";
 import { ASK_MAX_CHARS, parseAsk, toSearchArgs } from "./lib/ask.js";
 import { actualUsePostFilter } from "./lib/actual-use.js";
 import { LAND_NAMES } from "./lib/coverage.js";
@@ -210,6 +211,10 @@ interface PanelParcelRow extends SitingRow {
   nenner: string | null;
   centroid_lat: number | null;
   centroid_lng: number | null;
+  minx: number | null;
+  miny: number | null;
+  maxx: number | null;
+  maxy: number | null;
 }
 
 export async function handleParcelApi(
@@ -314,6 +319,9 @@ export async function handleParcelApi(
           row.centroid_lat !== null && row.centroid_lng !== null
             ? { lat: row.centroid_lat, lng: row.centroid_lng }
             : null,
+        bbox: row.minx !== null && row.miny !== null && row.maxx !== null && row.maxy !== null
+          ? [row.minx, row.miny, row.maxx, row.maxy]
+          : null,
       },
       brw_zones: brwZones,
       brw_unavailable: brwUnavailable,
@@ -569,8 +577,14 @@ export async function handleAskApi(request: Request, env: Env): Promise<Response
   try {
     parsed = await parseAsk(apiKey, q);
   } catch (e) {
-    console.error("ask: model call failed", String(e).slice(0, 200));
-    return fail(502, "model_unavailable", "Die Suche konnte gerade nicht ausgewertet werden. Bitte gleich noch einmal versuchen.");
+    // Status and error type only (no request content): enough to tell a key,
+    // model or schema problem from an outage.
+    const detail = e instanceof Anthropic.APIError
+      ? `${e.status ?? ""} ${String(e.message).slice(0, 160)}`
+      : `${(e as Error)?.name ?? "error"}: ${String((e as Error)?.message ?? e).slice(0, 160)}`;
+    console.error("ask: model call failed", detail);
+    return Response.json({ ok: false, error: { code: "model_unavailable", message:
+      "Die Suche konnte gerade nicht ausgewertet werden. Bitte gleich noch einmal versuchen.", detail } }, { status: 502 });
   }
   if (!parsed || "refusal" in parsed) return fail(422, "not_understood", "Diese Suche konnte nicht ausgewertet werden.");
   const p = parsed.params;
@@ -578,15 +592,15 @@ export async function handleAskApi(request: Request, env: Env): Promise<Response
   if (p.owner_request) {
     alerts.push("Eigentümer- und Firmendaten sind Teil des Early Access und hier nicht durchsuchbar.");
   }
-  if (p.not_mapped) alerts.push(`Nicht berücksichtigt: ${p.not_mapped}`);
+  if (p.not_mapped.trim()) alerts.push(`Nicht berücksichtigt: ${p.not_mapped.trim()}`);
   if (!p.understood) {
     return Response.json({ ok: false, error: { code: "not_understood", message: "Das sieht nicht nach einer Flächensuche aus. Beispiel: „Gewerbeflächen ab 2 ha bei Bielefeld“." }, alerts });
   }
 
   const args = toSearchArgs(p, bbox);
   // "bei Köln, 10 km": our place index gives the centre for a radius search.
-  if (p.city && typeof p.radius_km === "number" && !p.postcode) {
-    const hit = (await searchPlaces(env, p.city).catch(() => [])).find((h) => h.kind === "gemeinde" && h.bbox);
+  if (p.city.trim() && p.radius_km > 0 && !p.postcode.trim()) {
+    const hit = (await searchPlaces(env, p.city.trim()).catch(() => [])).find((h) => h.kind === "gemeinde" && h.bbox);
     if (hit?.bbox) {
       const [a, b, c, d] = hit.bbox;
       args.center = hit.center ?? [(a + c) / 2, (b + d) / 2];
@@ -599,7 +613,7 @@ export async function handleAskApi(request: Request, env: Env): Promise<Response
     return Response.json({ ok: false, error: { code: "no_area", message: "Bitte einen Ort nennen oder die Karte auf das Gebiet zoomen." }, alerts });
   }
   const uses = [...p.actual_use];
-  const minSite = typeof p.min_site_m2 === "number" ? p.min_site_m2 : undefined;
+  const minSite = p.min_site_m2 > 0 ? p.min_site_m2 : undefined;
   if (uses.length) args.actual_use = uses;
   if (minSite !== undefined) args.min_site_m2 = minSite;
   const ctx: ToolContext = { env, ip, country: request.headers.get("cf-ipcountry") ?? "unknown" };

@@ -3,10 +3,10 @@ import { type AskParams, toSearchArgs } from "../src/lib/ask.js";
 import { matchesActualUse } from "../src/lib/actual-use.js";
 
 const empty: AskParams = {
-  understood: true, city: null, kreis: null, postcode: null, radius_km: null, min_m2: null, max_m2: null,
-  actual_use: [], min_site_m2: null, asset_class: [], min_brw_eur_m2: null, max_brw_eur_m2: null,
-  min_land_value_eur: null, max_land_value_eur: null, has_building: null, max_substation_km: null,
-  min_substation_kv: null, exclude: [], sort: null, zoning: null, owner_request: false, not_mapped: null,
+  understood: true, city: "", kreis: "", postcode: "", radius_km: 0, min_m2: 0, max_m2: 0,
+  actual_use: [], min_site_m2: 0, asset_class: [], min_brw_eur_m2: 0, max_brw_eur_m2: 0,
+  min_land_value_eur: 0, max_land_value_eur: 0, building: "any", max_substation_km: 0,
+  min_substation_kv: "any", exclude: [], sort: "default", zoning: "", owner_request: false, not_mapped: "",
 };
 
 describe("chat search mapping", () => {
@@ -22,9 +22,10 @@ describe("chat search mapping", () => {
   });
 
   it("never turns a zoning wish into a filter", () => {
-    const a = toSearchArgs({ ...empty, city: "Lienen", zoning: "Gewerbegebiet", has_building: false }, null);
+    const a = toSearchArgs({ ...empty, city: "Lienen", zoning: "Gewerbegebiet", building: "vacant" }, null);
     expect(a.zoning).toBe("Gewerbegebiet");
     expect(a.asset_class).toBeUndefined();
+    expect(a.has_building).toBe(false);
   });
 });
 
