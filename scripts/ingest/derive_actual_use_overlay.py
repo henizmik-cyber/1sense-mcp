@@ -86,7 +86,52 @@ def tn_nas(land: str) -> tuple[np.ndarray, np.ndarray]:
     return np.concatenate([np.asarray(g) for g in geoms]), np.array(codes)
 
 
-READERS = {"03": tn_ni, "13": tn_mv, "02": lambda: tn_nas("02"), "14": lambda: tn_nas("14"), "06": lambda: tn_nas("06")}
+# Open ALKIS TN with text attributes (fetch_tn_open.py; ST bulk). Berlin's
+# GeoJSON is in EPSG:25833 without a CRS member, so its CRS is forced.
+TEXT_SOURCES = {
+    "15": (["tn_st/GBIS_TN.xml"], None),
+    "11": (["tn_be/page_*.json"], 25833),
+    "10": (["tn_sl/page_*.gml"], None),
+    "16": (["tn_th/page_*.gml"], None),
+    "07": (["tn_rp/page_*.gml"], None),
+    "01": (["tn_sh/*.gml"], None),
+}
+
+
+def tn_text(land: str) -> tuple[np.ndarray, np.ndarray]:
+    pats, force_crs = TEXT_SOURCES[land]
+    files = sorted(f for p in pats for f in glob.glob(str(DL / p)))
+    geoms, codes = [], []
+    for n, f in enumerate(files, 1):
+        try:
+            fields = {c.lower(): c for c in pyogrio.read_info(f)["fields"]}
+        except Exception as e:  # noqa: BLE001 - an empty or broken page must not stop the run
+            print(f"  skip {f}: {e}", flush=True)
+            continue
+        na = fields.get("nutzart") or fields.get("bezeich")
+        bz = fields.get("bez") or fields.get("bezfkt")
+        if not na:
+            print(f"  skip {f}: no nutzart field ({sorted(fields)})", flush=True)
+            continue
+        df = pyogrio.read_dataframe(f, columns=[c for c in (na, bz) if c])
+        if not len(df):
+            continue
+        if force_crs:
+            df = df.set_crs(force_crs, allow_override=True)
+        elif df.crs is None:
+            df = df.set_crs(25832)
+        df = df.to_crs(4326)
+        bzv = df[bz].fillna("") if bz else [""] * len(df)
+        codes += [classify(a or "", b or "") for a, b in zip(df[na].fillna(""), bzv)]
+        geoms.append(df.geometry.values)
+        if n % 100 == 0:
+            print(f"  TN {land}: {n}/{len(files)} files", flush=True)
+    print(f"  TN {land}: {len(codes)} polygons from {len(files)} files", flush=True)
+    return np.concatenate([np.asarray(g) for g in geoms]), np.array(codes)
+
+
+READERS = {"03": tn_ni, "13": tn_mv, "02": lambda: tn_nas("02"), "14": lambda: tn_nas("14"), "06": lambda: tn_nas("06"),
+           **{land: (lambda land=land: tn_text(land)) for land in TEXT_SOURCES}}
 
 # Shared with forked workers.
 _TN: np.ndarray

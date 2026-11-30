@@ -10,7 +10,7 @@
  */
 
 import { BAVARIA_RING } from "./lib/bavaria.js";
-import { PARCELS_TILESET } from "./lib/tilesets.js";
+import { ACTUAL_USE_NOTE, PARCELS_TILESET } from "./lib/tilesets.js";
 
 /** Phase 4 siting UI (Stromnetz/Schutzgebiete layers, Standort filters,
  * panel section). Off until grid_v1/siting_v1 and the parcel_grid /
@@ -527,8 +527,31 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     </div>
   </div>
   <div class="f-group">
+    <div class="f-label">Tatsächliche Nutzung <span title="Heutige Nutzung laut Liegenschaftskataster (ALKIS) – kein Planungsrecht, keine Aussage darüber, was gebaut werden darf">(Kataster)</span></div>
+    <div class="f-chips" id="fActual">
+      <button class="chip" type="button" data-au="residential">Wohnen</button>
+      <button class="chip" type="button" data-au="mixed">Gemischt</button>
+      <button class="chip" type="button" data-au="retail_services">Handel &amp; Dienstleistung</button>
+      <button class="chip" type="button" data-au="industrial,commercial">Industrie &amp; Gewerbe</button>
+      <button class="chip" type="button" data-au="storage">Lager &amp; Logistik</button>
+      <button class="chip" type="button" data-au="parking">Parkplatz</button>
+      <button class="chip" type="button" data-au="utility">Ver-/Entsorgung</button>
+      <button class="chip" type="button" data-au="public">Öffentliche Zwecke</button>
+      <button class="chip" type="button" data-au="farmstead">Hofstelle</button>
+      <button class="chip" type="button" data-au="arable,grassland,agriculture">Landwirtschaft</button>
+      <button class="chip" type="button" data-au="forest">Wald</button>
+      <button class="chip" type="button" data-au="leisure,garden">Freizeit &amp; Grün</button>
+      <button class="chip" type="button" data-au="road,rail,square,airport,port,water,natural,cemetery,extraction,other">Sonstige</button>
+    </div>
+    <div class="f-note" style="margin-top:4px">Überwiegende Nutzung des Flurstücks; „Parkplatz“ auch, wenn er ein Fünftel oder mehr einnimmt. ${ACTUAL_USE_NOTE}</div>
+  </div>
+  <div class="f-group">
     <div class="f-label">Fläche (m²)</div>
     <div class="f-range"><input id="fAreaMin" inputmode="numeric" placeholder="min"> – <input id="fAreaMax" inputmode="numeric" placeholder="max"></div>
+  </div>
+  <div class="f-group">
+    <div class="f-label">Zusammenhängend gleiche Nutzung ab (ha) <span title="Fläche des Flurstücks zusammen mit angrenzenden Flurstücken gleicher tatsächlicher Nutzung. Angrenzend heißt nicht derselbe Eigentümer.">ⓘ</span></div>
+    <div class="f-range"><input id="fSiteMin" inputmode="decimal" placeholder="ha"></div>
   </div>
   <div class="f-group">
     <div class="f-label">Bodenrichtwert (€/m²)</div>
@@ -1190,6 +1213,15 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         filter: ["==", ["get", "id"], ""],
         paint: { "fill-color": "#C05B2E", "fill-opacity": 0.32 }
       });
+      // The site (touching parcels of the same actual use) of the selected parcel.
+      map.addLayer({
+        id: "parcel-site",
+        type: "fill",
+        source: "parcels",
+        "source-layer": "parcels",
+        filter: ["==", ["get", "site"], "-"],
+        paint: { "fill-color": "#C05B2E", "fill-opacity": 0.14 }
+      });
       map.addLayer({
         id: "parcel-selected",
         type: "line",
@@ -1635,7 +1667,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     var chipFilter = document.getElementById("chipFilter");
     var fResults = document.getElementById("fResults");
     var fSort = document.getElementById("fSort");
-    var fState = { classes: {}, bldg: "", excl: {} };
+    var fState = { classes: {}, bldg: "", excl: {}, au: {} };
     var serverIds = null, serverTimer = null, serverSeq = 0;
     // Siting filters live in their own tables (OSM-derived data is kept out
     // of the parcel tiles), so they run as a server search for the view.
@@ -1685,10 +1717,22 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
             }
             serverIds = data.parcels.map(function (p) { return p.id; });
             if (map.getLayer("parcel-match")) {
-              map.setFilter("parcel-match", ["in", ["get", "id"], ["literal", serverIds]]);
+              var inSet = ["in", ["get", "id"], ["literal", serverIds]], auF = tileOnlyExpr();
+              map.setFilter("parcel-match", auF ? ["all", inSet, auF] : inSet);
               map.setLayoutProperty("parcel-match", "visibility", state.parcels ? "visible" : "none");
             }
-            renderRows(data.parcels.slice(0, 20).map(function (p) {
+            var listed = data.parcels;
+            var auNow = tileOnlyExpr();
+            if (auNow) {
+              // The server does not know actual use yet: keep the parcels whose
+              // loaded tile feature matches.
+              var okIds = {};
+              map.querySourceFeatures("parcels", { sourceLayer: "parcels",
+                filter: ["all", ["in", ["get", "id"], ["literal", serverIds]], auNow] })
+                .forEach(function (f) { okIds[f.properties.id] = true; });
+              listed = listed.filter(function (p) { return okIds[p.id]; });
+            }
+            renderRows(listed.slice(0, 20).map(function (p) {
               var kv = document.getElementById("fSubKv").value;
               return { id: p.id, u: null, area_m2: p.size_m2, municipality: p.municipality,
                        label: p.asset_class ? ASSET_LABEL[p.asset_class] : null,
@@ -1714,14 +1758,65 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       var all = ["all"];
       var cls = Object.keys(fState.classes).filter(function (k) { return fState.classes[k]; });
       if (cls.length) all.push(["in", ["get", "u"], ["literal", cls]]);
+      var au = auExpr();
+      if (au) all.push(au);
       [["fAreaMin", "area_m2", ">="], ["fAreaMax", "area_m2", "<="], ["fBrwMin", "b", ">="],
        ["fBrwMax", "b", "<="], ["fValMin", "v", ">="], ["fValMax", "v", "<="]].forEach(function (r) {
         var v = num(r[0]);
         if (v !== null) all.push(["all", ["has", r[1]], [r[2], ["get", r[1]], v]]);
       });
+      var site = siteExpr();
+      if (site) all.push(site);
       if (fState.bldg === "1") all.push(["all", ["has", "bc"], [">", ["get", "bc"], 0]]);
       if (fState.bldg === "0") all.push(["all", ["has", "bc"], ["==", ["get", "bc"], 0]]);
       return all.length > 1 ? all : null;
+    }
+    // Actual use (TN) is a tile attribute: au = dominant use, a2 = second use
+    // (>= 20 %), ap = share of au in % (only when < 95), pk = car-park m².
+    function siteExpr() {
+      var ha = num("fSiteMin");
+      return ha === null ? null
+        : [">=", ["max", ["to-number", ["get", "sa"], 0], ["to-number", ["get", "area_m2"], 0]], ha * 10000];
+    }
+    // Filters only the tiles know (the server search does not have them yet).
+    function tileOnlyExpr() {
+      var e = ["all"], a = auExpr(), si = siteExpr();
+      if (a) e.push(a);
+      if (si) e.push(si);
+      return e.length > 1 ? e : null;
+    }
+    function auExpr() {
+      var codes = [];
+      Object.keys(fState.au).forEach(function (k) { if (fState.au[k]) codes = codes.concat(k.split(",")); });
+      if (!codes.length) return null;
+      var e = ["any", ["in", ["get", "au"], ["literal", codes]]];
+      if (codes.indexOf("parking") >= 0) e.push(["==", ["get", "a2"], "parking"]);
+      return e;
+    }
+    var AU_LABEL = { residential: "Wohnbaufläche", mixed: "Gemischte Nutzung", retail_services: "Handel und Dienstleistung",
+      industrial: "Industrie und Gewerbe", commercial: "Industrie- und Gewerbefläche", storage: "Lager / Logistik",
+      utility: "Ver- und Entsorgung", parking: "Parkplatz", square: "Platz", public: "Öffentliche Zwecke",
+      farmstead: "Hofstelle (Land-/Forstwirtschaft)", arable: "Ackerland", grassland: "Grünland", agriculture: "Landwirtschaft",
+      garden: "Garten / Kleingarten", leisure: "Sport, Freizeit, Grünanlage", forest: "Wald / Gehölz",
+      natural: "Heide, Moor, Unland", water: "Gewässer", road: "Straße / Weg", rail: "Bahnverkehr", airport: "Flugverkehr",
+      port: "Hafen / Schiffsverkehr", cemetery: "Friedhof", extraction: "Abbau / Halde", other: "Sonstige" };
+    function actualUseHtml(id) {
+      var f = null;
+      try {
+        f = map.querySourceFeatures("parcels", { sourceLayer: "parcels", filter: ["==", ["get", "id"], id] })[0];
+      } catch (e) { f = null; }
+      var p = f && f.properties;
+      if (!p || !p.au) return "";
+      var txt = esc(AU_LABEL[p.au] || p.au) + (p.ap !== "" && p.ap !== undefined ? " (" + p.ap + " %)" : "");
+      if (p.a2) txt += ", daneben " + esc(AU_LABEL[p.a2] || p.a2);
+      var row = factRow("Tatsächliche Nutzung", txt);
+      if (p.pk && Number(p.pk) > 0 && p.au !== "parking") row += factRow("davon Parkplatz", "ca. " + fmtArea(Number(p.pk)));
+      if (p.site && map.getLayer("parcel-site")) map.setFilter("parcel-site", ["==", ["get", "site"], p.site]);
+      if (p.site) {
+        row += factRow("Zusammenhängend", p.sn + " Flurstücke gleicher Nutzung · " + fmtArea(Number(p.sa)) +
+          ' <span class="site-note" title="Angrenzende Flurstücke mit gleicher tatsächlicher Nutzung. Benachbarte Flurstücke haben meist verschiedene Eigentümer – kein Hinweis auf ein zusammen erwerbbares oder bebaubares Grundstück.">ⓘ</span>');
+      }
+      return row;
     }
     function fmtEuro(v) {
       return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " €";
@@ -1813,6 +1908,14 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         applyFilters();
       });
     });
+    document.querySelectorAll("#fActual .chip").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var k = b.getAttribute("data-au");
+        fState.au[k] = !fState.au[k];
+        b.classList.toggle("active", fState.au[k]);
+        applyFilters();
+      });
+    });
     document.querySelectorAll("#fBldg .chip").forEach(function (b) {
       b.addEventListener("click", function () {
         fState.bldg = b.getAttribute("data-b");
@@ -1820,7 +1923,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         applyFilters();
       });
     });
-    ["fAreaMin", "fAreaMax", "fBrwMin", "fBrwMax", "fValMin", "fValMax"].forEach(function (id) {
+    ["fAreaMin", "fAreaMax", "fSiteMin", "fBrwMin", "fBrwMax", "fValMin", "fValMax"].forEach(function (id) {
       document.getElementById(id).addEventListener("change", applyFilters);
     });
     fSort.addEventListener("change", applyFilters);
@@ -1838,13 +1941,14 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       b.addEventListener("click", function () { document.getElementById("fLockedMsg").hidden = false; });
     });
     document.getElementById("fReset").addEventListener("click", function () {
-      fState = { classes: {}, bldg: "", excl: {} };
+      fState = { classes: {}, bldg: "", excl: {}, au: {} };
+      document.querySelectorAll("#fActual .chip").forEach(function (b) { b.classList.remove("active"); });
       document.querySelectorAll("#fExcl .chip").forEach(function (b) { b.classList.remove("active"); });
       document.getElementById("fSubKm").value = "";
       fSort.value = "v";
       document.querySelectorAll("#fClasses .chip").forEach(function (b) { b.classList.remove("active"); });
       document.querySelectorAll("#fBldg .chip").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-b") === ""); });
-      ["fAreaMin", "fAreaMax", "fBrwMin", "fBrwMax", "fValMin", "fValMax"].forEach(function (id) {
+      ["fAreaMin", "fAreaMax", "fSiteMin", "fBrwMin", "fBrwMax", "fValMin", "fValMax"].forEach(function (id) {
         document.getElementById(id).value = "";
       });
       if (map.getLayer("parcel-match")) map.setLayoutProperty("parcel-match", "visibility", "none");
@@ -2036,6 +2140,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       panel.hidden = false;
       rsNavUpdate();
       panelId.textContent = formatId(id);
+      if (map.getLayer("parcel-site")) map.setFilter("parcel-site", ["==", ["get", "site"], "-"]);
       panelBody.innerHTML = '<div class="panel-loading">Lade Daten …</div>';
       fetch("/map/api/parcel?id=" + encodeURIComponent(id))
         .then(function (r) {
@@ -2088,6 +2193,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           : "nicht offen veröffentlicht");
       }
       if (p.asset_class) html += factRow("Nutzung (BRW-Zone)", esc(ASSET_LABEL[p.asset_class] || p.asset_class));
+      html += actualUseHtml(p.id || state.selectedId);
       if (p.est_land_value_eur) html += factRow("Bodenwert geschätzt", fmtEuro(p.est_land_value_eur));
       if (p.bldg_count !== null && p.bldg_count !== undefined) {
         html += factRow("Gebäude (3D)", p.bldg_count
@@ -3048,6 +3154,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       if (map.getLayer("parcel-selected")) {
         map.setFilter("parcel-selected", ["==", ["get", "id"], ""]);
       }
+      if (map.getLayer("parcel-site")) map.setFilter("parcel-site", ["==", ["get", "site"], "-"]);
     }
   }
 })();

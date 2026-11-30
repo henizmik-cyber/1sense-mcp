@@ -1,3 +1,4 @@
+import { ACTUAL_USES, ACTUAL_USE_LIVE } from "../lib/actual-use.js";
 import { z, type ZodRawShape } from "zod";
 import type { ToolContext } from "../lib/types.js";
 import {
@@ -74,6 +75,19 @@ export const TOOLS: ToolDef[] = [
         .array(z.enum(ASSET_CLASSES))
         .optional()
         .describe("Asset classes to include (use of the parcel's Bodenrichtwert zone; parcels outside open BRW coverage have none)"),
+      ...(ACTUAL_USE_LIVE
+        ? {
+            actual_use: z
+              .array(z.enum(ACTUAL_USES))
+              .optional()
+              .describe("Actual use recorded in the cadastre (ALKIS tatsächliche Nutzung, dominant use by area; parking also matches parcels where a car park covers >= 20 %). Not zoning: says nothing about what may be built. Loaded for HH, NI, HB, NW, HE, BW, BB, MV, SN"),
+            min_site_m2: z
+              .number()
+              .min(0)
+              .optional()
+              .describe("Minimum m² of the parcel together with touching parcels of the same actual-use family (a 'site'). Adjacent parcels usually have different owners"),
+          }
+        : {}),
       min_m2: z.number().min(0).optional().describe("Minimum parcel size in m²"),
       max_m2: z.number().min(0).optional().describe("Maximum parcel size in m²"),
       min_brw_eur_m2: z.number().min(0).optional().describe("Minimum Bodenrichtwert in EUR/m²"),

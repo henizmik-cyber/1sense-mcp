@@ -25,12 +25,79 @@ TN_CLASSES = {
 }
 
 
+PREFILTER = False
+FORCE_NAS = False  # Hessen's NBA exports are only opened as NAS when forced (-if NAS)
+
+
+def list_tn_layers(src: str) -> list[str]:
+    if not FORCE_NAS:
+        return [name for name, _ in pyogrio.list_layers(src) if name in TN_CLASSES]
+    out = subprocess.run(["ogrinfo", "-ro", "-q", "-if", "NAS", src], capture_output=True, text=True).stdout
+    names = [ln.split(":", 1)[1].strip().split(" (")[0] for ln in out.splitlines() if ln[:1].isdigit() and ":" in ln]
+    return [n for n in names if n in TN_CLASSES]
+
+
+def prefilter(src: str, dst: Path) -> int:
+    """Copy a pretty-printed NAS file keeping only TN objects (Hessen: 198 GB of
+    XML of which TN is a small part). Objects are the children of wfs:Insert,
+    one tag per line; lines outside them (header, closing tags) are kept."""
+    assert src.startswith("/vsizip/")
+    zpath, member = src[len("/vsizip/"):].split(".zip/", 1)
+    keep_names = {f"<adv:{c} ".encode() for c in TN_CLASSES} | {f"<{c} ".encode() for c in TN_CLASSES}
+    kept = 0
+    depth_obj = None
+    skipping = False
+    with zipfile.ZipFile(zpath + ".zip") as z, z.open(member) as fin, open(dst, "wb") as fout:
+        in_insert = False
+        for line in fin:
+            body = line.lstrip(b"\t ")
+            depth = len(line) - len(body)
+            if depth_obj is None:
+                fout.write(line)
+                if body.startswith(b"<wfs:Insert"):
+                    in_insert = True
+                elif in_insert and body.startswith(b"<"):
+                    pass
+                if in_insert and not body.startswith(b"<wfs:Insert"):
+                    depth_obj = depth
+                    # first object: decide like the rest
+                    skipping = not any(body.startswith(k) for k in keep_names)
+                    if skipping:
+                        fout.seek(fout.tell() - len(line))
+                        fout.truncate()
+                    else:
+                        kept += 1
+                continue
+            if depth == depth_obj and body.startswith(b"</"):
+                if not skipping:
+                    fout.write(line)
+                skipping = False
+                continue
+            if depth == depth_obj and body.startswith(b"<"):
+                skipping = not any(body.startswith(k) for k in keep_names)
+                if not skipping:
+                    kept += 1
+                    fout.write(line)
+                continue
+            if depth < depth_obj or not skipping:
+                fout.write(line)
+    return kept
+
+
 def extract(src: str, out_dir: Path) -> str:
     dst = out_dir / (Path(src).stem + ".gpkg")
     if dst.exists():
         return f"skip {dst.name}"
+    tmp_xml = None
+    if PREFILTER:
+        tmp_xml = out_dir / (Path(src).stem + ".tn.xml")
+        if prefilter(src, tmp_xml) == 0:
+            tmp_xml.unlink(missing_ok=True)
+            dst.touch()
+            return f"none {Path(src).name}"
+        src = str(tmp_xml)
     try:
-        layers = [name for name, _ in pyogrio.list_layers(src) if name in TN_CLASSES]
+        layers = list_tn_layers(src)
     except Exception as e:  # noqa: BLE001 - a broken member must not stop the run
         return f"fail {src}: {e}"
     if not layers:
@@ -38,9 +105,12 @@ def extract(src: str, out_dir: Path) -> str:
         return f"none {Path(src).name}"
     tmp = dst.with_suffix(".tmp.gpkg")
     tmp.unlink(missing_ok=True)
-    r = subprocess.run(["ogr2ogr", "-f", "GPKG", str(tmp), src, *layers, "-nlt", "CONVERT_TO_LINEAR",
+    r = subprocess.run(["ogr2ogr", *(["-if", "NAS"] if FORCE_NAS else []), "-f", "GPKG", str(tmp), src, *layers, "-nlt", "CONVERT_TO_LINEAR",
                         "-skipfailures", "--config", "NAS_NO_RELATION_LAYER", "YES"],
                        capture_output=True, text=True)
+    if tmp_xml:
+        tmp_xml.unlink(missing_ok=True)
+        Path(str(tmp_xml)[:-4] + ".gfs").unlink(missing_ok=True)
     if not tmp.exists():
         return f"fail {src}: {r.stderr[-300:]}"
     tmp.rename(dst)
@@ -52,8 +122,13 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--zip")
     ap.add_argument("--workers", type=int, default=12)
+    ap.add_argument("--force-nas", action="store_true")
+    ap.add_argument("--prefilter", action="store_true", help="keep only TN objects before GDAL (implies --force-nas)")
     ap.add_argument("files", nargs="*")
     a = ap.parse_args()
+    global FORCE_NAS, PREFILTER
+    FORCE_NAS = a.force_nas or a.prefilter
+    PREFILTER = a.prefilter
     out_dir = Path(a.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     files = list(a.files)

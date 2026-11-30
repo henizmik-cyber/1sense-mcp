@@ -1,3 +1,4 @@
+import { ACTUAL_USES, ACTUAL_USE_LIVE, actualUseCondition, actualUseFacts, type ActualUseFacts } from "../lib/actual-use.js";
 import {
   type Envelope,
   type ToolContext,
@@ -58,6 +59,14 @@ interface ParcelRow extends SitingRow {
   bldg_footprint_m2?: number | null;
   bldg_floor_area_m2?: number | null;
   bldg_height_m?: number | null;
+  // Actual use and sites (migration 0010 main / 0004 shards).
+  actual_use?: string | null;
+  actual_use_pct?: number | null;
+  actual_use2?: string | null;
+  parking_m2?: number | null;
+  site_id?: string | null;
+  site_parcels?: number | null;
+  site_area_m2?: number | null;
 }
 
 export interface ParcelSummary {
@@ -73,6 +82,8 @@ export interface ParcelSummary {
   brw_stand: string | null;
   /** area × Bodenrichtwert: an estimate, not a price. */
   est_land_value_eur: number | null;
+  /** Use recorded in the cadastre (ALKIS), not zoning; absent where not loaded. */
+  actual_use?: ActualUseFacts;
   /** From LoD2 3D buildings; null where the Land has no LoD2 data loaded. */
   buildings: {
     count: number;
@@ -101,6 +112,7 @@ function toSummary(row: ParcelRow): ParcelSummary {
     brw_eur_m2: row.brw_eur_m2 ?? null,
     brw_stand: row.brw_stand ?? null,
     est_land_value_eur: row.est_land_value_eur ?? null,
+    ...(actualUseFacts(row) ? { actual_use: actualUseFacts(row) } : {}),
     buildings:
       row.bldg_count === null || row.bldg_count === undefined
         ? null
@@ -171,6 +183,10 @@ export interface SearchParcelsArgs {
   min_m2?: number;
   max_m2?: number;
   asset_class?: string[];
+  /** Actual use per cadastre (only while ACTUAL_USE_LIVE). */
+  actual_use?: string[];
+  /** Parcel plus touching same-use parcels at least this large (m²). */
+  min_site_m2?: number;
   min_brw_eur_m2?: number;
   max_brw_eur_m2?: number;
   min_land_value_eur?: number;
@@ -341,6 +357,18 @@ export async function searchParcels(
   if (classes.length > 0) {
     conditions.push(`use_class IN (${classes.map(() => "?").join(", ")})`);
     binds.push(...classes);
+  }
+  const uses = ACTUAL_USE_LIVE
+    ? (args.actual_use ?? []).filter((u) => (ACTUAL_USES as readonly string[]).includes(u))
+    : [];
+  if (uses.length > 0) {
+    const c = actualUseCondition(uses);
+    conditions.push(c.sql);
+    binds.push(...c.binds);
+  }
+  if (ACTUAL_USE_LIVE && typeof args.min_site_m2 === "number") {
+    conditions.push("MAX(COALESCE(site_area_m2, 0), COALESCE(area_m2, 0)) >= ?");
+    binds.push(args.min_site_m2);
   }
   if (args.has_building === true) conditions.push("bldg_count > 0");
   if (args.has_building === false) conditions.push("bldg_count = 0");
