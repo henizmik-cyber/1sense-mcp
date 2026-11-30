@@ -473,6 +473,9 @@ export async function searchParcels(
   }
 
   const parcels = results.map(toSummary);
+  // The siting source notes are the same for every parcel: state them once
+  // (keeps large results within what chat clients accept).
+  const sitingSources = hoistSitingSources(parcels);
   // Hand the result set to the map: one link that opens all matches
   // highlighted and listed. A failed write never fails the search.
   let mapUrl: string | null = null;
@@ -499,10 +502,34 @@ export async function searchParcels(
       map_url: mapUrl,
       // Required attribution for the Länder these parcels come from.
       credits: creditsForLandPrefixes(new Set(parcels.map((p) => p.id.slice(0, 2)))),
+      ...(sitingSources ? { siting_sources: sitingSources } : {}),
       parcels,
     },
     notes.join(" "),
   );
+}
+
+/** Moves the per-parcel siting `source` / `grid_capacity` texts to one
+ * shared object; returns null when no parcel carries siting data. */
+function hoistSitingSources(parcels: ParcelSummary[]): Record<string, string> | null {
+  let out: Record<string, string> | null = null;
+  for (const p of parcels) {
+    const si = p.siting as unknown as Record<string, unknown> | null;
+    if (!si) continue;
+    out ??= {};
+    for (const key of ["substations", "constraints_pct", "generation_within_10km_mw"]) {
+      const part = si[key] as { source?: string } | null | undefined;
+      if (part && typeof part.source === "string") {
+        out[key] ??= part.source;
+        delete part.source;
+      }
+    }
+    if (typeof si.grid_capacity === "string") {
+      out.grid_capacity ??= si.grid_capacity;
+      delete si.grid_capacity;
+    }
+  }
+  return out;
 }
 
 function toResultRow(p: ParcelSummary): ResultRow {

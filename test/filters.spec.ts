@@ -100,7 +100,9 @@ describe("search_parcels filters and sorting", () => {
         .find((x) => x.id === "15999900100002");
       expect(p?.siting?.substations.nearest_km["110kv"]).toBe(1.2);
       expect(p?.siting?.constraints_pct.flood).toBe(40);
-      expect(p?.siting?.grid_capacity).toMatch(/not public/);
+      // The capacity statement and source notes are given once per result.
+      expect((near.data as { siting_sources: { grid_capacity: string } }).siting_sources.grid_capacity).toMatch(/not public/);
+      expect(p?.siting && "grid_capacity" in p.siting).toBe(false);
     }
   });
 

@@ -3,168 +3,373 @@
  * sandboxed iframe; bundled into src/apps/map-app-client.generated.ts by
  * scripts/build-map-app.mjs (npm run build:app).
  *
- * Shows a static overview at once (numbered dots + the result rows, no
- * external loads), then swaps in the live map from 1sensedata.com in embed
- * mode as soon as that page reports it is ready. If the host blocks the
- * nested map, the overview stays, with an honest note and the link out.
+ * The map is drawn here (MapLibre + PMTiles from unpkg, OpenFreeMap basemap,
+ * parcel tiles and facts from 1sensedata.com) — hosts such as Claude only
+ * embed whole websites for verified connectors, so the view does not rely on
+ * that. A static overview (numbered dots + rows, no network) shows at once
+ * and stays if anything external is blocked, with an honest note.
+ *
+ * States, as on 1sensedata.com/map: results list ⇄ Flurstück panel
+ * ("← Zurück zu N Ergebnissen", ‹ n/N ›). Single click on a row/dot shows the
+ * parcel; double click or "Details" opens it.
  */
 import { App } from "@modelcontextprotocol/ext-apps";
 
-const MAP_ORIGIN = "https://1sensedata.com";
-const READY_TIMEOUT_MS = 15000;
+const SITE = "https://1sensedata.com";
+const MAPLIBRE = "https://unpkg.com/maplibre-gl@5.6.0/dist";
+const PMTILES_JS = "https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js";
+const BASEMAP = "https://tiles.openfreemap.org/styles/positron";
+const ACCENT = "#C05B2E";
+const MAP_TIMEOUT_MS = 20000;
 
-interface Parcel {
+// Globals from the CDN scripts.
+declare const maplibregl: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+declare const pmtiles: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+interface Row {
   id: string;
   size_m2: number | null;
   municipality: string | null;
   gemarkung: string | null;
+  flur: string | null;
+  asset_class: string | null;
+  brw_eur_m2: number | null;
   est_land_value_eur: number | null;
+  bldg_count: number | null;
+  sub110_km: number | null;
+  distance_km: number | null;
   centroid: { lat: number; lng: number } | null;
   map_link: string | null;
 }
 interface Credit { land: string; credit: string; license: string; license_url: string }
-interface Envelope {
+interface ViewData {
   ok?: boolean;
-  coverage_note?: string;
-  error?: { message?: string };
-  data?: { count?: number; map_url?: string | null; parcels?: Parcel[]; credits?: Credit[] };
+  coverage_note?: string | null;
+  error?: { message?: string } | null;
+  data?: { count?: number; map_url?: string | null; credits?: Credit[]; tiles?: string; parcels?: Row[] };
 }
 
 const el = (id: string) => document.getElementById(id) as HTMLElement;
 const esc = (s: unknown) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const httpsOnly = (u: unknown) => (typeof u === "string" && /^https:\/\//.test(u) ? u : null);
-
-function fmtSize(m2: number | null): string {
-  if (typeof m2 !== "number") return "–";
-  return m2 >= 10000
-    ? (m2 / 10000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " ha"
-    : Math.round(m2).toLocaleString("de-DE") + " m²";
-}
-function fmtEur(v: number | null): string {
-  if (typeof v !== "number") return "";
-  return v >= 1e6
-    ? (v / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €"
-    : Math.round(v).toLocaleString("de-DE") + " €";
-}
+const nf = (v: number, d = 1) => v.toLocaleString("de-DE", { maximumFractionDigits: d });
+const fmtSize = (m2: number | null) =>
+  typeof m2 !== "number" ? "–" : m2 >= 10000 ? nf(m2 / 10000) + " ha" : Math.round(m2).toLocaleString("de-DE") + " m²";
+const fmtEur = (v: number | null) =>
+  typeof v !== "number" ? "" : v >= 1e6 ? nf(v / 1e6) + " Mio. €" : Math.round(v).toLocaleString("de-DE") + " €";
+const ASSET: Record<string, string> = {
+  residential: "Wohnen", mixed: "Gemischt", commercial: "Gewerbe", special: "Sondergebiet",
+  public: "Gemeinbedarf", agricultural: "Landwirtschaft", forest: "Wald", other: "Sonstige",
+};
+const place = (r: Row) =>
+  [r.municipality, r.gemarkung && r.gemarkung !== r.municipality ? r.gemarkung : null].filter(Boolean).join(" · ") || r.id;
 
 const app = new App(
-  { name: "1Sense Karte", version: "1.0.0" },
+  { name: "1Sense Karte", version: "2.0.0" },
   { availableDisplayModes: ["inline", "fullscreen"] },
   { autoResize: true },
 );
 
-let mapUrl: string | null = null;
-let mapReady = false;
-let readyTimer: number | undefined;
+const st = {
+  rows: [] as Row[],
+  mapUrl: null as string | null,
+  tiles: "parcels_v6.pmtiles",
+  active: null as string | null,
+  open: null as string | null,
+  map: null as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+};
 
 function openLink(url: string | null) {
-  if (!url) return;
-  app.openLink({ url }).catch(() => {
-    // Host refused or does not support links: nothing else we can do here.
+  if (url) app.openLink({ url }).catch(() => { /* host declined */ });
+}
+function note(text: string) {
+  el("note").textContent = text;
+  el("note").hidden = !text;
+}
+
+// ---------- static overview (no network) ----------
+function overviewSvg(rows: Row[]): string {
+  const pts = rows.map((r, i) => ({ r, i })).filter((x) => x.r.centroid);
+  if (!pts.length) return "";
+  const lats = pts.map((x) => x.r.centroid!.lat), lngs = pts.map((x) => x.r.centroid!.lng);
+  const kx = Math.cos(((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI / 180);
+  const minX = Math.min(...lngs) * kx, maxX = Math.max(...lngs) * kx, minY = Math.min(...lats), maxY = Math.max(...lats);
+  const W = 600, H = 300, pad = 26;
+  const span = Math.max(maxX - minX, (maxY - minY) * (W / H), 0.004);
+  const s = (W - 2 * pad) / span, cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lage der Treffer (vereinfachte Übersicht)">` + pts.map(({ r, i }) => {
+    const x = W / 2 + (r.centroid!.lng * kx - cx) * s, y = H / 2 - (r.centroid!.lat - cy) * s;
+    return `<g class="dot" data-id="${esc(r.id)}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/>` +
+      `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}">${i + 1}</text></g>`;
+  }).join("") + "</svg>";
+}
+
+// ---------- list ----------
+function rowHtml(r: Row, i: number): string {
+  const crit = [
+    typeof r.brw_eur_m2 === "number" ? r.brw_eur_m2.toLocaleString("de-DE") + " €/m²" : null,
+    r.asset_class ? ASSET[r.asset_class] ?? r.asset_class : null,
+    typeof r.sub110_km === "number" ? "UW " + nf(r.sub110_km) + " km" : null,
+    typeof r.distance_km === "number" ? nf(r.distance_km) + " km entfernt" : null,
+  ].filter(Boolean).join(" · ");
+  const on = st.active === r.id;
+  return `<li class="${on ? "on" : ""}" data-id="${esc(r.id)}"><span class="rk">${i + 1}</span>` +
+    `<span class="loc">${esc(place(r))}</span><span class="sz">${esc(fmtSize(r.size_m2))}</span>` +
+    `<span class="sub">${esc(crit || "Flur " + (r.flur ?? "–"))}</span><span class="val">${esc(fmtEur(r.est_land_value_eur))}</span>` +
+    (on ? `<button type="button" class="det" data-open="${esc(r.id)}">Details ›</button>` : "") + "</li>";
+}
+function renderList() {
+  el("rows").innerHTML = st.rows.map(rowHtml).join("");
+  const on = el("rows").querySelector("li.on");
+  if (on) on.scrollIntoView({ block: "nearest" });
+}
+
+// ---------- map ----------
+function loadScript(src: string): Promise<void> {
+  return new Promise((ok, bad) => {
+    const s = document.createElement("script");
+    s.src = src; s.async = true; s.onload = () => ok(); s.onerror = () => bad(new Error(src));
+    document.head.appendChild(s);
   });
 }
-
-function overviewSvg(parcels: Parcel[]): string {
-  const pts = parcels
-    .map((p, i) => ({ p, i }))
-    .filter((x) => x.p.centroid && typeof x.p.centroid.lat === "number");
-  if (!pts.length) return "";
-  const lats = pts.map((x) => x.p.centroid!.lat);
-  const lngs = pts.map((x) => x.p.centroid!.lng);
-  const kx = Math.cos(((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI / 180);
-  const minX = Math.min(...lngs) * kx, maxX = Math.max(...lngs) * kx;
-  const minY = Math.min(...lats), maxY = Math.max(...lats);
-  const W = 600, H = 300, pad = 24;
-  const span = Math.max(maxX - minX, (maxY - minY) * (W / H), 0.004);
-  const sx = (W - 2 * pad) / span;
-  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-  const dots = pts.map(({ p, i }) => {
-    const x = W / 2 + (p.centroid!.lng * kx - cx) * sx;
-    const y = H / 2 - (p.centroid!.lat - cy) * sx;
-    return `<g class="dot" data-i="${i}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/>` +
-      `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}">${i + 1}</text></g>`;
-  }).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lage der Treffer (vereinfachte Übersicht)">${dots}</svg>`;
+function loadCss(href: string) {
+  const l = document.createElement("link");
+  l.rel = "stylesheet"; l.href = href; document.head.appendChild(l);
+}
+function bounds(rows: Row[]) {
+  const pts = rows.filter((r) => r.centroid).map((r) => r.centroid!);
+  if (!pts.length) return null;
+  const b = [Math.min(...pts.map((p) => p.lng)), Math.min(...pts.map((p) => p.lat)), Math.max(...pts.map((p) => p.lng)), Math.max(...pts.map((p) => p.lat))];
+  if (b[0] === b[2]) { b[0] -= 0.003; b[2] += 0.003; b[1] -= 0.002; b[3] += 0.002; }
+  return [[b[0], b[1]], [b[2], b[3]]];
+}
+function sidePad() {
+  const wide = window.innerWidth >= 560;
+  return { top: 40, bottom: wide ? 40 : Math.round(el("side").getBoundingClientRect().height) + 30, left: 40, right: wide ? 330 : 40 };
 }
 
-function render(env: Envelope) {
-  const d = env.data ?? {};
-  const parcels = d.parcels ?? [];
-  if (env.ok === false || !parcels.length) {
+async function startMap() {
+  const timer = window.setTimeout(() => {
+    if (!document.body.classList.contains("live")) {
+      note("Die Kartenansicht lässt sich in diesem Chat nicht laden. Die Übersicht zeigt die Lage der Treffer; „In voller Karte öffnen“ zeigt alles auf 1sensedata.com.");
+    }
+  }, MAP_TIMEOUT_MS);
+  try {
+    loadCss(`${MAPLIBRE}/maplibre-gl.css`);
+    // The regular build starts its web worker from a blob URL (workers
+    // cannot load from another origin); the host CSP must allow blob workers.
+    await loadScript(`${MAPLIBRE}/maplibre-gl.js`);
+    await loadScript(PMTILES_JS);
+    const protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+    const b = bounds(st.rows);
+    const map = new maplibregl.Map({
+      container: "map", style: BASEMAP, attributionControl: { compact: true },
+      ...(b ? { bounds: b, fitBoundsOptions: { padding: sidePad(), maxZoom: 16 } } : { center: [10.4, 51.2], zoom: 5 }),
+    });
+    st.map = map;
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+    map.on("error", (e: { error?: Error }) => console.warn("map", e.error?.message));
+    map.on("load", () => {
+      window.clearTimeout(timer);
+      addLayers(map);
+      document.body.classList.add("live");
+      note("");
+    });
+  } catch (e) {
+    window.clearTimeout(timer);
+    console.warn("map unavailable", e);
+    note("Die Kartenansicht lässt sich in diesem Chat nicht laden. Die Übersicht zeigt die Lage der Treffer; „In voller Karte öffnen“ zeigt alles auf 1sensedata.com.");
+  }
+}
+
+function addLayers(map: any) { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const ids = st.rows.map((r) => r.id);
+  map.addSource("parcels", {
+    type: "vector", url: `pmtiles://${SITE}/map/tiles/${st.tiles}`, promoteId: "id",
+    attribution: "Flurstücke: ALKIS © GeoBasis-DE / Vermessungsverwaltungen der Länder",
+  });
+  map.addLayer({ id: "parcel-line", type: "line", source: "parcels", "source-layer": "parcels", minzoom: 14,
+    paint: { "line-color": "#8a7f78", "line-width": 0.5, "line-opacity": 0.6 } });
+  map.addLayer({ id: "hit-fill", type: "fill", source: "parcels", "source-layer": "parcels",
+    filter: ["in", ["get", "id"], ["literal", ids]], paint: { "fill-color": ACCENT, "fill-opacity": 0.25 } });
+  map.addLayer({ id: "hit-line", type: "line", source: "parcels", "source-layer": "parcels",
+    filter: ["in", ["get", "id"], ["literal", ids]], paint: { "line-color": ACCENT, "line-width": 1.6 } });
+  map.addLayer({ id: "sel-line", type: "line", source: "parcels", "source-layer": "parcels",
+    filter: ["==", ["get", "id"], ""], paint: { "line-color": "#1f2322", "line-width": 2.6 } });
+  map.addSource("dots", {
+    type: "geojson", promoteId: "id",
+    data: { type: "FeatureCollection", features: st.rows.filter((r) => r.centroid).map((r) => ({
+      type: "Feature", geometry: { type: "Point", coordinates: [r.centroid!.lng, r.centroid!.lat] },
+      properties: { id: r.id, rank: st.rows.indexOf(r) + 1 } })) },
+  });
+  map.addLayer({ id: "dots", type: "circle", source: "dots", paint: {
+    "circle-color": ACCENT, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, ["case", ["boolean", ["feature-state", "hl"], false], 7, 5],
+      12, ["case", ["boolean", ["feature-state", "hl"], false], 11, 8], 16, ["case", ["boolean", ["feature-state", "hl"], false], 13, 10]],
+    "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 16.5, 0.4] } });
+  map.addLayer({ id: "dot-rank", type: "symbol", source: "dots", layout: {
+    "text-field": ["to-string", ["get", "rank"]], "text-size": 10, "text-font": ["Noto Sans Bold"], "text-allow-overlap": true },
+    paint: { "text-color": "#fff" } });
+  map.on("click", "dots", (e: any) => { const id = e.features?.[0]?.properties?.id; if (id) select(id, false); }); // eslint-disable-line @typescript-eslint/no-explicit-any
+  map.on("dblclick", "dots", (e: any) => { e.preventDefault(); const id = e.features?.[0]?.properties?.id; if (id) select(id, true); }); // eslint-disable-line @typescript-eslint/no-explicit-any
+  map.on("click", "hit-fill", (e: any) => { const id = e.features?.[0]?.properties?.id; if (id) select(id, false); }); // eslint-disable-line @typescript-eslint/no-explicit-any
+  map.on("dblclick", "hit-fill", (e: any) => { e.preventDefault(); const id = e.features?.[0]?.properties?.id; if (id) select(id, true); }); // eslint-disable-line @typescript-eslint/no-explicit-any
+  for (const l of ["dots", "hit-fill"]) {
+    map.on("mouseenter", l, () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", l, () => { map.getCanvas().style.cursor = ""; });
+  }
+}
+
+let hl: string | null = null;
+function highlight(id: string | null) {
+  if (!st.map?.getSource?.("dots")) return;
+  if (hl) st.map.setFeatureState({ source: "dots", id: hl }, { hl: false });
+  hl = id;
+  if (id) st.map.setFeatureState({ source: "dots", id }, { hl: true });
+}
+
+/** Show a result on the map; open = also show its facts. */
+function select(id: string, open: boolean) {
+  const r = st.rows.find((x) => x.id === id);
+  if (!r) return;
+  st.active = id;
+  if (st.map && r.centroid) {
+    const side = Math.sqrt(r.size_m2 || 1000);
+    const z = Math.max(13, Math.min(17.5, 18 - Math.log2(side / 40)));
+    const wide = window.innerWidth >= 560;
+    st.map.flyTo({ center: [r.centroid.lng, r.centroid.lat], zoom: z, duration: 800, offset: [wide ? -150 : 0, wide ? 0 : -100] });
+    if (st.map.getLayer("sel-line")) st.map.setFilter("sel-line", ["==", ["get", "id"], id]);
+  }
+  if (open) openPanel(id); else if (st.open) openPanel(id); else renderList();
+}
+
+// ---------- Flurstück panel ----------
+function fact(label: string, value: string | null) {
+  return value ? `<div class="f"><span>${esc(label)}</span><b>${value}</b></div>` : "";
+}
+async function openPanel(id: string) {
+  st.open = id;
+  st.active = id;
+  const i = st.rows.findIndex((r) => r.id === id);
+  const r = st.rows[i];
+  document.body.classList.add("panel");
+  el("pos").textContent = `${i + 1} / ${st.rows.length}`;
+  (el("prev") as HTMLButtonElement).disabled = i <= 0;
+  (el("next") as HTMLButtonElement).disabled = i >= st.rows.length - 1;
+  el("back").textContent = `← Zurück zu ${st.rows.length} Ergebnissen`;
+  el("pid").textContent = id.replace(/^(\d{2})(\d{4})(\d{3})(\d{5})/, "$1 $2 $3 $4");
+  el("pbody").innerHTML = '<div class="load">Lade Daten …</div>';
+  let d: any = null; // eslint-disable-line @typescript-eslint/no-explicit-any
+  try {
+    const res = await fetch(`${SITE}/map/api/parcel?id=${encodeURIComponent(id)}`);
+    d = await res.json();
+  } catch { /* shown below */ }
+  if (st.open !== id) return;
+  if (!d || d.ok !== true) {
+    // Facts unreachable from this chat: what the search returned is still true.
+    el("pbody").innerHTML = '<div class="facts">' + fact("Fläche", esc(fmtSize(r.size_m2))) +
+      fact("Lage", esc(place(r))) + fact("Bodenwert geschätzt", esc(fmtEur(r.est_land_value_eur))) +
+      '</div><p class="small">Weitere Daten lassen sich in diesem Chat nicht laden – „Auf 1sensedata.com öffnen“ zeigt sie.</p>';
+    return;
+  }
+  const p = d.parcel ?? {};
+  const z = (d.brw_zones ?? [])[0];
+  const sub = d.siting?.substations?.nearest_km;
+  const c = d.siting?.constraints_pct;
+  const km = (v: number | null | undefined) => (typeof v === "number" ? nf(v) + " km" : "–");
+  el("pbody").innerHTML = '<div class="facts">' +
+    fact("Fläche", esc(fmtSize(p.area_m2))) +
+    fact("Gemeinde", p.municipality ? esc(p.municipality) : null) +
+    fact("Gemarkung", p.gemarkung ? esc(p.gemarkung) : null) +
+    fact("Flur / Flurstück", esc(`${p.flur ?? "–"} / ${String(p.zaehler ?? "").replace(/^0+(?=\d)/, "")}${p.nenner ? "/" + String(p.nenner).replace(/^0+(?=\d)/, "") : ""}`)) +
+    fact("Bodenrichtwert", z ? esc(z.brw_eur_m2.toLocaleString("de-DE") + " €/m²" + (z.stand ? " (" + z.stand + ")" : "")) :
+      d.brw_unavailable ? "nicht offen veröffentlicht" : null) +
+    fact("Nutzung (BRW-Zone)", p.asset_class ? esc(ASSET[p.asset_class] ?? p.asset_class) : null) +
+    fact("Bodenwert geschätzt", p.est_land_value_eur ? esc(fmtEur(p.est_land_value_eur)) : null) +
+    fact("Gebäude (3D)", typeof p.bldg_count === "number" ? esc(p.bldg_count ? `${p.bldg_count} · ca. ${fmtSize(p.bldg_floor_area_m2)} Geschossfläche` : "keine") : null) +
+    (sub ? fact("Umspannwerk ≥ 110 / 220 / 380 kV", esc(`${km(sub["110kv"])} · ${km(sub["220kv"])} · ${km(sub["380kv"])}`)) : "") +
+    (c ? fact("Schutzgebiete / Hochwasser", esc(`${Math.max(c.protected, c.natura2000)} % · ${c.flood} %`)) : "") +
+    "</div>" +
+    (sub ? '<p class="small">Freie Netzanschlusskapazität ist nicht öffentlich. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis.</p>'
+         : '<p class="small">Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis.</p>') +
+    '<div class="lock"><b>Wem gehört dieses Grundstück?</b><p>Die Eigentümerkette – vom Flurstück bis zur Gesellschaft, die dahintersteht – ist Teil des Early Access.</p>' +
+    '<button type="button" id="ea">Early Access anfordern</button></div>';
+  el("ea").onclick = () => openLink(`${SITE}/access`);
+}
+function closePanel() {
+  st.open = null;
+  document.body.classList.remove("panel");
+  renderList();
+}
+
+// ---------- render a result ----------
+function render(v: ViewData) {
+  const d = v.data ?? {};
+  st.rows = d.parcels ?? [];
+  if (v.ok === false || !st.rows.length) {
     el("count").textContent = "Keine Treffer";
-    el("q").textContent = env.error?.message ?? env.coverage_note ?? "";
+    el("q").textContent = v.error?.message ?? v.coverage_note ?? "";
     el("stage").hidden = true;
     return;
   }
-  mapUrl = httpsOnly(d.map_url);
-  el("count").textContent = `${parcels.length} ${parcels.length === 1 ? "Ergebnis" : "Ergebnisse"}`;
+  st.mapUrl = httpsOnly(d.map_url);
+  if (d.tiles && /^[a-z_]+_v\d+\.pmtiles$/.test(d.tiles)) st.tiles = d.tiles;
+  el("count").textContent = `${st.rows.length} ${st.rows.length === 1 ? "Ergebnis" : "Ergebnisse"}`;
   const open = el("open") as HTMLAnchorElement;
-  open.hidden = !mapUrl;
-  if (mapUrl) open.href = mapUrl;
-
-  // Static overview first: always works, needs no network.
-  el("svg").innerHTML = overviewSvg(parcels);
-  el("rows").innerHTML = parcels.map((p, i) =>
-    `<li data-i="${i}"><span class="rk">${i + 1}</span>` +
-    `<span class="loc">${esc([p.municipality, p.gemarkung && p.gemarkung !== p.municipality ? p.gemarkung : null].filter(Boolean).join(" · ") || p.id)}</span>` +
-    `<span class="sz">${esc(fmtSize(p.size_m2))}</span><span class="val">${esc(fmtEur(p.est_land_value_eur))}</span></li>`,
-  ).join("");
-  const pick = (i: number) => openLink(httpsOnly(parcels[i]?.map_link) ?? mapUrl);
-  el("rows").onclick = (e) => {
-    const li = (e.target as HTMLElement).closest("li");
-    if (li) pick(Number(li.dataset.i));
-  };
-  el("svg").onclick = (e) => {
-    const g = (e.target as Element).closest("g.dot") as SVGGElement | null;
-    if (g) pick(Number(g.dataset.i));
-  };
-
-  // Honest coverage and the required credits.
-  el("cov").textContent = env.coverage_note ?? "";
+  open.hidden = !st.mapUrl;
+  if (st.mapUrl) open.href = st.mapUrl;
+  el("svg").innerHTML = overviewSvg(st.rows);
+  renderList();
+  el("cov").textContent = v.coverage_note ?? "";
   const credits = d.credits ?? [];
   el("credits").innerHTML = (credits.length
-    ? credits.map((c) => `${esc(c.credit)} (<a href="${esc(httpsOnly(c.license_url) ?? "#")}">${esc(c.license)}</a>)`).join(" · ") + " · "
-    : "") + `<a href="${MAP_ORIGIN}/map/quellen">Quellen &amp; Lizenzen</a> · Keine Eigentümerdaten.`;
-
-  // Then the live map, in embed mode.
-  if (mapUrl && !mapReady) {
-    const frame = el("map") as HTMLIFrameElement;
-    const u = new URL(mapUrl);
-    u.searchParams.set("embed", "1");
-    frame.src = u.toString();
-    window.clearTimeout(readyTimer);
-    readyTimer = window.setTimeout(() => {
-      if (!mapReady) {
-        el("note").textContent = "Die interaktive Karte lässt sich in diesem Chat nicht laden. " +
-          "Die Übersicht zeigt die Lage der Treffer; „In voller Karte öffnen“ zeigt alles auf 1sensedata.com.";
-        el("note").hidden = false;
-      }
-    }, READY_TIMEOUT_MS);
-  }
+    ? credits.map((c) => `${esc(c.credit)} (<a href="${esc(httpsOnly(c.license_url) ?? "#")}">${esc(c.license)}</a>)`).join(" · ") + " · " : "") +
+    `Grundkarte © OpenMapTiles, © OpenStreetMap-Mitwirkende · <a href="${SITE}/map/quellen">Quellen &amp; Lizenzen</a> · Keine Eigentümerdaten.`;
+  if (!st.map) startMap();
 }
 
-function parseResult(r: { structuredContent?: unknown; content?: { type: string; text?: string }[] }): Envelope {
-  if (r.structuredContent && typeof r.structuredContent === "object") return r.structuredContent as Envelope;
+function parseResult(r: { structuredContent?: unknown; content?: { type: string; text?: string }[] }): ViewData {
+  if (r.structuredContent && typeof r.structuredContent === "object") return r.structuredContent as ViewData;
   const text = r.content?.find((c) => c.type === "text")?.text;
   try { return text ? JSON.parse(text) : {}; } catch { return {}; }
 }
 
-// Messages from the embedded map (only from our own origin).
-window.addEventListener("message", (e) => {
-  if (e.origin !== MAP_ORIGIN || !e.data || typeof e.data !== "object") return;
-  const m = e.data as { type?: string; url?: string };
-  if (m.type === "1sense:ready") {
-    mapReady = true;
-    window.clearTimeout(readyTimer);
-    document.body.classList.add("live");
-    el("note").hidden = true;
-  } else if (m.type === "1sense:open") {
-    openLink(httpsOnly(m.url));
-  }
+// ---------- events ----------
+el("rows").addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  const det = t.closest("button.det") as HTMLElement | null;
+  if (det) { select(det.dataset.open!, true); return; }
+  const li = t.closest("li") as HTMLElement | null;
+  if (li && li.dataset.id !== st.active) select(li.dataset.id!, false);
 });
-
-el("open").addEventListener("click", (e) => { e.preventDefault(); openLink(mapUrl); });
+el("rows").addEventListener("dblclick", (e) => {
+  const li = (e.target as HTMLElement).closest("li") as HTMLElement | null;
+  if (li) select(li.dataset.id!, true);
+});
+el("rows").addEventListener("mouseover", (e) => {
+  const li = (e.target as HTMLElement).closest("li") as HTMLElement | null;
+  highlight(li?.dataset.id ?? null);
+});
+el("svg").addEventListener("click", (e) => {
+  const g = (e.target as Element).closest("g.dot") as SVGGElement | null;
+  if (g) openLink(httpsOnly(st.rows.find((r) => r.id === g.dataset.id)?.map_link) ?? st.mapUrl);
+});
+el("back").addEventListener("click", closePanel);
+el("prev").addEventListener("click", () => {
+  const i = st.rows.findIndex((r) => r.id === st.open);
+  if (i > 0) select(st.rows[i - 1].id, true);
+});
+el("next").addEventListener("click", () => {
+  const i = st.rows.findIndex((r) => r.id === st.open);
+  if (i >= 0 && i < st.rows.length - 1) select(st.rows[i + 1].id, true);
+});
+el("site").addEventListener("click", () => {
+  const r = st.rows.find((x) => x.id === st.open);
+  openLink(httpsOnly(r?.map_link) ?? st.mapUrl);
+});
+el("open").addEventListener("click", (e) => { e.preventDefault(); openLink(st.mapUrl); });
 el("credits").addEventListener("click", (e) => {
   const a = (e.target as HTMLElement).closest("a");
   if (a) { e.preventDefault(); openLink(httpsOnly(a.getAttribute("href"))); }
@@ -172,24 +377,21 @@ el("credits").addEventListener("click", (e) => {
 
 function applyContext() {
   const ctx = app.getHostContext();
-  const modes = ctx?.availableDisplayModes ?? [];
   const full = ctx?.displayMode === "fullscreen";
   document.body.classList.toggle("fullscreen", full);
   const btn = el("full");
-  btn.hidden = !modes.includes("fullscreen");
+  btn.hidden = !(ctx?.availableDisplayModes ?? []).includes("fullscreen");
   btn.textContent = full ? "Verkleinern" : "Vollbild";
-  if (ctx?.theme) document.body.dataset.theme = ctx.theme;
+  window.setTimeout(() => st.map?.resize?.(), 50);
 }
 el("full").addEventListener("click", async () => {
   const full = app.getHostContext()?.displayMode === "fullscreen";
-  try { await app.requestDisplayMode({ mode: full ? "inline" : "fullscreen" }); } catch { /* host declined */ }
+  try { await app.requestDisplayMode({ mode: full ? "inline" : "fullscreen" }); } catch { /* declined */ }
   applyContext();
 });
 
 app.ontoolresult = (r) => render(parseResult(r as never));
 app.addEventListener("hostcontextchanged", () => applyContext());
-
 app.connect().then(applyContext).catch(() => {
-  el("note").textContent = "Verbindung zum Chat nicht möglich – „In voller Karte öffnen“ zeigt die Treffer auf 1sensedata.com.";
-  el("note").hidden = false;
+  note("Verbindung zum Chat nicht möglich – „In voller Karte öffnen“ zeigt die Treffer auf 1sensedata.com.");
 });

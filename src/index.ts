@@ -2,7 +2,7 @@ import { McpAgent } from "agents/mcp";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TOOLS } from "./tools/registry.js";
 import { dispatchTool, toMcpResult } from "./lib/dispatch.js";
-import { MAP_APP_RESOURCE_META, MAP_APP_TOOL_META, MAP_APP_URI, MCP_APP_MIME, mapAppHtml } from "./apps/map-app.js";
+import { MAP_APP_RESOURCE_META, MAP_APP_TOOL_META, MAP_APP_URI, MCP_APP_MIME, mapAppHtml, mapViewData } from "./apps/map-app.js";
 import type { ToolContext } from "./lib/types.js";
 import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
@@ -42,7 +42,7 @@ export class OneSenseMcp extends McpAgent<Env, unknown, SessionProps> {
           const result = toMcpResult(payload);
           // The map view reads the same result as structured data.
           return def.mapView && payload.body && typeof payload.body === "object"
-            ? { ...result, structuredContent: payload.body as Record<string, unknown> }
+            ? { ...result, structuredContent: mapViewData(payload.body) }
             : result;
         },
       );
@@ -73,9 +73,46 @@ const INFO = {
   access: "https://1sensedata.com/access",
 };
 
+/**
+ * The map's tiles and JSON APIs serve public, open data and are read from
+ * other origins too — notably the in-chat map view (MCP Apps), which runs in
+ * a sandbox origin such as <hash>.claudemcpcontent.com. No cookies or
+ * credentials are involved, so a wildcard origin is fine. Range must be
+ * allowed and Content-Range exposed for PMTiles.
+ */
+const CORS_HEADERS: Record<string, string> = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, HEAD, OPTIONS",
+  "access-control-allow-headers": "Range, If-Match, If-None-Match, Content-Type",
+  "access-control-expose-headers": "Content-Range, Content-Length, ETag, Accept-Ranges",
+  "access-control-max-age": "86400",
+};
+
+function isPublicMapPath(path: string): boolean {
+  return path.startsWith("/map/tiles/") || path.startsWith("/map/api/");
+}
+
+async function withCors(res: Response | Promise<Response>): Promise<Response> {
+  const r = await res;
+  const out = new Response(r.body, r);  // cached responses are immutable
+  for (const [k, v] of Object.entries(CORS_HEADERS)) out.headers.set(k, v);
+  return out;
+}
+
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> {
     const url = new URL(request.url);
+
+    if (isPublicMapPath(url.pathname)) {
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return withCors(route(request, env, ctx, url));
+    }
+    return route(request, env, ctx, url);
+  },
+} satisfies ExportedHandler<Env>;
+
+function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Response | Promise<Response> {
+  {
 
     if (url.pathname === "/mcp") {
       const props: SessionProps = {
@@ -137,8 +174,8 @@ export default {
       { error: "not_found", hint: "MCP endpoint is at /mcp (Streamable HTTP)" },
       { status: 404 },
     );
-  },
-} satisfies ExportedHandler<Env>;
+  }
+}
 
 const HTML_HEADERS = { "content-type": "text/html; charset=utf-8" };
 

@@ -85,7 +85,8 @@ export function toMcpResult(payload: ToolResultPayload): {
   isError?: boolean;
 } {
   return {
-    content: [{ type: "text", text: JSON.stringify(payload.body, null, 2) }],
+    // Compact JSON: large results must stay within what chat clients accept.
+    content: [{ type: "text", text: JSON.stringify(payload.body) }],
     ...(payload.isError ? { isError: true } : {}),
   };
 }

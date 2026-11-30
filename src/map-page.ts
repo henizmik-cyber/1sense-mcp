@@ -10,6 +10,7 @@
  */
 
 import { BAVARIA_RING } from "./lib/bavaria.js";
+import { PARCELS_TILESET } from "./lib/tilesets.js";
 
 /** Phase 4 siting UI (Stromnetz/Schutzgebiete layers, Standort filters,
  * panel section). Off until grid_v1/siting_v1 and the parcel_grid /
@@ -1047,7 +1048,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       }
       map.addSource("parcels", {
         type: "vector",
-        url: "pmtiles://" + origin + "/map/tiles/parcels_v6.pmtiles",
+        url: "pmtiles://" + origin + "/map/tiles/${PARCELS_TILESET}",
         promoteId: "id",
         attribution: 'Flurstücke: ALKIS © GeoBasis-DE / Vermessungsverwaltungen der Länder, © GeoBasis-DE / BKG · <a href="/map/quellen">Quellen &amp; Lizenzen</a>'
       });
