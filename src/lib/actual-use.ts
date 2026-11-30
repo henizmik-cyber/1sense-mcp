@@ -15,7 +15,7 @@ import type { SearchWarning } from "./search-warnings.js";
  *   "d1"  – the D1 columns of migration 0010 / shard 0004 are loaded (SQL filter)
  * The map filters on the same data from the parcel tiles in every mode.
  */
-export const ACTUAL_USE_SEARCH = "off" as "off" | "r2" | "d1";
+export const ACTUAL_USE_SEARCH = "r2" as "off" | "r2" | "d1";
 /** D1 columns loaded: filter in SQL. */
 export const ACTUAL_USE_LIVE = ACTUAL_USE_SEARCH === "d1";
 
@@ -39,7 +39,7 @@ export const ACTUAL_USE_DE: Record<ActualUse, string> = {
 };
 
 /** Länder (2-digit prefixes) whose actual use is published (tiles + R2 lookup). */
-export const ACTUAL_USE_LANDS: readonly string[] = [];
+export const ACTUAL_USE_LANDS: readonly string[] = ["02", "03", "04", "05", "06", "07", "08", "10", "11", "12", "13", "14", "15"];
 
 /** Coverage line for search results: where actual use exists and where it is searchable. */
 export function actualUseCoverageNote(landNames: Record<string, string>): string {

@@ -3359,10 +3359,18 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
              acct.parcelIds = {}; document.getElementById("savedPanel").hidden = true; }
       if (state.selectedId) acctPanelState(state.selectedId);
     }
-    function needSignIn() { if (window.Clerk) window.Clerk.openSignIn(); }
-    if (CLERK_PK) {
+    // Clerk (and its cookies) loads only after "Anmelden" or on a device that
+    // signed in before (a local flag set at sign-in): visitors stay cookie-free.
+    var ACCT_FLAG = "1s_acct", clerkLoading = null;
+    function acctFlag(on) {
+      try { if (on) localStorage.setItem(ACCT_FLAG, "1"); else localStorage.removeItem(ACCT_FLAG); } catch (e) { /* private mode */ }
+    }
+    function hadAccount() { try { return localStorage.getItem(ACCT_FLAG) === "1"; } catch (e) { return false; } }
+    function loadClerk() {
+      if (clerkLoading) return clerkLoading;
       var fapi = "";
       try { fapi = atob(CLERK_PK.split("_")[2]).replace(/\$$/, ""); } catch (e) { fapi = ""; }
+      if (!/^[a-z0-9.-]+$/i.test(fapi)) return Promise.reject(new Error("bad key"));
       var loadClerkScript = function (src) {
         return new Promise(function (res, rej) {
           var sc = document.createElement("script");
@@ -3372,13 +3380,25 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           document.head.appendChild(sc);
         });
       };
-      if (/^[a-z0-9.-]+$/i.test(fapi)) {
-        loadClerkScript("https://" + fapi + "/npm/@clerk/ui@1/dist/ui.browser.js")
-          .then(function () { return loadClerkScript("https://" + fapi + "/npm/@clerk/clerk-js@6/dist/clerk.browser.js"); })
-          .then(function () { return window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } }); })
-          .then(function () { acctRender(); window.Clerk.addListener(function () { acctRender(); }); })
-          .catch(function (e) { console.warn("accounts unavailable", e); });
-      }
+      clerkLoading = loadClerkScript("https://" + fapi + "/npm/@clerk/ui@1/dist/ui.browser.js")
+        .then(function () { return loadClerkScript("https://" + fapi + "/npm/@clerk/clerk-js@6/dist/clerk.browser.js"); })
+        .then(function () { return window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } }); })
+        .then(function () {
+          acctRender();
+          window.Clerk.addListener(function () { acctFlag(signedIn()); acctRender(); });
+        });
+      clerkLoading.catch(function (e) { console.warn("accounts unavailable", e); clerkLoading = null; });
+      return clerkLoading;
+    }
+    function needSignIn() {
+      loadClerk().then(function () { if (!signedIn()) window.Clerk.openSignIn(); })
+        .catch(function () { toast("Anmeldung gerade nicht möglich.", true); });
+    }
+    if (CLERK_PK) {
+      // Signed-out state without loading anything: the buttons ask for sign-in.
+      document.getElementById("acct").hidden = false;
+      document.getElementById("rlSave").hidden = false;
+      if (hadAccount()) loadClerk();
       document.getElementById("acctSignIn").addEventListener("click", needSignIn);
       document.getElementById("acctSaved").addEventListener("click", function () {
         var sp = document.getElementById("savedPanel");
@@ -3406,7 +3426,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       document.getElementById("acctDelete").addEventListener("click", function () {
         if (!confirm("Konto, gespeicherte Suchen und gemerkte Flurstücke endgültig löschen? Das lässt sich nicht rückgängig machen.")) return;
         acctFetch("/map/api/me", { method: "DELETE" }).then(function (d) {
-          if (d && d.ok) { toast("Konto gelöscht."); window.Clerk.signOut(); }
+          if (d && d.ok) { toast("Konto gelöscht."); acctFlag(false); window.Clerk.signOut(); }
           else toast((d && d.error && d.error.message) || "Löschen nicht möglich.", true);
         });
       });

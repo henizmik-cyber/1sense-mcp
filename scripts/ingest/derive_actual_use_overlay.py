@@ -92,7 +92,7 @@ TEXT_SOURCES = {
     "15": (["tn_st/GBIS_TN.xml"], None),
     "11": (["tn_be/page_*.json"], 25833),
     "10": (["tn_sl/page_*.gml"], None),
-    "16": (["tn_th/page_*.gml"], None),
+    "16": (["tn_th_tiles/*.gml"], None),  # bbox tiles: the WFS pages unstably
     "07": (["tn_rp/page_*.gml"], None),
     "01": (["tn_sh/*.gml"], None),
 }
@@ -102,6 +102,7 @@ def tn_text(land: str) -> tuple[np.ndarray, np.ndarray]:
     pats, force_crs = TEXT_SOURCES[land]
     files = sorted(f for p in pats for f in glob.glob(str(DL / p)))
     geoms, codes = [], []
+    seen: set[str] = set()  # objects repeat across pages / tile edges
     for n, f in enumerate(files, 1):
         try:
             fields = {c.lower(): c for c in pyogrio.read_info(f)["fields"]}
@@ -113,7 +114,12 @@ def tn_text(land: str) -> tuple[np.ndarray, np.ndarray]:
         if not na:
             print(f"  skip {f}: no nutzart field ({sorted(fields)})", flush=True)
             continue
-        df = pyogrio.read_dataframe(f, columns=[c for c in (na, bz) if c])
+        oid = fields.get("oid") or fields.get("uuid")
+        df = pyogrio.read_dataframe(f, columns=[c for c in (na, bz, oid) if c])
+        if oid:
+            keep = ~df[oid].isin(seen) & ~df[oid].duplicated()
+            seen.update(df[oid].dropna().tolist())
+            df = df[keep]
         if not len(df):
             continue
         if force_crs:

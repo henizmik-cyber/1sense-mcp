@@ -102,9 +102,47 @@ def fetch_sh() -> None:
     print(f"sh: done, {len(keys)} Gemeinden", flush=True)
 
 
+TH_TILE = ("https://www.geoproxy.geoportal-th.de/geoproxy/services/adv_alkis_wfs?SERVICE=WFS&VERSION=2.0.0"
+           "&REQUEST=GetFeature&TYPENAMES=ave:Nutzung&COUNT=25000"
+           "&BBOX={x0},{y0},{x1},{y1},urn:ogc:def:crs:EPSG::25832")
+
+
+def fetch_th_tiles(size: int = 10_000) -> None:
+    """Thüringen's WFS pages unstably (repeats and gaps); bounding-box tiles
+    under the page limit are deterministic. Tiles overlap features at their
+    edges, so readers deduplicate by oid. A full tile is split in four."""
+    out = DL / "tn_th_tiles"
+    out.mkdir(parents=True, exist_ok=True)
+    todo = [(x, y, size) for x in range(550_000, 780_000, size) for y in range(5_550_000, 5_740_000, size)]
+    done = 0
+    while todo:
+        x, y, sz = todo.pop()
+        dst = out / f"t_{x}_{y}_{sz}.gml"
+        if dst.exists() and dst.stat().st_size > 0:
+            n = returned(dst.read_bytes(), "gml")
+        else:
+            body = get(TH_TILE.format(x0=x, y0=y, x1=x + sz, y1=y + sz))
+            n = returned(body, "gml")
+            dst.write_bytes(body)
+            time.sleep(PAUSE_S)
+        if n >= 25_000 and sz > 1000:
+            dst.unlink()
+            h = sz // 2
+            todo += [(x, y, h), (x + h, y, h), (x, y + h, h), (x + h, y + h, h)]
+        done += 1
+        if done % 25 == 0:
+            print(f"th tiles: {done} done, {len(todo)} left", flush=True)
+    print("th tiles: done", flush=True)
+
+
 def main() -> None:
     for land in sys.argv[1:]:
-        fetch_sh() if land == "sh" else fetch_paged(land)
+        if land == "sh":
+            fetch_sh()
+        elif land == "th_tiles":
+            fetch_th_tiles()
+        else:
+            fetch_paged(land)
 
 
 if __name__ == "__main__":

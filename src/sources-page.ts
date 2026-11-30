@@ -18,20 +18,20 @@ const DL_BY = "https://www.govdata.de/dl-de/by-2-0";
 const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
 
 const SOURCES: Source[] = [
-  { land: "Nordrhein-Westfalen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "© Geobasis NRW", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
+  { land: "Nordrhein-Westfalen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© Geobasis NRW", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
   { land: "Schleswig-Holstein", data: "Flurstücke, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE/LVermGeo SH", license: "CC BY 4.0", licenseUrl: CC_BY },
-  { land: "Hamburg", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV)", license: "dl-de/by-2.0", licenseUrl: DL_BY },
-  { land: "Niedersachsen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE/LGLN 2026", license: "CC BY 4.0", licenseUrl: CC_BY },
-  { land: "Bremen", data: "Flurstücke, Bodenrichtwerte (über BORIS.NI), Luftbilder, 3D-Gebäude", credit: "Landesamt GeoInformation Bremen", license: "CC BY 4.0", licenseUrl: CC_BY },
-  { land: "Hessen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Daten verändert", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
-  { land: "Rheinland-Pfalz", data: "Flurstücke, Luftbilder, 3D-Gebäude, Bodenrichtwerte 2026 (aus dem offenen BORIS-Kartendienst übernommen)", credit: "©GeoBasis-DE / LVermGeoRP (2026), dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]", license: "dl-de/by-2.0", licenseUrl: DL_BY },
-  { land: "Baden-Württemberg", data: "Flurstücke, Luftbilder, 3D-Gebäude", credit: "Datenquelle: LGL, www.lgl-bw.de", license: "dl-de/by-2.0", licenseUrl: DL_BY },
-  { land: "Saarland", data: "Flurstücke, Luftbilder, 3D-Gebäude (aus dem INSPIRE-Dienst Gebäude 3D, in Kacheln umgerechnet)", credit: "© GeoBasis DE/LVGL-SL 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
-  { land: "Berlin", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "Geoportal Berlin", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
-  { land: "Brandenburg", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE/LGB", license: "dl-de/by-2.0", licenseUrl: DL_BY },
-  { land: "Mecklenburg-Vorpommern", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE/M-V 2026", license: "CC BY 4.0", licenseUrl: CC_BY },
-  { land: "Sachsen", data: "Flurstücke, Luftbilder, 3D-Gebäude, Bodenrichtwerte (nur Kartenbild)", credit: "Quelle: GeoSN", license: "dl-de/by-2.0", licenseUrl: DL_BY },
-  { land: "Sachsen-Anhalt", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE / LVermGeo ST", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Hamburg", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV)", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Niedersachsen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis-DE/LGLN 2026", license: "CC BY 4.0", licenseUrl: CC_BY },
+  { land: "Bremen", data: "Flurstücke, Bodenrichtwerte (über BORIS.NI), Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "Landesamt GeoInformation Bremen", license: "CC BY 4.0", licenseUrl: CC_BY },
+  { land: "Hessen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG), Daten verändert", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
+  { land: "Rheinland-Pfalz", data: "Flurstücke, Luftbilder, 3D-Gebäude, Bodenrichtwerte 2026 (aus dem offenen BORIS-Kartendienst übernommen), Tatsächliche Nutzung (ALKIS)", credit: "©GeoBasis-DE / LVermGeoRP (2026), dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Baden-Württemberg", data: "Flurstücke, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "Datenquelle: LGL, www.lgl-bw.de", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Saarland", data: "Flurstücke, Luftbilder, 3D-Gebäude (aus dem INSPIRE-Dienst Gebäude 3D, in Kacheln umgerechnet), Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis DE/LVGL-SL 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Berlin", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "Geoportal Berlin", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
+  { land: "Brandenburg", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis-DE/LGB", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Mecklenburg-Vorpommern", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis-DE/M-V 2026", license: "CC BY 4.0", licenseUrl: CC_BY },
+  { land: "Sachsen", data: "Flurstücke, Luftbilder, 3D-Gebäude, Bodenrichtwerte (nur Kartenbild), Tatsächliche Nutzung (ALKIS)", credit: "Quelle: GeoSN", license: "dl-de/by-2.0", licenseUrl: DL_BY },
+  { land: "Sachsen-Anhalt", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis-DE / LVermGeo ST", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Thüringen", data: "Flurstücke, Bodenrichtwerte, Luftbilder", credit: "© GDI-Th", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Niedersachsen / Bremen (BORIS.NI)", data: "Bodenrichtwerte", credit: "© GDI-NI", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Mecklenburg-Vorpommern (BORIS.MV)", data: "Bodenrichtwerte", credit: "Gutachterausschüsse für Grundstückswerte in Mecklenburg-Vorpommern", license: "CC BY 4.0", licenseUrl: CC_BY },
@@ -112,6 +112,7 @@ ${rows}
   Schutzgebiete © BfN 2026; Wasserschutz- und Überschwemmungsgebiete © WasserBLIcK/BfG und Länder (<a href="${CC_BY}">CC BY 4.0</a>).
   Freie Netzanschlusskapazität ist nicht öffentlich und nicht Teil dieser Daten.</p>
   <p>Straßenansicht im Flurstücksfenster: <a href="https://panoramax.fr/">Panoramax</a> (offene, föderierte Straßenbilder; Gesichter und Kennzeichen macht der jeweilige Betreiber unkenntlich). Lizenz je Bild, meist <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.de">CC BY-SA 4.0</a>; Urheber und Lizenz stehen auf der verlinkten Bildseite. Das nächstgelegene Bild sucht 1Sense; das Bild selbst lädt Ihr Browser direkt vom Panoramax-Server. Wo im Umkreis von 80 m kein offenes Bild existiert, zeigt die Karte keines.</p>
+  <p>Tatsächliche Nutzung und zusammenhängende Flächen: aus den Nutzungsflächen des Liegenschaftskatasters (ALKIS) der Länder abgeleitet [Daten bearbeitet] – je Flurstück die überwiegende Nutzung nach Fläche, ein zweiter Anteil ab 20 % und die Parkplatzfläche. „Zusammenhängend“ fasst angrenzende Flurstücke derselben Nutzungsgruppe zusammen; angrenzend heißt nicht derselbe Eigentümer. Das ist die heutige Nutzung laut Kataster, kein Planungsrecht. Quellenvermerke wie oben je Land.</p>
   <p>Postleitzahlgebiete (Suche und Umkreissuche): © OpenStreetMap-Mitwirkende (ODbL), Postfach- und Großkunden-PLZ als Punkt aus <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0); Ortsnamen aus VG250 (© GeoBasis-DE / BKG, dl-de/by-2.0).</p>
 </main>
 </body>
