@@ -124,6 +124,19 @@ describe("get_zoning", () => {
   });
 });
 
+describe("safeLink", () => {
+  it("keeps http(s) URLs and drops free text and script URLs", async () => {
+    const { safeLink } = await import("../src/lib/zoning.js");
+    expect(safeLink("https://example.org/plan.pdf")).toBe("https://example.org/plan.pdf");
+    expect(safeLink("http://example.org/a b")).toBeNull();
+    expect(safeLink("Nicht vorhanden")).toBeNull();
+    expect(safeLink("www.much.de")).toBeNull();
+    expect(safeLink("javascript:alert(1)")).toBeNull();
+    expect(safeLink('https://x.org/"><script>')).toBeNull();
+    expect(safeLink(null)).toBeNull();
+  });
+});
+
 describe("map parcel API zoning section", () => {
   function apiRequest(id: string, ip = `198.51.100.${ipCounter++}`): Request {
     return new Request(

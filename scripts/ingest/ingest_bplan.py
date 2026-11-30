@@ -25,6 +25,7 @@ import argparse
 import hashlib
 import json
 import re
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 
@@ -104,8 +105,10 @@ class Out:
     def __init__(self, land: str, out: Path):
         self.land = land
         self.out = out
+        # 50 rows/statement: plan rows carry long document URLs, and D1 rejects
+        # statements over 100 KB (SQLITE_TOOBIG) — 200 rows overflowed for ST.
         self.plans = SqlChunkWriter(out / f"sql-bplan-{land}", "bplan_plans",
-                                    "bplan_plans", PLAN_COLUMNS)
+                                    "bplan_plans", PLAN_COLUMNS, rows_per_stmt=50)
         self.zones = SqlChunkWriter(out / f"sql-bplan-{land}", "bplan_zones",
                                     "bplan_zones", ZONE_COLUMNS)
         self.tiles = NdjsonWriter(out / "tiles" / f"bplan_{land}.ndjson")
@@ -517,6 +520,37 @@ def parse_bracket(text: str | None, key: str) -> str | None:
     return None
 
 
+# Preferred document kinds for the plan link, most authoritative first.
+DOC_PREFERENCE = ["rechtsplan", "satzung", "planzeichnung", "scan", "plan"]
+
+
+def syn_doc_link(text: str | None) -> str | None:
+    """XPlanSyn flattens externeReferenz to '[url | Typ][url | Typ]…'. Picks
+    the legally binding plan document where one is typed, else the first PDF,
+    else the first URL. Never builds a URL — only returns what is published."""
+    if not text:
+        return None
+    entries = []
+    for chunk in str(text).split("]"):
+        chunk = chunk.lstrip("[").strip()
+        if not chunk:
+            continue
+        url, _, kind = chunk.partition("|")
+        url = url.strip()
+        if url.startswith("http"):
+            entries.append((url, kind.strip().lower()))
+    if not entries:
+        return None
+    for pref in DOC_PREFERENCE:
+        for url, kind in entries:
+            if kind.startswith(pref):
+                return url
+    for url, _ in entries:
+        if url.lower().endswith(".pdf"):
+            return url
+    return entries[0][0]
+
+
 def iter_gml_features(pattern: str, tags: set[str]):
     """Streams features with the given local names from GML pages."""
     import glob
@@ -541,7 +575,8 @@ NOT_BINDING = {
 }
 
 
-def run_xplansyn(out: Out, src: str, srs_epsg: int = 25832) -> None:
+def run_xplansyn(out: Out, src: str, srs_epsg: int = 25832,
+                 link_for_name=None) -> None:
     """xPlanBox XPlanSynWFS Länder (HH, SH, HB, ST): BP_Plan +
     BP_BaugebietsTeilFlaeche joined via xplanMgrPlanId. Only zones with
     rechtscharakter 'Festsetzung' (or none stated) are kept."""
@@ -590,11 +625,14 @@ def run_xplansyn(out: Out, src: str, srs_epsg: int = 25832) -> None:
         status = own_text(el, {"rechtsstandWert"}) or \
             RECHTSSTAND_BP.get(own_text(el, {"rechtsstand"}) or "")
         zones = zones_by_plan.pop(mgr, []) if mgr else []
+        link = syn_doc_link(own_text(el, {"externeReferenz"}))
+        if link is None and link_for_name and name:
+            link = link_for_name(name)
         plan_id = out.add_plan(
             own_text(el, {"gmlId"}) or name or f"p{out.plan_count}",
             to4326(geom), name=name, municipality=muni, plan_type="BP",
             status=status, stichtag=own_text(el, {"inkrafttretensDatum"}),
-            level="content" if zones else "boundary", link=None, source=src,
+            level="content" if zones else "boundary", link=link, source=src,
         )
         if plan_id:
             for z in zones:
@@ -608,8 +646,15 @@ def run_xplansyn(out: Out, src: str, srs_epsg: int = 25832) -> None:
 
 
 def run_hh(out: Out) -> None:
-    run_xplansyn(out, "XPlanungsdaten Hamburg, Freie und Hansestadt Hamburg, "
-                      "BSW (dl-de/by-2.0)")
+    """Hamburg's XPlanSyn carries no externeReferenz; the plan PDF comes from
+    the city's own 'bplaene' dataset (`planrecht` per plan name), so every
+    link is one Hamburg publishes — none is constructed here."""
+    path = Path("downloads/bplan_02/bplaene_links.json")
+    links = json.load(open(path, encoding="utf-8")) if path.exists() else {}
+    run_xplansyn(
+        out, "XPlanungsdaten Hamburg, Freie und Hansestadt Hamburg, BSW (dl-de/by-2.0)",
+        link_for_name=links.get,
+    )
 
 
 def run_sh(out: Out) -> None:
@@ -640,7 +685,10 @@ def run_nrw(out: Out) -> None:
     for _, r in gdf.iterrows():
         get = lambda k: (None if str(r.get(k)) in none else str(r.get(k)))  # noqa: E731
         datum = get("datum")
-        link = get("scanurl") or get("texturl") or get("sonsturl")
+        # Municipalities put free text in the URL fields too ("Nicht
+        # vorhanden", "0", bare hostnames): only real http(s) URLs count.
+        link = next((u for u in (get("scanurl"), get("texturl"), get("sonsturl"))
+                     if u and re.match(r"https?://\S+$", u.strip())), None)
         out.add_plan(
             get("planid") or f"p{out.plan_count}",
             r.geometry,

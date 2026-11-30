@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Second pass after the rechtscharakter fix: load the corrected content Länder
-# (out-fix/) into onesense-zoning, upload their geometries, and replace the
-# bplan_v1 tileset. INSERT OR REPLACE + deterministic ids make this a clean
+# Second pass for the content Länder (out-fix/): corrected Festsetzung filter
+# and document links. INSERT OR REPLACE + deterministic ids make this a clean
 # superset of the first pass (plans flip boundary -> content, zones are added).
+#   load_bplan_fix.sh            # D1 + R2 geometries + tileset
+#   load_bplan_fix.sh --d1-only  # D1 rows only (geometry unchanged)
 set -euo pipefail
 cd "$(dirname "$0")"
 for L in 01 02 04 15; do
   echo "== loading fix $L"
   DB_NAME=onesense-zoning ./load_d1.sh remote "out-fix/sql-bplan-$L"
 done
+if [ "${1:-}" = "--d1-only" ]; then
+  echo "fix pass done (D1 only)"
+  exit 0
+fi
 set -a
 source /Users/benjamin/1sense/1sense-mcp/scripts/ingest/.r2.env
 set +a

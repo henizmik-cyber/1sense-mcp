@@ -769,34 +769,50 @@ a { color: inherit; }
       });
 
       // B-Plan Geltungsbereiche: solid steel-blue line where the content is
-      // vectorized, dashed where only the boundary is open. Off by default.
+      // vectorized, dashed where only the boundary is open. Off by default;
+      // created with the chip's current state so a click before map load
+      // is not lost.
       if (ZONING) {
+      var bplanVis = state.bplan ? "visible" : "none";
       map.addLayer({
         id: "bplan-fill",
         type: "fill",
         source: "bplan",
         "source-layer": "bplan",
         minzoom: 10,
-        layout: { visibility: "none" },
+        layout: { visibility: bplanVis },
         paint: {
           "fill-color": "#3e5c76",
           "fill-opacity": ["case", ["==", ["get", "lv"], "content"], 0.10, 0.05]
         }
       });
+      // Two outline layers: MapLibre does not accept a data-driven
+      // line-dasharray (and a throwing addLayer would abort every layer
+      // added after it), so content vs boundary is split by filter.
+      var bplanLinePaint = {
+        "line-color": "#3e5c76",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 16, 1.6],
+        "line-opacity": 0.65
+      };
       map.addLayer({
         id: "bplan-line",
         type: "line",
         source: "bplan",
         "source-layer": "bplan",
         minzoom: 10,
-        layout: { visibility: "none" },
-        paint: {
-          "line-color": "#3e5c76",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 16, 1.6],
-          "line-opacity": 0.65,
-          "line-dasharray": ["case", ["==", ["get", "lv"], "content"],
-                             ["literal", [1, 0]], ["literal", [2.2, 1.6]]]
-        }
+        filter: ["==", ["get", "lv"], "content"],
+        layout: { visibility: bplanVis },
+        paint: bplanLinePaint
+      });
+      map.addLayer({
+        id: "bplan-line-boundary",
+        type: "line",
+        source: "bplan",
+        "source-layer": "bplan",
+        minzoom: 10,
+        filter: ["!=", ["get", "lv"], "content"],
+        layout: { visibility: bplanVis },
+        paint: Object.assign({ "line-dasharray": [2.2, 1.6] }, bplanLinePaint)
       });
       map.addLayer({
         id: "bplan-label",
@@ -805,7 +821,7 @@ a { color: inherit; }
         "source-layer": "bplan",
         minzoom: 14,
         layout: {
-          visibility: "none",
+          visibility: bplanVis,
           "text-field": ["get", "name"],
           "text-font": ["Noto Sans Regular"],
           "text-size": 11,
@@ -1082,7 +1098,7 @@ a { color: inherit; }
     chipBplan.addEventListener("click", function () {
       state.bplan = !state.bplan;
       chipBplan.classList.toggle("active", state.bplan);
-      ["bplan-fill", "bplan-line", "bplan-label"].forEach(function (id) {
+      ["bplan-fill", "bplan-line", "bplan-line-boundary", "bplan-label"].forEach(function (id) {
         if (map.getLayer(id)) {
           map.setLayoutProperty(id, "visibility", state.bplan ? "visible" : "none");
         }
@@ -1491,8 +1507,8 @@ a { color: inherit; }
           out += factRow("Inhalt", "nicht offen digitalisiert");
         }
         out += "</dl>";
-        if (plan.link) {
-          out += '<div class="panel-note" style="margin-top:2px"><a href="' + esc(plan.link) +
+        if (plan.link && /^https?:\\/\\//i.test(plan.link)) {
+          out += '<div class="panel-note" style="margin-top:2px"><a href="' + esc(plan.link).replace(/"/g, "&quot;") +
             '" target="_blank" rel="noopener">Plan ansehen</a>' +
             (plan.source ? " · " + esc(plan.source) : "") + "</div>";
         } else if (plan.source) {

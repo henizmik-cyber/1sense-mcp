@@ -14,6 +14,7 @@ import argparse
 import json
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -152,7 +153,31 @@ def dl_xplansyn(base: str):
 
 # Sachsen-Anhalt: dl-de/zero-2.0; HH: dl-de/by-2.0; SH: dl-de/by-2.0; HB: CC-BY.
 dl_st = dl_xplansyn("https://xplan2.geodatenportal.sachsen-anhalt.de/xplansyn-wfs/services/xplansynwfs")
-dl_hh = dl_xplansyn("https://hh.xplan.diplanung.de/xplansyn-wfs/services/xplansynwfs")
+_dl_hh_wfs = dl_xplansyn("https://hh.xplan.diplanung.de/xplansyn-wfs/services/xplansynwfs")
+
+def dl_hh(out: Path, resume: bool) -> None:
+    """Hamburg: XPlanSynWFS (dl-de/by-2.0) for plans + Festsetzungen, plus the
+    city's outline dataset (OGC API 'bplaene', same license), whose
+    `planrecht` field is the published PDF URL of each plan — the XPlanSyn
+    carries no document links. Joined on plan name at ingest."""
+    _dl_hh_wfs(out, resume)
+    path = out / "bplaene_links.json"
+    if resume and path.exists():
+        print("  HH plan links present")
+        return
+    url = ("https://api.hamburg.de/datasets/v1/bplaene/collections/"
+           "hh_hh_festgestellt/items?f=json&limit=1000")
+    links: dict[str, str] = {}
+    while url:
+        doc = json.loads(fetch(url))
+        for f in doc.get("features", []):
+            p = f.get("properties") or {}
+            if p.get("geltendes_planrecht") and p.get("planrecht"):
+                links[p["geltendes_planrecht"]] = p["planrecht"]
+        url = next((l["href"] for l in doc.get("links", []) if l.get("rel") == "next"), None)
+        time.sleep(1)
+    path.write_text(json.dumps(links, ensure_ascii=False))
+    print(f"  HH plan links: {len(links)}")
 dl_sh = dl_xplansyn("https://sh.xplanungsplattform.de/xplansyn-wfs/services/xplansynwfs")
 dl_hb = dl_xplansyn("https://hb.xplanungsplattform.de/xplansyn-wfs/services/xplansynwfs")
 

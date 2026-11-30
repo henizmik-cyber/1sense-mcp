@@ -143,6 +143,13 @@ export const BOUNDARY_CONTENT_NOTE =
 export const DERIVED_SIGNAL_NOTE =
   "Derived signal only: inside_bplan says whether the point lies in a loaded B-Plan Geltungsbereich (§30 BauGB area). false does NOT mean Außenbereich — the plan may simply not be in the open data, and §34/§35 BauGB status is not derivable from this dataset.";
 
+/** Only absolute http(s) URLs leave this module. Upstream URL fields carry
+ * free text ("Nicht vorhanden") and are third-party input; the map panel
+ * renders the link as an href, so anything else (javascript: …) is dropped. */
+export function safeLink(link: string | null): string | null {
+  return link && /^https?:\/\/[^\s"'<>]+$/i.test(link.trim()) ? link.trim() : null;
+}
+
 /** Max distinct R2 geometry files tested per lookup (same guard as BRW). */
 const MAX_GEOMETRY_FETCHES = 25;
 
@@ -199,7 +206,7 @@ export async function zoningAtPoint(
       status: p.status,
       stichtag: p.stichtag,
       level: p.level,
-      link: p.link,
+      link: safeLink(p.link),
       source: p.source,
       ...(p.level === "boundary" ? { content_note: BOUNDARY_CONTENT_NOTE } : {}),
     });
