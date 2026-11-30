@@ -125,7 +125,14 @@ export async function filterByActualUse<T extends { id: string; area_m2?: number
   const kept = rows.filter((r) => {
     const f = files.get(r.id.slice(0, 6));
     if (!f) { missing.add(r.id.slice(0, 2)); return false; }
-    return matchesActualUse(f[r.id], r.area_m2 ?? null, uses, minSiteM2);
+    const e = f[r.id];
+    if (!matchesActualUse(e, r.area_m2 ?? null, uses, minSiteM2)) return false;
+    // Carry the looked-up use into the result (D1 columns are not loaded yet).
+    const row = r as unknown as Record<string, unknown>;
+    row.actual_use ??= e![0];
+    row.actual_use2 ??= e![1] || null;
+    row.site_area_m2 ??= e![2] || null;
+    return true;
   });
   return { rows: kept, missingLands: [...missing].sort() };
 }
