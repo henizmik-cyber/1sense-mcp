@@ -4,15 +4,17 @@
  *   GET  /map/api/saved                    -> { searches: [...], parcels: [...] }
  *   POST /map/api/saved/search  {set_id, name?}   DELETE ?set_id=
  *   POST /map/api/saved/parcel  {parcel_id, note?} DELETE ?parcel_id=
+ *   POST /map/api/saved/filter  {name, state}      DELETE ?id=
  * Rows hold the Clerk user id plus what the user saved; nothing else.
  */
 import { deleteClerkUser, userIdFrom } from "./lib/auth.js";
 import { billingConfigured } from "./billing.js";
-import { RESULT_SET_ID, RESULT_SET_TTL_DAYS } from "./lib/result-sets.js";
+import { RESULT_SET_ID, RESULT_SET_TTL_DAYS, newResultSetId } from "./lib/result-sets.js";
 import { parseParcelId } from "./lib/parcel-id.js";
 
 const KEEP_UNTIL = 4102444800; // 2100-01-01: a saved search's result set does not expire
 export const MAX_SAVED = 500;
+export const MAX_FILTERS = 50;
 
 function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
@@ -46,6 +48,7 @@ export async function handleAccountApi(request: Request, env: Env, path: string)
     await env.DB.batch([
       env.DB.prepare("DELETE FROM saved_searches WHERE user_id = ?").bind(userId),
       env.DB.prepare("DELETE FROM saved_parcels WHERE user_id = ?").bind(userId),
+      env.DB.prepare("DELETE FROM saved_filters WHERE user_id = ?").bind(userId),
       env.DB.prepare("DELETE FROM subscriptions WHERE user_id = ?").bind(userId),
     ]);
     try {
@@ -64,7 +67,7 @@ export async function handleAccountApi(request: Request, env: Env, path: string)
   const now = Math.floor(Date.now() / 1000);
 
   if (path === "/map/api/saved" && request.method === "GET") {
-    const [s, p] = await env.DB.batch([
+    const [s, p, f] = await env.DB.batch([
       env.DB.prepare(
         `SELECT s.set_id, s.name, s.created_at, r.summary, r.rows FROM saved_searches s
          LEFT JOIN result_sets r ON r.id = s.set_id WHERE s.user_id = ? ORDER BY s.created_at DESC LIMIT ${MAX_SAVED}`,
@@ -72,11 +75,16 @@ export async function handleAccountApi(request: Request, env: Env, path: string)
       env.DB.prepare(
         `SELECT parcel_id, note, created_at FROM saved_parcels WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_SAVED}`,
       ).bind(userId),
+      env.DB.prepare(
+        `SELECT id, name, state, created_at FROM saved_filters WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_FILTERS}`,
+      ).bind(userId),
     ]);
+    const filters = (f.results as { id: string; name: string; state: string; created_at: number }[])
+      .map((r) => ({ id: r.id, name: r.name, created_at: r.created_at, state: JSON.parse(r.state) }));
     const searches = (s.results as { set_id: string; name: string | null; created_at: number; summary: string | null; rows: string | null }[])
       .map((r) => ({ set_id: r.set_id, name: r.name, created_at: r.created_at, summary: r.summary,
         count: r.rows ? (JSON.parse(r.rows) as unknown[]).length : 0 }));
-    return json({ ok: true, searches, parcels: p.results });
+    return json({ ok: true, searches, parcels: p.results, filters });
   }
 
   if (path === "/map/api/saved/search") {
@@ -104,6 +112,28 @@ export async function handleAccountApi(request: Request, env: Env, path: string)
       await env.DB.prepare(
         "UPDATE result_sets SET expires_at = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM saved_searches WHERE set_id = ?)",
       ).bind(now + RESULT_SET_TTL_DAYS * 86400, setId, setId).run();
+      return json({ ok: true });
+    }
+  }
+
+  if (path === "/map/api/saved/filter") {
+    if (request.method === "POST") {
+      const b = await request.json<{ name?: string; state?: unknown }>().catch(() => ({} as { name?: string; state?: unknown }));
+      const name = typeof b.name === "string" ? b.name.trim().slice(0, 80) : "";
+      const state = JSON.stringify(b.state ?? null);
+      if (!name || !b.state || typeof b.state !== "object" || state.length > 4000) {
+        return fail(400, "bad_request", "Name und Filter fehlen oder sind zu groß.");
+      }
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM saved_filters WHERE user_id = ?").bind(userId).first<{ n: number }>();
+      if ((count?.n ?? 0) >= MAX_FILTERS) return fail(409, "limit", `Höchstens ${MAX_FILTERS} gespeicherte Filter.`);
+      const id = newResultSetId();
+      await env.DB.prepare("INSERT INTO saved_filters (user_id, id, name, state, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(userId, id, name, state, now).run();
+      return json({ ok: true, id });
+    }
+    if (request.method === "DELETE") {
+      const id = new URL(request.url).searchParams.get("id") ?? "";
+      await env.DB.prepare("DELETE FROM saved_filters WHERE user_id = ? AND id = ?").bind(userId, id).run();
       return json({ ok: true });
     }
   }

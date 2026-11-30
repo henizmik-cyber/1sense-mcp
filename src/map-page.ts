@@ -134,7 +134,7 @@ body.rs-mode .panel-close { display: none; }
 .rl-proto button { font: inherit; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: #fff; cursor: pointer; }
 .rl-proto button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
 @media (max-width: 1000px) {
-  .rl-a, .rl-b, .rl-c { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 42vh; border-radius: 14px 14px 0 0; }
+  .rl-a, .rl-b, .rl-c { left: 56px; right: 0; top: auto; bottom: 0; width: auto; max-height: 42vh; border-radius: 14px 14px 0 0; }
   .rl-a.min { max-height: 120px; }
   .rl-b .rl-row { flex-basis: 200px; }
   .rl-b.open, .rl-a, .rl-c { max-height: 70vh; }
@@ -150,8 +150,43 @@ body.rs-mode .panel-close { display: none; }
 .rs-chip[hidden] { display: none; }
 .rs-chip .rs-n { font-weight: 500; white-space: nowrap; color: var(--accent); }
 .rs-chip .rs-q { color: rgba(31,35,34,0.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.acct { display: flex; gap: 6px; align-items: center; margin-top: 7px; }
-.acct[hidden] { display: none; }
+/* Left rail: one place for search, filter, saved items, layers and the account. */
+.rail { position: fixed; left: 0; top: 0; bottom: 0; width: 56px; z-index: 20; background: var(--paper);
+  border-right: 1px solid rgba(31,35,34,0.08); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; }
+.rail-logo { font: 700 15px var(--font-text); color: var(--accent); text-decoration: none; margin: 2px 0 10px; letter-spacing: -0.02em; }
+.rail-btn { width: 48px; padding: 6px 0 5px; border: 0; border-radius: 8px; background: none; color: rgba(31,35,34,0.72);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; text-decoration: none; font: 500 10px var(--font-small); }
+.rail-btn:hover { background: var(--sand-100); color: var(--ink); }
+.rail-btn.on { color: var(--accent); background: rgba(192,91,46,0.09); }
+.rail-btn[hidden] { display: none; }
+.rail-gap { flex: 1; }
+.brand, .card.controls { left: 70px; }
+.brand[hidden] { display: none; }
+/* Layer controls: shown on desktop, folded on phones; the rail's Ebenen flips that. */
+body.layers-toggled .card.controls { display: none; }
+.card.filters, .card.side-pane { left: 334px; }
+.sv { left: 70px; }
+.acct-btn.primary { background: var(--accent); color: #fff; }
+.acct-who { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; font-size: 13px; color: rgba(31,35,34,0.75); overflow: hidden; }
+.acct-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.saved .s-note { margin-top: 14px; font-size: 11.5px; color: rgba(31,35,34,0.55); }
+.saved .s-note a { color: inherit; }
+.f-saved { margin: 4px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.f-saved[hidden] { display: none; }
+.f-save-row { display: flex; gap: 6px; }
+.f-save-row input { flex: 1; min-width: 0; font: 13px var(--font-small); border: 1px solid var(--rule); border-radius: 7px; padding: 5px 8px; }
+@media (max-width: 719px) {
+  .rail { top: auto; right: 0; width: auto; height: 56px; flex-direction: row; justify-content: space-around; padding: 0 4px;
+    border-right: 0; border-top: 1px solid rgba(31,35,34,0.08); }
+  .rail-logo, .rail-gap { display: none; }
+  .rail-btn { width: auto; flex: 1; }
+  .brand { left: 14px; }
+  .card.controls { left: 14px; bottom: 70px; display: none; }
+  body.layers-toggled .card.controls { display: flex; }
+  .legend { bottom: 70px; }
+  .card.side-pane, .card.filters { left: 0; right: 0; top: auto; bottom: 56px; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
+  .sv { left: 0; }
+}
 .acct-btn { font: 500 12.5px var(--font-small); color: var(--ink); background: var(--sand-100); border: 0;
   border-radius: 7px; padding: 5px 10px; cursor: pointer; }
 .acct-btn[hidden] { display: none; }
@@ -365,7 +400,7 @@ body.rs-mode .panel-close { display: none; }
 .f-note { font-size: 11px; color: rgba(31,35,34,0.5); margin-top: 8px; line-height: 1.4; }
 .chip.has-filter { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 719px) {
-  .filters { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
+  .filters { left: 0; right: 0; top: auto; bottom: 56px; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
 }
 
 .street-pano { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; margin-top: 4px; background-color: var(--sand-100); background-size: 400% auto; background-repeat: repeat-x; }
@@ -442,16 +477,31 @@ body.rs-mode .panel-close { display: none; }
 /* Embed mode (?embed=1): the map inside a chat (MCP Apps view on
    1sensedata.com). No site chrome; the chat view supplies header, link out
    and credits. From 560 px the results sidebar stays a sidebar. */
-body.embed .brand, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX { display: none !important; }
+body.embed .brand, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX, body.embed .rail { display: none !important; }
 body.embed-wide .rl-a { left: auto; right: 10px; top: 10px; bottom: 10px; width: 300px; max-height: none; border-radius: 10px; }
 body.embed-wide .panel { top: 10px; right: 10px; left: auto; bottom: auto; width: 280px; max-height: calc(100% - 20px);
   border: 1px solid rgba(31, 35, 34, 0.08); border-radius: 10px; padding: 14px 16px 16px; }
 body.embed-wide .panel::before { display: none; }
 body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
+/* Phones: the rail is a bottom tab bar, sheets sit above it. */
+@media (max-width: 719px) {
+  .rl-a, .rl-b, .rl-c { left: 0; bottom: 56px; }
+  body.has-rl .controls { display: none; }
+}
 </style>
 </head>
 <body>
 <div id="map"></div>
+<nav class="rail" id="rail" aria-label="Seitenleiste">
+  <a class="rail-logo" href="https://1sensedata.com/" title="1Sense">1S</a>
+  <button class="rail-btn on" type="button" data-pane="search" title="Suche"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><span>Suche</span></button>
+  <button class="rail-btn" type="button" data-pane="filter" title="Filter"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"></path></svg><span>Filter</span></button>
+  <button class="rail-btn" type="button" data-pane="saved" title="Gemerkte Flurstücke, Suchen und Filter"${pk ? "" : " hidden"}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"></path></svg><span>Gemerkt</span></button>
+  <button class="rail-btn on" type="button" data-pane="layers" title="Kartenebenen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"></path><path d="m3 13 9 5 9-5"></path></svg><span>Ebenen</span></button>
+  <div class="rail-gap"></div>
+  <button class="rail-btn" type="button" data-pane="account" title="Konto"${pk ? "" : " hidden"}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg><span>Konto</span></button>
+  <a class="rail-btn" href="/map/quellen" title="Quellen &amp; Lizenzen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.5"></path></svg><span>Quellen</span></a>
+</nav>
 
 <header class="card brand">
   <a class="wordmark" href="https://1sensedata.com/">1Sense</a>
@@ -469,11 +519,6 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       placeholder="In Worten suchen: z. B. Parkplätze ab 1 ha in Köln" aria-label="Suche in Worten">
     <button id="askBtn" type="submit">Suchen</button>
   </form>
-  <div class="acct" id="acct" hidden>
-    <button class="acct-btn" id="acctSignIn" type="button">Anmelden</button>
-    <button class="acct-btn" id="acctSaved" type="button" hidden>Gespeichert</button>
-    <div id="acctUser"></div>
-  </div>
   <div class="radius" id="radiusBar" hidden>
     <div class="r-head"><span id="radiusLabel">Umkreissuche</span><button class="r-x" id="radiusClear" type="button" aria-label="Umkreis entfernen">×</button></div>
     <div class="r-slider">
@@ -527,14 +572,32 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<aside class="card saved" id="savedPanel" hidden aria-label="Gespeichert">
+<aside class="card saved side-pane" id="savedPanel" hidden aria-label="Gemerkt">
   <button class="panel-close" id="savedClose" type="button" aria-label="Schließen">×</button>
-  <h3>Gespeichert</h3>
-  <h4>Suchen</h4><ul id="savedSearches"></ul>
-  <h4>Flurstücke</h4><ul id="savedParcels"></ul>
-  <div id="billingBox" hidden><h4>Abo</h4><p class="s-empty" id="billingText"></p>
-    <button class="acct-btn" id="billingBtn" type="button"></button></div>
-  <button class="s-del" id="acctDelete" type="button">Konto und gespeicherte Daten löschen</button>
+  <h3>Gemerkt</h3>
+  <div id="savedOut"><p class="s-empty">Mit einem kostenlosen Konto merken Sie sich Flurstücke, Suchen und Filter.</p>
+    <button class="acct-btn primary" id="savedSignIn" type="button">Anmelden</button></div>
+  <div id="savedIn" hidden>
+    <h4>Flurstücke</h4><ul id="savedParcels"></ul>
+    <h4>Suchen</h4><ul id="savedSearches"></ul>
+    <h4>Filter</h4><ul id="savedFilters"></ul>
+  </div>
+</aside>
+<aside class="card saved side-pane" id="accountPanel" hidden aria-label="Konto">
+  <button class="panel-close" id="accountClose" type="button" aria-label="Schließen">×</button>
+  <h3>Konto</h3>
+  <div id="acctOut"><p class="s-empty">Ein kostenloses Konto merkt sich Flurstücke, Suchen und Filter und erlaubt 30 statt 5 Suchen in Worten pro Tag.</p>
+    <button class="acct-btn primary" id="acctSignIn" type="button">Anmelden</button></div>
+  <div id="acctIn" hidden>
+    <div class="acct-who"><div id="acctUser"></div><span id="acctEmail"></span></div>
+    <div id="billingBox" hidden><h4>Abo</h4><p class="s-empty" id="billingText"></p>
+      <button class="acct-btn primary" id="billingBtn" type="button"></button></div>
+    <h4>Verwalten</h4>
+    <div class="acct-actions"><button class="acct-btn" id="acctProfile" type="button">Anmeldung &amp; Sicherheit</button>
+      <button class="acct-btn" id="acctSignOut" type="button">Abmelden</button></div>
+    <button class="s-del" id="acctDelete" type="button">Konto und gespeicherte Daten löschen</button>
+  </div>
+  <p class="s-note">Eigentümerdaten sind nicht Teil des Kontos, sondern des <a href="https://1sensedata.com/access">Early Access</a>.</p>
 </aside>
 <div class="card rs-chip" id="rsChip" hidden role="status">
   <span class="rs-n" id="rsN"></span><span class="rs-q" id="rsQ"></span>
@@ -574,6 +637,10 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <button class="panel-close" id="filtersClose" type="button" aria-label="Schließen">×</button>
   <h3>Filter</h3>
   <div class="sub">Markiert passende Flurstücke im Kartenausschnitt (ab Zoom 13).</div>
+  <div class="f-saved" id="fSavedBar"${pk ? "" : " hidden"}>
+    <select class="f-sort" id="fSavedSel" aria-label="Gespeicherte Filter"><option value="">Gespeicherte Filter …</option></select>
+    <div class="f-save-row"><input id="fSaveName" maxlength="80" placeholder="Name für diesen Filter"><button class="acct-btn" id="fSaveBtn" type="button">Speichern</button></div>
+  </div>
   <div class="f-group">
     <div class="f-label">Nutzung <span title="Nutzungsart der Bodenrichtwertzone, nicht die tatsächliche Nutzung">(BRW-Zone)</span></div>
     <div class="f-chips" id="fClasses">
@@ -3267,7 +3334,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     // Accounts (Clerk). Without a publishable key nothing below shows and
     // every request stays anonymous.
     var CLERK_PK = "${pk}";
-    var acct = { saved: { searches: [], parcels: [] }, parcelIds: {} };
+    var acct = { saved: { searches: [], parcels: [], filters: [] }, parcelIds: {} };
     function signedIn() { return !!(window.Clerk && window.Clerk.isSignedIn); }
     function authHeaders() {
       if (!signedIn() || !window.Clerk.session) return Promise.resolve({});
@@ -3314,6 +3381,22 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         });
         ss.appendChild(li);
       });
+      var sf = document.getElementById("savedFilters"), sel = document.getElementById("fSavedSel");
+      var filters = acct.saved.filters || [];
+      sf.innerHTML = filters.length ? "" : '<li class="s-empty">Noch keine. Im Filter einen Namen eingeben und „Speichern“.</li>';
+      sel.innerHTML = '<option value="">' + (filters.length ? "Gespeicherte Filter …" : "Noch keine gespeicherten Filter") + "</option>";
+      filters.forEach(function (x) {
+        var o = document.createElement("option");
+        o.value = x.id; o.textContent = x.name; sel.appendChild(o);
+        var li = document.createElement("li");
+        li.innerHTML = '<a></a><button type="button" aria-label="Entfernen">×</button>';
+        li.querySelector("a").innerHTML = esc(x.name) + "<small>" + new Date(x.created_at * 1000).toLocaleDateString("de-DE") + "</small>";
+        li.querySelector("a").addEventListener("click", function () { applySnapshot(x.state); });
+        li.querySelector("button").addEventListener("click", function () {
+          acctFetch("/map/api/saved/filter?id=" + encodeURIComponent(x.id), { method: "DELETE" }).then(acctLoadSaved);
+        });
+        sf.appendChild(li);
+      });
       sp.innerHTML = acct.saved.parcels.length ? "" : '<li class="s-empty">Noch keine. Im Flurstück „Merken“ wählen.</li>';
       acct.saved.parcels.forEach(function (x) {
         var li = document.createElement("li");
@@ -3351,16 +3434,112 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     }
     function acctRender() {
       var inn = signedIn();
-      document.getElementById("acct").hidden = false;
-      document.getElementById("acctSignIn").hidden = inn;
-      document.getElementById("acctSaved").hidden = !inn;
+      ["acctIn", "savedIn"].forEach(function (id) { document.getElementById(id).hidden = !inn; });
+      ["acctOut", "savedOut"].forEach(function (id) { document.getElementById(id).hidden = inn; });
       document.getElementById("rlSave").hidden = false;
       var userEl = document.getElementById("acctUser");
-      if (inn) { if (!userEl.childNodes.length) window.Clerk.mountUserButton(userEl); acctLoadSaved(); acctBilling(); }
-      else { try { window.Clerk.unmountUserButton(userEl); } catch (e) { /* not mounted */ } userEl.innerHTML = "";
-             acct.parcelIds = {}; document.getElementById("savedPanel").hidden = true; }
+      if (inn) {
+        if (!userEl.childNodes.length) window.Clerk.mountUserButton(userEl);
+        var u = window.Clerk.user;
+        document.getElementById("acctEmail").textContent = (u && u.primaryEmailAddress && u.primaryEmailAddress.emailAddress) || "";
+        acctLoadSaved(); acctBilling();
+      } else {
+        try { window.Clerk.unmountUserButton(userEl); } catch (e) { /* not mounted */ }
+        userEl.innerHTML = ""; document.getElementById("acctEmail").textContent = "";
+        acct.parcelIds = {}; acct.saved = { searches: [], parcels: [], filters: [] }; acctRenderSaved();
+      }
       if (state.selectedId) acctPanelState(state.selectedId);
     }
+
+    // Left rail: search card and layer controls toggle on their own; filter,
+    // saved and account share the panel slot next to the search card.
+    var PANES = { filter: "filters", saved: "savedPanel", account: "accountPanel" };
+    function railMark() {
+      document.querySelectorAll(".rail-btn[data-pane]").forEach(function (b) {
+        var p = b.getAttribute("data-pane"), el = null;
+        if (p === "search") el = document.querySelector(".brand");
+        else if (p === "layers") { b.classList.toggle("on", getComputedStyle(document.querySelector(".controls")).display !== "none"); return; }
+        else el = document.getElementById(PANES[p]);
+        b.classList.toggle("on", !!el && !el.hidden);
+      });
+    }
+    function openPane(name) {
+      Object.keys(PANES).forEach(function (k) {
+        var el = document.getElementById(PANES[k]);
+        var show = k === name ? el.hidden : false;
+        if (k === "filter") {
+          if (show !== !el.hidden) chipFilter.click();  // the filter panel's own open/close (renders results)
+        } else {
+          el.hidden = !show;
+        }
+      });
+      if (name === "saved" && !document.getElementById("savedPanel").hidden) acctLoadSaved();
+      railMark();
+    }
+    document.querySelectorAll(".rail-btn[data-pane]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var p = b.getAttribute("data-pane");
+        if (p === "search") {
+          var br = document.querySelector(".brand");
+          br.hidden = !br.hidden;
+          if (!br.hidden) document.getElementById("searchInput").focus();
+          railMark();
+        } else if (p === "layers") {
+          document.body.classList.toggle("layers-toggled");
+          railMark();
+        } else {
+          openPane(p);
+        }
+      });
+    });
+    ["savedClose", "accountClose", "filtersClose"].forEach(function (id) {
+      document.getElementById(id).addEventListener("click", function () { setTimeout(railMark, 0); });
+    });
+    chipFilter.addEventListener("click", function () { setTimeout(railMark, 0); });
+    railMark();
+    window.matchMedia("(max-width: 719px)").addEventListener("change", railMark);
+
+    // Saved filters: the filter panel's state as a small object.
+    var F_INPUTS = ["fAreaMin", "fAreaMax", "fSiteMin", "fBrwMin", "fBrwMax", "fValMin", "fValMax", "fSubKm"];
+    function onKeys(o) { return Object.keys(o).filter(function (k) { return o[k]; }); }
+    function filterSnapshot() {
+      var inputs = {};
+      F_INPUTS.forEach(function (id) { var v = document.getElementById(id).value.trim(); if (v) inputs[id] = v; });
+      return { classes: onKeys(fState.classes), au: onKeys(fState.au), excl: onKeys(fState.excl), bldg: fState.bldg,
+               inputs: inputs, sort: fSort.value, kv: document.getElementById("fSubKv").value };
+    }
+    function applySnapshot(snap) {
+      fState = { classes: {}, bldg: snap.bldg || "", excl: {}, au: {} };
+      (snap.classes || []).forEach(function (k) { fState.classes[k] = true; });
+      (snap.au || []).forEach(function (k) { fState.au[k] = true; });
+      (snap.excl || []).forEach(function (k) { fState.excl[k] = true; });
+      document.querySelectorAll("#fClasses .chip").forEach(function (b) { b.classList.toggle("active", !!fState.classes[b.getAttribute("data-u")]); });
+      document.querySelectorAll("#fActual .chip").forEach(function (b) { b.classList.toggle("active", !!fState.au[b.getAttribute("data-au")]); });
+      document.querySelectorAll("#fExcl .chip").forEach(function (b) {
+        b.classList.toggle("active", b.getAttribute("data-x").split(",").every(function (x) { return fState.excl[x]; }));
+      });
+      document.querySelectorAll("#fBldg .chip").forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-b") === fState.bldg); });
+      F_INPUTS.forEach(function (id) { document.getElementById(id).value = (snap.inputs && snap.inputs[id]) || ""; });
+      if (snap.sort) fSort.value = snap.sort;
+      if (snap.kv) document.getElementById("fSubKv").value = snap.kv;
+      if (document.getElementById("filters").hidden) openPane("filter");
+      applyFilters();
+    }
+    document.getElementById("fSavedSel").addEventListener("change", function (e) {
+      var f = acct.saved.filters.filter(function (x) { return x.id === e.target.value; })[0];
+      if (f) applySnapshot(f.state);
+    });
+    document.getElementById("fSaveBtn").addEventListener("click", function () {
+      if (!signedIn()) { needSignIn(); return; }
+      var name = document.getElementById("fSaveName").value.trim();
+      if (!name) { document.getElementById("fSaveName").focus(); return; }
+      acctFetch("/map/api/saved/filter", { method: "POST", body: JSON.stringify({ name: name, state: filterSnapshot() }) })
+        .then(function (d) {
+          toast(d && d.ok ? "Filter gespeichert." : (d && d.error && d.error.message) || "Speichern nicht möglich.", !(d && d.ok));
+          if (d && d.ok) document.getElementById("fSaveName").value = "";
+          acctLoadSaved();
+        });
+    });
     // Clerk (and its cookies) loads only after "Anmelden" or on a device that
     // signed in before (a local flag set at sign-in): visitors stay cookie-free.
     var ACCT_FLAG = "1s_acct", clerkLoading = null;
@@ -3398,19 +3577,16 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     }
     if (CLERK_PK) {
       // Signed-out state without loading anything: the buttons ask for sign-in.
-      document.getElementById("acct").hidden = false;
       document.getElementById("rlSave").hidden = false;
       if (hadAccount()) loadClerk();
-      document.getElementById("acctSignIn").addEventListener("click", needSignIn);
-      document.getElementById("acctSaved").addEventListener("click", function () {
-        var sp = document.getElementById("savedPanel");
-        sp.hidden = !sp.hidden;
-        if (!sp.hidden) acctLoadSaved();
-      });
+      ["acctSignIn", "savedSignIn"].forEach(function (id) { document.getElementById(id).addEventListener("click", needSignIn); });
+      document.getElementById("acctProfile").addEventListener("click", function () { window.Clerk.openUserProfile(); });
+      document.getElementById("acctSignOut").addEventListener("click", function () { acctFlag(false); window.Clerk.signOut(); });
       var billingQ = new URL(location.href).searchParams.get("billing");
       if (billingQ === "ok") toast("Danke! Das Abo ist aktiv, sobald Stripe die Zahlung bestätigt hat.");
       if (billingQ === "cancel") toast("Bezahlung abgebrochen – es wurde nichts berechnet.");
       document.getElementById("savedClose").addEventListener("click", function () { document.getElementById("savedPanel").hidden = true; });
+      document.getElementById("accountClose").addEventListener("click", function () { document.getElementById("accountPanel").hidden = true; });
       document.getElementById("panelSave").addEventListener("click", function () {
         if (!signedIn()) { needSignIn(); return; }
         var id = state.selectedId, on = !!acct.parcelIds[id];
@@ -3426,7 +3602,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           .then(function (d) { toast(d && d.ok ? "Suche gespeichert." : (d && d.error && d.error.message) || "Speichern nicht möglich.", !(d && d.ok)); acctLoadSaved(); });
       });
       document.getElementById("acctDelete").addEventListener("click", function () {
-        if (!confirm("Konto, gespeicherte Suchen und gemerkte Flurstücke endgültig löschen? Das lässt sich nicht rückgängig machen.")) return;
+        if (!confirm("Konto, gespeicherte Suchen, Filter und gemerkte Flurstücke endgültig löschen? Das lässt sich nicht rückgängig machen.")) return;
         acctFetch("/map/api/me", { method: "DELETE" }).then(function (d) {
           if (d && d.ok) { toast("Konto gelöscht."); acctFlag(false); window.Clerk.signOut(); }
           else toast((d && d.error && d.error.message) || "Löschen nicht möglich.", true);
