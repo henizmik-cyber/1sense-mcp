@@ -59,6 +59,30 @@ const fmtSize = (m2: number | null) =>
   typeof m2 !== "number" ? "–" : m2 >= 10000 ? nf(m2 / 10000) + " ha" : Math.round(m2).toLocaleString("de-DE") + " m²";
 const fmtEur = (v: number | null) =>
   typeof v !== "number" ? "" : v >= 1e6 ? nf(v / 1e6) + " Mio. €" : Math.round(v).toLocaleString("de-DE") + " €";
+const AU: Record<string, string> = {
+  residential: "Wohnbaufläche", mixed: "Gemischte Nutzung", retail_services: "Handel und Dienstleistung",
+  industrial: "Industrie und Gewerbe", commercial: "Industrie- und Gewerbefläche", storage: "Lager / Logistik",
+  utility: "Ver- und Entsorgung", parking: "Parkplatz", square: "Platz", public: "Öffentliche Zwecke",
+  farmstead: "Hofstelle", arable: "Ackerland", grassland: "Grünland", agriculture: "Landwirtschaft",
+  garden: "Garten / Kleingarten", leisure: "Sport, Freizeit, Grünanlage", forest: "Wald / Gehölz",
+  natural: "Heide, Moor, Unland", water: "Gewässer", road: "Straße / Weg", rail: "Bahnverkehr",
+  airport: "Flugverkehr", port: "Hafen / Schiffsverkehr", cemetery: "Friedhof", extraction: "Abbau / Halde", other: "Sonstige",
+};
+
+/** Actual use and site from the parcel tile (the same attributes the website map reads). */
+function actualUseFacts(id: string): string {
+  let p: Record<string, unknown> | undefined;
+  try {
+    p = st.map?.querySourceFeatures("parcels", { sourceLayer: "parcels", filter: ["==", ["get", "id"], id] })[0]?.properties;
+  } catch { p = undefined; }
+  if (!p || !p.au) return "";
+  const au = String(p.au), a2 = p.a2 ? String(p.a2) : "";
+  let txt = (AU[au] ?? au) + (p.ap !== "" && p.ap !== undefined ? ` (${p.ap} %)` : "") + (a2 ? `, daneben ${AU[a2] ?? a2}` : "");
+  let out = fact("Tatsächliche Nutzung", esc(txt));
+  if (p.site) out += fact("Zusammenhängend", esc(`${p.sn} angrenzende Flurstücke gleicher Nutzung · ${fmtSize(Number(p.sa))} · Eigentümer meist verschieden`));
+  return out;
+}
+
 const ASSET: Record<string, string> = {
   residential: "Wohnen", mixed: "Gemischt", commercial: "Gewerbe", special: "Sondergebiet",
   public: "Gemeinbedarf", agricultural: "Landwirtschaft", forest: "Wald", other: "Sonstige",
@@ -314,6 +338,7 @@ async function openPanel(id: string) {
     fact("Bodenrichtwert", z ? esc(z.brw_eur_m2.toLocaleString("de-DE") + " €/m²" + (z.stand ? " (" + z.stand + ")" : "")) :
       d.brw_unavailable ? "nicht offen veröffentlicht" : null) +
     fact("Nutzung (BRW-Zone)", p.asset_class ? esc(ASSET[p.asset_class] ?? p.asset_class) : null) +
+    actualUseFacts(p.id ?? id) +
     fact("Bodenwert geschätzt", p.est_land_value_eur ? esc(fmtEur(p.est_land_value_eur)) : null) +
     fact("Gebäude (3D)", typeof p.bldg_count === "number" ? esc(p.bldg_count ? `${p.bldg_count} · ca. ${fmtSize(p.bldg_floor_area_m2)} Geschossfläche` : "keine") : null) +
     (sub ? fact("Umspannwerk ≥ 110 / 220 / 380 kV", esc(`${km(sub["110kv"])} · ${km(sub["220kv"])} · ${km(sub["380kv"])}`)) : "") +
