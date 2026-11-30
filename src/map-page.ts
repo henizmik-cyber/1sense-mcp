@@ -160,11 +160,23 @@ body.rs-mode .panel-close { display: none; }
 .rail-btn.on { color: var(--accent); background: rgba(192,91,46,0.09); }
 .rail-btn[hidden] { display: none; }
 .rail-gap { flex: 1; }
-.brand, .card.controls { left: 70px; }
+.card.controls { left: 70px; }
+/* One search bar, top centre: places, addresses, parcel ids and searches in words. */
+.card.brand.topbar { top: 14px; left: calc(50% + 28px); transform: translateX(-50%); width: min(600px, calc(100vw - 200px));
+  max-width: none; padding: 8px 10px; }
+.topbar .search { margin-top: 0; }
+.topbar .search input { font-size: 14.5px; padding: 9px 12px 9px 32px; }
+.topbar .search svg { top: 12px; left: 11px; }
+.s-item.s-ask .s-label { color: var(--accent); font-weight: 500; }
+.topbar.busy { box-shadow: 0 0 0 2px rgba(192,91,46,0.45), var(--shadow); }
+.topbar.busy .search svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.s-item.s-ask .s-kind { color: var(--accent); }
+.card.rs-chip { top: 74px; }
 .brand[hidden] { display: none; }
 /* Layer controls: shown on desktop, folded on phones; the rail's Ebenen flips that. */
 body.layers-toggled .card.controls { display: none; }
-.card.filters, .card.side-pane { left: 334px; }
+.card.filters, .card.side-pane { left: 70px; top: 74px; max-height: calc(100% - 160px); }
 .sv { left: 70px; }
 .acct-btn.primary { background: var(--accent); color: #fff; }
 .acct-who { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; font-size: 13px; color: rgba(31,35,34,0.75); overflow: hidden; }
@@ -180,7 +192,7 @@ body.layers-toggled .card.controls { display: none; }
     border-right: 0; border-top: 1px solid rgba(31,35,34,0.08); }
   .rail-logo, .rail-gap { display: none; }
   .rail-btn { width: auto; flex: 1; }
-  .brand { left: 14px; }
+  .card.brand.topbar { left: 14px; right: 62px; transform: none; width: auto; }
   .card.controls { left: 14px; bottom: 70px; display: none; }
   body.layers-toggled .card.controls { display: flex; }
   .legend { bottom: 70px; }
@@ -477,7 +489,7 @@ body.layers-toggled .card.controls { display: none; }
 /* Embed mode (?embed=1): the map inside a chat (MCP Apps view on
    1sensedata.com). No site chrome; the chat view supplies header, link out
    and credits. From 560 px the results sidebar stays a sidebar. */
-body.embed .brand, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX, body.embed .rail { display: none !important; }
+body.embed .brand, body.embed .topbar, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX, body.embed .rail { display: none !important; }
 body.embed-wide .rl-a { left: auto; right: 10px; top: 10px; bottom: 10px; width: 300px; max-height: none; border-radius: 10px; }
 body.embed-wide .panel { top: 10px; right: 10px; left: auto; bottom: auto; width: 280px; max-height: calc(100% - 20px);
   border: 1px solid rgba(31, 35, 34, 0.08); border-radius: 10px; padding: 14px 16px 16px; }
@@ -503,22 +515,15 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <a class="rail-btn" href="/map/quellen" title="Quellen &amp; Lizenzen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.5"></path></svg><span>Quellen</span></a>
 </nav>
 
-<header class="card brand">
-  <a class="wordmark" href="https://1sensedata.com/">1Sense</a>
-  <div class="tagline">Flurstücke &amp; Bodenrichtwerte · Deutschland</div>
+<header class="card brand topbar">
   <div class="search" role="search">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1f2322" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
     <input id="searchInput" type="search" autocomplete="off" spellcheck="false"
-      placeholder="Gemarkung, Adresse oder Flurstückskennzeichen …"
-      aria-label="Suche: Gemarkung, Gemeinde, Adresse oder Flurstückskennzeichen"
+      placeholder="Adresse, Ort, Flurstück – oder z. B. „Parkplätze ab 1 ha in Köln“"
+      aria-label="Suche: Adresse, Ort, Flurstückskennzeichen oder eine Suche in Worten"
       role="combobox" aria-expanded="false" aria-controls="searchList">
     <ul class="s-list" id="searchList" role="listbox" hidden></ul>
   </div>
-  <form class="ask" id="askForm" role="search" aria-label="Suche in Worten">
-    <input id="askInput" type="text" autocomplete="off" maxlength="300"
-      placeholder="In Worten suchen: z. B. Parkplätze ab 1 ha in Köln" aria-label="Suche in Worten">
-    <button id="askBtn" type="submit">Suchen</button>
-  </form>
   <div class="radius" id="radiusBar" hidden>
     <div class="r-head"><span id="radiusLabel">Umkreissuche</span><button class="r-x" id="radiusClear" type="button" aria-label="Umkreis entfernen">×</button></div>
     <div class="r-slider">
@@ -2854,14 +2859,15 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       while (toastsEl.children.length > 4) toastsEl.firstChild.remove();
       setTimeout(function () { el.remove(); }, warn ? 14000 : 8000);
     }
-    var askForm = document.getElementById("askForm"), askInput = document.getElementById("askInput"),
-        askBtn = document.getElementById("askBtn");
-    askForm.addEventListener("submit", function (e) {
-      e.preventDefault();
-      var q = askInput.value.trim();
-      if (q.length < 3) return;
+    // Search in words: Claude fills the search fields server-side (only when
+    // the user picks "Als Suchauftrag ausführen" or the text is clearly one).
+    var askBusy = false;
+    function askRun(q) {
+      q = (q || "").trim();
+      if (q.length < 3 || askBusy) return;
       var b = map.getBounds();
-      askBtn.disabled = true; askBtn.textContent = "Suche …";
+      askBusy = true;
+      document.querySelector(".topbar").classList.add("busy");
       authHeaders().then(function (h) {
         return fetch("/map/api/ask", {
           method: "POST", headers: Object.assign({ "content-type": "application/json" }, h),
@@ -2883,8 +2889,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           });
         })
         .catch(function () { toast("Suche nicht möglich. Bitte später erneut versuchen.", true); })
-        .then(function () { askBtn.disabled = false; askBtn.textContent = "Suchen"; });
-    });
+        .then(function () { askBusy = false; document.querySelector(".topbar").classList.remove("busy"); });
+    }
 
     // Draggable 360° preview inside the parcel panel. One at a time; it is
     // destroyed when the panel changes or closes (frees its WebGL context).
@@ -3101,6 +3107,19 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
                center: f.geometry && f.geometry.coordinates,
                bbox: e && e.length === 4 ? [e[0], e[3], e[2], e[1]] : null };
     }
+    // Which way a typed text goes, decided locally (no model call):
+    //   "sentence"  – search criteria (sizes, values, uses, "ab"/"bis" …): the
+    //                 Suchauftrag row comes first
+    //   "place"     – postcode, parcel id, or a short name: places only, with
+    //                 the Suchauftrag row last when it has several words
+    var CRITERIA = /(\\d\\s*(ha|hektar|m²|m2|qm|km|kv|€|eur|euro|mio)\\b)|\\b(ab|bis|über|unter|mind(estens)?|max(imal)?|größer|kleiner|zwischen|brw|bodenrichtwert|bodenwert|nutzung|parkpl\\w*|parkfl\\w*|gewerbe\\w*|industrie\\w*|lager\\w*|logistik|wohn\\w*|unbebaut\\w*|bebaut\\w*|leer\\w*|freifl\\w*|acker\\w*|grünland|landwirt\\w*|wald\\w*|hofstelle\\w*|flächen?|grundstück\\w*|flurstücke|zusammenhängend\\w*|areal\\w*|umspannwerk\\w*|netzanschluss|schutzgebiet\\w*|rechenzentr\\w*|solar\\w*|photovoltaik|einzelhandel|handel|büro\\w*|größte\\w*|teuerste\\w*|günstig\\w*|eigentümer\\w*|baurecht|bebauungsplan)\\b/i;
+    function queryKind(q) {
+      var t = q.trim();
+      if (/^\\d{5}(\\s+\\S+)?$/.test(t) || (t.match(/\\d/g) || []).length >= 10) return "place";
+      if (CRITERIA.test(t)) return "sentence";
+      return t.split(/\\s+/).length >= 5 ? "sentence" : "place";
+    }
+    function askItem(q) { return { kind: "ask", label: q }; }
     function runSearch() {
       var q = sInput.value.trim();
       var seq = ++sSeq;
@@ -3121,8 +3140,12 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           if (names[h.label.toLowerCase()] && h.kind !== "house" && h.kind !== "street") return false;
           return true;
         });
-        renderSuggestions(ours.concat(extra), pending > 0, q);
+        var places = ours.concat(extra), kind = queryKind(q), words = q.split(/\\s+/).length;
+        var items = kind === "sentence" ? [askItem(q)].concat(places)
+          : words >= 2 && q.length >= 6 ? places.concat([askItem(q)]) : places;
+        renderSuggestions(items, pending > 0, q);
       }
+      done();  // the Suchauftrag row (if any) shows at once; places follow
       fetch("/map/api/places?q=" + encodeURIComponent(q))
         .then(function (r) { return r.json(); })
         .then(function (d) { ours = d.results || []; })
@@ -3150,6 +3173,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         return;
       }
       var html = items.map(function (h, i) {
+        if (h.kind === "ask") {
+          return '<li class="s-item s-ask' + (i === sActive ? " active" : "") + '" role="option" data-i="' + i + '">' +
+            '<div class="s-main"><div class="s-label">Als Suchauftrag ausführen</div><div class="s-ctx">„' + esc(h.label) +
+            '“</div></div><span class="s-kind">Suche in Worten</span></li>';
+        }
         var label = h.kind === "parcel" ? formatId(h.id)
           : h.kind === "plz" ? h.label + " — " + h.context : h.label;
         var ctx = h.kind === "plz" ? "" : h.context;
@@ -3159,6 +3187,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           '<span class="s-kind">' + esc(KIND_LABEL[h.kind] || "Ort") + "</span></li>";
       }).join("");
       if (!items.length) html = '<li class="s-empty">' + (loading ? "Suche …" : "Nichts gefunden.") + "</li>";
+      else if (loading && !items.some(function (h) { return h.kind !== "ask"; })) html += '<li class="s-empty">Orte werden gesucht …</li>';
       if (items.some(function (h) { return h.osm; })) {
         html += '<li class="s-foot">Adressen: Photon · © <a href="https://www.openstreetmap.org/copyright" ' +
           'target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende</li>';
@@ -3174,6 +3203,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     function chooseSuggestion(h) {
       if (!h) return;
       closeSuggestions();
+      if (h.kind === "ask") { sInput.blur(); askRun(h.label); return; }
       sInput.value = h.kind === "parcel" ? formatId(h.id)
         : h.kind === "plz" ? h.label + " " + h.context : h.label + (h.context ? ", " + h.context : "");
       sInput.blur();
@@ -3222,6 +3252,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       } else if (e.key === "Enter") {
         e.preventDefault();
         if (sItems.length) { chooseSuggestion(sItems[Math.max(sActive, 0)]); return; }
+        // Nothing listed yet: a clear search in words runs right away.
+        if (queryKind(sInput.value) === "sentence") { clearTimeout(sTimer); closeSuggestions(); sInput.blur(); askRun(sInput.value); return; }
         clearTimeout(sTimer);
         runSearch();
       } else if (e.key === "Escape") {
@@ -3235,7 +3267,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       e.preventDefault(); // keep focus so blur does not close the list first
       chooseSuggestion(sItems[Number(li.getAttribute("data-i"))]);
     });
-    sInput.addEventListener("blur", function () { setTimeout(closeSuggestions, 150); });
+    sInput.addEventListener("blur", function () { setTimeout(function () { closeSuggestions(); railMark(); }, 150); });
+    sInput.addEventListener("focus", function () { railMark(); });
 
     // ---- Umkreissuche: circle around the chosen place; the filter card's
     // results come from /map/api/search with center + radius_km.
@@ -3457,7 +3490,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     function railMark() {
       document.querySelectorAll(".rail-btn[data-pane]").forEach(function (b) {
         var p = b.getAttribute("data-pane"), el = null;
-        if (p === "search") el = document.querySelector(".brand");
+        if (p === "search") { b.classList.toggle("on", document.activeElement === document.getElementById("searchInput")); return; }
         else if (p === "layers") { b.classList.toggle("on", getComputedStyle(document.querySelector(".controls")).display !== "none"); return; }
         else el = document.getElementById(PANES[p]);
         b.classList.toggle("on", !!el && !el.hidden);
@@ -3480,9 +3513,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       b.addEventListener("click", function () {
         var p = b.getAttribute("data-pane");
         if (p === "search") {
-          var br = document.querySelector(".brand");
-          br.hidden = !br.hidden;
-          if (!br.hidden) document.getElementById("searchInput").focus();
+          document.getElementById("searchInput").focus();
           railMark();
         } else if (p === "layers") {
           document.body.classList.toggle("layers-toggled");
