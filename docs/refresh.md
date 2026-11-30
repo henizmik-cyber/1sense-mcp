@@ -77,6 +77,12 @@ xargs .venv/bin/python extract_gemarkungen.py slwfs -o out/gem/sl.csv < out/gem/
   `./load_d1.sh remote out/sql-brw-NN` against the main DB. Then rebuild
   `brw_vN.pmtiles` from `out/tiles/brw*.ndjson`. When the Stichtag changes,
   update it in `BRW_LANDS` (`src/lib/coverage.ts`).
+- **Bavaria land use (Tatsächliche Nutzung):** download the Komplettdatensatz
+  (`Nutzung_kreis.gpkg`, ~5.4 GB, updated monthly, CC BY 4.0) as described
+  in `build_by_landuse.py`, then run `build_by_landuse.py --version N`,
+  upload `out/tiles/landuse_by_vN.pmtiles` with `upload_tiles.py` and switch
+  the version in `src/map-page.ts`. These are land-use areas, not parcels:
+  Bavaria's parcel data stays not open.
 - **3D buildings:** run `ingest_lod2_land.py --land NN`. Then rebuild
   `buildings_vN.pmtiles` from `out/tiles/lod2*` and switch the version in
   `src/map-page.ts`.

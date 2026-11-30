@@ -304,6 +304,7 @@ a { color: inherit; }
   <div class="chips">
     <button id="chipParcels" class="chip active" type="button"><span class="dot"></span>Flurstücke</button>
     <button id="chipBrw" class="chip active" type="button"><span class="dot"></span>Bodenrichtwerte</button>
+    <button id="chipTn" class="chip active" type="button" hidden title="Tatsächliche Nutzung in Bayern (ALKIS) – Nutzungsflächen, keine Flurstücke"><span class="dot"></span>Nutzung</button>
     <button id="chip3d" class="chip" type="button"><span class="dot"></span>3D</button>
     <button id="chipGrid" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Stromnetz</button>
     <button id="chipProt" class="chip" type="button"${SITING_LIVE ? "" : " hidden"}><span class="dot"></span>Schutzgebiete</button>
@@ -312,8 +313,14 @@ a { color: inherit; }
 </div>
 
 <div class="card legend" id="legend">
-  <div class="legend-title">Bodenrichtwert (€/m²)</div>
-  <div id="legendRows"></div>
+  <div id="legendBrw">
+    <div class="legend-title">Bodenrichtwert (€/m²)</div>
+    <div id="legendRows"></div>
+  </div>
+  <div id="legendTn" hidden>
+    <div class="legend-title">Nutzung Bayern (ALKIS)</div>
+    <div id="legendTnRows"></div>
+  </div>
 </div>
 
 <aside class="card filters" id="filters" hidden aria-label="Filter">
@@ -397,7 +404,7 @@ a { color: inherit; }
   <div class="panel-kicker" id="panelKicker">Flurstück</div>
   <h2 class="panel-id" id="panelId"></h2>
   <div id="panelBody"></div>
-  <div class="locked">
+  <div class="locked" id="panelLocked">
     <div class="locked-head">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1f2322" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
       <div class="locked-title">Wem gehört dieses Grundstück?</div>
@@ -446,6 +453,33 @@ a { color: inherit; }
     row.appendChild(document.createTextNode(LEGEND_LABELS[i]));
     legendRows.appendChild(row);
   }
+  // Bavaria's actual land use (ALKIS-Tatsächliche Nutzung): land-use areas,
+  // not parcels. n indexes TN_NAMES (same order as build_by_landuse.py).
+  var TN_NAMES = [
+    "Wohnbaufläche", "Fläche gemischter Nutzung", "Industrie- und Gewerbefläche",
+    "Fläche besonderer funktionaler Prägung", "Sport-, Freizeit- und Erholungsfläche",
+    "Friedhof", "Halde", "Bergbaubetrieb", "Tagebau, Grube, Steinbruch",
+    "Straßenverkehr", "Weg", "Platz", "Bahnverkehr", "Flugverkehr", "Schiffsverkehr",
+    "Landwirtschaft", "Wald", "Gehölz", "Heide", "Moor", "Sumpf",
+    "Unland/Vegetationslose Fläche", "Fließgewässer", "Hafenbecken", "Stehendes Gewässer"
+  ];
+  var TN_GROUPS = [
+    ["w", "#e3a58e", "Wohnen"], ["m", "#dfbf8f", "Gemischt"], ["g", "#b7a6c9", "Gewerbe, Abbau"],
+    ["p", "#d6c27e", "Öffentlich geprägt"], ["e", "#b9d39d", "Freizeit, Friedhof"],
+    ["v", "#cfcac4", "Verkehr"], ["a", "#eee4b5", "Landwirtschaft"], ["f", "#93b984", "Wald, Gehölz"],
+    ["n", "#c3d1ad", "Heide, Moor, Unland"], ["h", "#9cc2df", "Gewässer"]
+  ];
+  var legendTnRows = document.getElementById("legendTnRows");
+  TN_GROUPS.forEach(function (t) {
+    var row = document.createElement("div");
+    row.className = "legend-row";
+    var sw = document.createElement("span");
+    sw.className = "legend-swatch";
+    sw.style.background = t[1];
+    row.appendChild(sw);
+    row.appendChild(document.createTextNode(t[2]));
+    legendTnRows.appendChild(row);
+  });
 
   // ---- Color helpers: recolor the Liberty basemap to the sand palette ----
   function parseColor(str) {
@@ -579,7 +613,7 @@ a { color: inherit; }
   maplibregl.addProtocol("pmtiles", protocol.tile);
 
   var PARCEL_MINZOOM = 13;
-  var state = { view: "karte", parcels: true, brw: true, b3d: false, selectedId: null, radius: null };
+  var state = { view: "karte", parcels: true, brw: true, tn: true, b3d: false, selectedId: null, radius: null };
 
   fetch("https://tiles.openfreemap.org/styles/liberty")
     .then(function (r) { return r.json(); })
@@ -710,7 +744,18 @@ a { color: inherit; }
         tiles: ["https://geoservices.bayern.de/od/wms/alkis/v1/parzellarkarte?" + WMS +
                 "&LAYERS=by_alkis_parzellarkarte_umr_schwarz"],
         tileSize: 256, bounds: [8.966, 47.26, 13.85, 50.574], minzoom: 15, maxzoom: 19,
-        attribution: "Flurkarte Bayern (Bild): © Bayerische Vermessungsverwaltung, CC BY 4.0"
+        attribution: 'Parzellarkarte Bayern (Bild, zur Maßentnahme nur bedingt geeignet): Bayerische Vermessungsverwaltung – ' +
+                     '<a href="https://www.geodaten.bayern.de">www.geodaten.bayern.de</a>, ' +
+                     '<a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>'
+      });
+      // Bavaria's actual land use (ALKIS-TN, vector), clipped to Bavaria by
+      // the data itself. Land-use areas, not parcels.
+      map.addSource("by-tn", {
+        type: "vector",
+        url: "pmtiles://" + origin + "/map/tiles/landuse_by_v1.pmtiles",
+        attribution: 'Tatsächliche Nutzung Bayern: Bayerische Vermessungsverwaltung – ' +
+                     '<a href="https://www.geodaten.bayern.de">www.geodaten.bayern.de</a>, ' +
+                     '<a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a> [Daten bearbeitet]'
       });
 
       // Sachsen publishes Bodenrichtwerte openly only as a map image: the BORIS WMS image is free to use and embed
@@ -839,6 +884,22 @@ a { color: inherit; }
         paint: { "raster-opacity": 0.6 }
       });
 
+      var tnColor = ["match", ["get", "g"]];
+      TN_GROUPS.forEach(function (t) { tnColor.push(t[0], t[1]); });
+      tnColor.push("#dddddd");
+      map.addLayer({
+        id: "by-tn-fill",
+        type: "fill",
+        source: "by-tn",
+        "source-layer": "tn",
+        minzoom: 10,
+        layout: { visibility: "none" },
+        paint: {
+          "fill-color": tnColor,
+          "fill-opacity": ["interpolate", ["linear"], ["zoom"], 10, 0.3, 16, 0.42]
+        }
+      });
+
       map.addLayer({
         id: "by-parcels-layer",
         type: "raster",
@@ -938,11 +999,19 @@ a { color: inherit; }
       map.on("click", function (e) {
         var b = buildingAt(e.point);
         if (b) { selectBuilding(b); return; }
-        if (!state.parcels) return;
-        var pf = map.queryRenderedFeatures(e.point, { layers: ["parcel-fill"] });
-        var id = pf.length && pf[0].properties && pf[0].properties.id;
-        if (id) selectParcel(id);
+        var id = null;
+        if (state.parcels) {
+          var pf = map.queryRenderedFeatures(e.point, { layers: ["parcel-fill"] });
+          id = pf.length && pf[0].properties && pf[0].properties.id;
+        }
+        if (id) { selectParcel(id); return; }
+        var tn = landUseAt(e.point);
+        if (tn) selectLandUse(tn);
       });
+      map.on("mousemove", "by-tn-fill", function (e) {
+        if (!buildingAt(e.point)) map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", "by-tn-fill", function () { map.getCanvas().style.cursor = ""; });
       map.on("mousemove", function (e) {
         var b = buildingAt(e.point);
         setBuildingHighlight("bldg-hover", b);
@@ -1000,11 +1069,17 @@ a { color: inherit; }
     var chipParcels = document.getElementById("chipParcels");
     var chipBrw = document.getElementById("chipBrw");
     var chip3d = document.getElementById("chip3d");
+    var chipTn = document.getElementById("chipTn");
     var legend = document.getElementById("legend");
+    var legendBrw = document.getElementById("legendBrw");
+    var legendTn = document.getElementById("legendTn");
     var panel = document.getElementById("panel");
     var panelId = document.getElementById("panelId");
     var panelKicker = document.getElementById("panelKicker");
     var panelBody = document.getElementById("panelBody");
+    // The ownership teaser belongs to a parcel; Bavarian land-use and
+    // building panels have none.
+    var panelLocked = document.getElementById("panelLocked");
     var zoomHint = document.getElementById("zoomHint");
 
     function setView(view) {
@@ -1031,6 +1106,7 @@ a { color: inherit; }
     }).concat([
       { layer: "dop-layer", bounds: [5.69, 50.26, 9.69, 52.58], sat: true },
       { layer: "by-parcels-layer", bounds: [8.966, 47.26, 13.85, 50.574], sat: false },
+      { layer: "by-tn-fill", bounds: [8.966, 47.26, 13.85, 50.574], sat: false, tn: true },
       { layer: "sn-brw-layer", bounds: [11.87, 50.17, 15.04, 51.69], sat: false, brw: true }
     ]);
     // Bavaria's box reaches west to 8.97°E and would switch its layers on in
@@ -1051,12 +1127,19 @@ a { color: inherit; }
         if (!map.getLayer(r.layer)) return;
         var hit = r.bounds[0] <= v[2] && r.bounds[2] >= v[0] &&
                   r.bounds[1] <= v[3] && r.bounds[3] >= v[1];
-        if (r.layer === "sat-09-layer" || r.layer === "by-parcels-layer") {
+        if (r.layer === "sat-09-layer" || r.layer === "by-parcels-layer" || r.layer === "by-tn-fill") {
           hit = hit && touchesBavaria;
         }
-        var on = hit && (r.sat ? state.view === "satellit" : r.brw ? state.brw : state.parcels);
+        var on = hit && (r.sat ? state.view === "satellit" : r.brw ? state.brw : r.tn ? state.tn : state.parcels);
         map.setLayoutProperty(r.layer, "visibility", on ? "visible" : "none");
       });
+      // The Nutzung chip and legend exist only where Bavaria is in view.
+      chipTn.hidden = !touchesBavaria;
+      chipTn.classList.toggle("active", state.tn);
+      var showTn = touchesBavaria && state.tn && map.getZoom() >= 10;
+      legendBrw.hidden = !state.brw;
+      legendTn.hidden = !showTn;
+      legend.style.display = state.brw || showTn ? "" : "none";
     }
 
     btnKarte.addEventListener("click", function () { setView("karte"); });
@@ -1065,7 +1148,6 @@ a { color: inherit; }
     function syncLayers() {
       chipParcels.classList.toggle("active", state.parcels);
       chipBrw.classList.toggle("active", state.brw);
-      legend.style.display = state.brw ? "" : "none";
       var vis = function (on) { return on ? "visible" : "none"; };
       syncRegionalLayers();
       ["parcel-fill", "parcel-line", "parcel-selected"].forEach(function (id) {
@@ -1080,6 +1162,9 @@ a { color: inherit; }
     });
     chipBrw.addEventListener("click", function () {
       state.brw = !state.brw; syncLayers();
+    });
+    chipTn.addEventListener("click", function () {
+      state.tn = !state.tn; syncLayers();
     });
     chip3d.addEventListener("click", function () {
       state.b3d = !state.b3d;
@@ -1350,7 +1435,7 @@ a { color: inherit; }
       var c = map.getCenter();
       if (state.parcels && map.getZoom() >= 8 && inBavaria(c.lng, c.lat)) {
         zoomHint.textContent = "Bayern stellt Flurstücke nicht als offene Daten bereit: " +
-          "Grenzen nur als Kartenbild, ohne Auswahl.";
+          "Grenzen nur als Kartenbild. Ein Klick zeigt die tatsächliche Nutzung der Fläche.";
         zoomHint.classList.add("show");
         return;
       }
@@ -1456,9 +1541,49 @@ a { color: inherit; }
       panel.hidden = false;
       panelKicker.textContent = "Gebäude";
       panelId.textContent = "LoD2-Gebäudeteil";
+      panelLocked.hidden = inBavaria(b.at[0], b.at[1]);
+      if (panelLocked.hidden) {
+        var tn = landUseAt(map.project(b.at));
+        panelBody.innerHTML = buildingHtml(b) + (tn ? landUseHtml(tn) : "") +
+          '<div class="panel-note">' + BY_NO_PARCELS + "</div>";
+        return;
+      }
       panelBody.innerHTML = buildingHtml(b) + '<div class="panel-note">' +
         (state.parcels ? "Kein Flurstück unter diesem Gebäude gefunden."
                        : "Flurstücke einblenden, um das Flurstück unter dem Gebäude zu sehen.") + "</div>";
+    }
+
+    // ---- Bavaria: actual land use instead of parcel data ----
+    var BY_NO_PARCELS = "Bayern stellt Flurstücke nicht als offene Daten bereit: hier gibt es keine " +
+      "Flurstücksnummer, keine Flurstücksfläche und keinen Bodenrichtwert. Die Grenzen sind nur als " +
+      "Kartenbild zu sehen (Parzellarkarte, zur Maßentnahme nur bedingt geeignet).";
+    function landUseAt(point) {
+      if (!state.tn || !map.getLayer("by-tn-fill") ||
+          map.getLayoutProperty("by-tn-fill", "visibility") !== "visible") return null;
+      var f = map.queryRenderedFeatures(point, { layers: ["by-tn-fill"] });
+      return f.length ? f[0] : null;
+    }
+    function landUseHtml(f) {
+      var p = f.properties || {};
+      var art = TN_NAMES[Number(p.n)] || "Nutzungsfläche";
+      return '<div class="f-group"><div class="f-label">Tatsächliche Nutzung (ALKIS)</div><dl class="facts">' +
+        factRow("Nutzungsart", esc(art)) +
+        (p.b ? factRow("Bezeichnung", esc(p.b)) : "") +
+        '</dl><div class="panel-note" style="margin-top:4px">Nutzungsfläche, kein Flurstück: eine Fläche ' +
+        "kann mehrere Flurstücke umfassen und ein Flurstück mehrere Nutzungen. Quelle: Bayerische " +
+        'Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">' +
+        "www.geodaten.bayern.de</a>, CC BY 4.0.</div></div>";
+    }
+    function selectLandUse(f) {
+      state.selectedId = null;
+      state.building = null;
+      setBuildingHighlight("bldg-sel", null);
+      if (map.getLayer("parcel-selected")) map.setFilter("parcel-selected", ["==", ["get", "id"], ""]);
+      panel.hidden = false;
+      panelLocked.hidden = true;
+      panelKicker.textContent = "Bayern · Nutzung";
+      panelId.textContent = TN_NAMES[Number((f.properties || {}).n)] || "Nutzungsfläche";
+      panelBody.innerHTML = landUseHtml(f) + '<div class="panel-note">' + BY_NO_PARCELS + "</div>";
     }
     function buildingHtml(b) {
       var m = function (v) { return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " m"; };
@@ -1475,6 +1600,7 @@ a { color: inherit; }
       state.building = building || null;
       if (!building) setBuildingHighlight("bldg-sel", null);
       panelKicker.textContent = building ? "Flurstück · Gebäude" : "Flurstück";
+      panelLocked.hidden = false;
       state.selectedId = id;
       if (map.getLayer("parcel-selected")) {
         map.setFilter("parcel-selected", ["==", ["get", "id"], id]);
