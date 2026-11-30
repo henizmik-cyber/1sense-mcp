@@ -1915,7 +1915,9 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         var li = document.createElement("li");
         var main = document.createElement("span");
         main.className = "r-main";
-        var cls = p.label || (p.u ? CLASS_LABEL[p.u] : null);
+        // While filtering by actual use, show it (with a car park share) instead of the BRW zone.
+        var cls = p.label || (auExpr() && p.au ? AU_LABEL[p.au] + (p.au !== "parking" && p.a2 === "parking" ? " + Parkplatz" : "")
+          : (p.u ? CLASS_LABEL[p.u] : null));
         main.textContent = (cls ? cls + " · " : "") + fmtArea(p.area_m2) +
           (p.municipality ? " · " + p.municipality : "");
         var val = document.createElement("span");
