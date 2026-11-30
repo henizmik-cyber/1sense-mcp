@@ -40,20 +40,25 @@ POINTS = {
     "Hamburg zone C": (53.579194, 10.05441),
     "Magdeburg-Stadtfeld": (52.1279, 11.6055),
     "Köln-Ehrenfeld": (50.9497, 6.9170),
-    "München (expect none)": (48.1372, 11.5755),
+    "München-Riem (BY)": (48.1314, 11.6940),
+    "Hannover-List (NI)": (52.3934, 9.7537),
+    "Frankfurt-Riedberg (HE)": (50.1747, 8.6328),
+    "Bous (SL)": (49.2750, 6.8060),
+    "Nordsee (expect none)": (54.2, 7.5),
 }
 
 for label, (lat, lng) in POINTS.items():
     pt = Point(lng, lat)
     cands = d1(
-        f"SELECT plan_id, land, name, level, link, geometry_key FROM bplan_plans "
+        f"SELECT plan_id, land, name, level, link, geometry_key, license_status, municipality FROM bplan_plans "
         f"WHERE minx <= {lng} AND maxx >= {lng} AND miny <= {lat} AND maxy >= {lat} "
         f"ORDER BY (maxx-minx)*(maxy-miny) LIMIT 60"
     )
     hits = [c for c in cands if inside(c["geometry_key"], pt)]
     print(f"\n{label}: {len(cands)} bbox candidates, {len(hits)} containing")
     for h in hits[:3]:
-        print(f"  plan {h['name']!r} level={h['level']} link={(h['link'] or '-')[:70]}")
+        print(f"  plan {h['name']!r} ({h['municipality']}) level={h['level']} "
+              f"license={h['license_status']} link={(h['link'] or '-')[:60]}")
         if h["level"] == "content":
             zones = d1(
                 f"SELECT art_der_nutzung, allg_nutzung, grz, gfz, max_floors, geometry_key "
