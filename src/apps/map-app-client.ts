@@ -83,26 +83,49 @@ const st = {
 function openLink(url: string | null) {
   if (url) app.openLink({ url }).catch(() => { /* host declined */ });
 }
+const NO_MAP = "Interaktive Karte in diesem Chat nicht verfügbar – Liste, Details und „In voller Karte öffnen“ funktionieren.";
 function note(text: string) {
+  // Shown as the overview's caption, so the no-map state reads as intended.
+  const cap = document.getElementById("cap");
+  if (cap && text) { cap.textContent = text; cap.classList.add("warn"); return; }
   el("note").textContent = text;
   el("note").hidden = !text;
 }
 
 // ---------- static overview (no network) ----------
+function quantile(sorted: number[], q: number): number {
+  const i = (sorted.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
+}
+/** Simplified position overview: framed on where most results are (a few
+ * far-off ones are pinned to the edge), numbered for short lists, small
+ * plain dots for long ones. Needs no network. */
 function overviewSvg(rows: Row[]): string {
   const pts = rows.map((r, i) => ({ r, i })).filter((x) => x.r.centroid);
   if (!pts.length) return "";
-  const lats = pts.map((x) => x.r.centroid!.lat), lngs = pts.map((x) => x.r.centroid!.lng);
-  const kx = Math.cos(((Math.min(...lats) + Math.max(...lats)) / 2) * Math.PI / 180);
-  const minX = Math.min(...lngs) * kx, maxX = Math.max(...lngs) * kx, minY = Math.min(...lats), maxY = Math.max(...lats);
-  const W = 600, H = 300, pad = 26;
-  const span = Math.max(maxX - minX, (maxY - minY) * (W / H), 0.004);
-  const s = (W - 2 * pad) / span, cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lage der Treffer (vereinfachte Übersicht)">` + pts.map(({ r, i }) => {
-    const x = W / 2 + (r.centroid!.lng * kx - cx) * s, y = H / 2 - (r.centroid!.lat - cy) * s;
-    return `<g class="dot" data-id="${esc(r.id)}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12"/>` +
-      `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}">${i + 1}</text></g>`;
-  }).join("") + "</svg>";
+  const lats = pts.map((x) => x.r.centroid!.lat).sort((a, b) => a - b);
+  const lngs = pts.map((x) => x.r.centroid!.lng).sort((a, b) => a - b);
+  const q = pts.length >= 10 ? 0.1 : 0;
+  let minY = quantile(lats, q), maxY = quantile(lats, 1 - q), minX = quantile(lngs, q), maxX = quantile(lngs, 1 - q);
+  const growY = Math.max((maxY - minY) * (q ? 0.5 : 0.1), 0.003), growX = Math.max((maxX - minX) * (q ? 0.5 : 0.1), 0.004);
+  minY -= growY; maxY += growY; minX -= growX; maxX += growX;
+  const kx = Math.cos(((minY + maxY) / 2) * Math.PI / 180);
+  const W = 600, H = 320, pad = 22;
+  const s = Math.min((W - 2 * pad) / ((maxX - minX) * kx), (H - 2 * pad) / (maxY - minY));
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const many = pts.length > 30;
+  const r = many ? 6 : 12;
+  const dots = pts.map(({ r: row, i }) => {
+    let x = W / 2 + (row.centroid!.lng - cx) * kx * s, y = H / 2 - (row.centroid!.lat - cy) * s;
+    const out = x < pad || x > W - pad || y < pad || y > H - pad;
+    x = Math.min(W - pad, Math.max(pad, x)); y = Math.min(H - pad, Math.max(pad, y));
+    return `<g class="dot${out ? " out" : ""}" data-id="${esc(row.id)}"><title>${i + 1}. ${esc(place(row))}${out ? " (außerhalb des Ausschnitts)" : ""}</title>` +
+      `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>` +
+      (many ? "" : `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}">${i + 1}</text>`) + "</g>";
+  }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lage der Treffer (vereinfachte Übersicht)">` +
+    `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="10" class="frame"/>${dots}</svg>` +
+    '<div class="cap" id="cap">Vereinfachte Übersicht der Lage · Karte lädt …</div>';
 }
 
 // ---------- list ----------
@@ -152,7 +175,11 @@ function sidePad() {
 async function startMap() {
   const timer = window.setTimeout(() => {
     if (!document.body.classList.contains("live")) {
-      note("Die Kartenansicht lässt sich in diesem Chat nicht laden. Die Übersicht zeigt die Lage der Treffer; „In voller Karte öffnen“ zeigt alles auf 1sensedata.com.");
+      // No half-started map over the overview: drop it entirely.
+      try { st.map?.remove?.(); } catch { /* already gone */ }
+      st.map = null;
+      el("map").innerHTML = "";
+      note(NO_MAP);
     }
   }, MAP_TIMEOUT_MS);
   try {
@@ -169,18 +196,17 @@ async function startMap() {
       ...(b ? { bounds: b, fitBoundsOptions: { padding: sidePad(), maxZoom: 16 } } : { center: [10.4, 51.2], zoom: 5 }),
     });
     st.map = map;
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+    map.once("load", () => map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left"));
     map.on("error", (e: { error?: Error }) => console.warn("map", e.error?.message));
     map.on("load", () => {
       window.clearTimeout(timer);
       addLayers(map);
       document.body.classList.add("live");
-      note("");
     });
   } catch (e) {
     window.clearTimeout(timer);
     console.warn("map unavailable", e);
-    note("Die Kartenansicht lässt sich in diesem Chat nicht laden. Die Übersicht zeigt die Lage der Treffer; „In voller Karte öffnen“ zeigt alles auf 1sensedata.com.");
+    note(NO_MAP);
   }
 }
 

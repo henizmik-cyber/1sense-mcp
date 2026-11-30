@@ -6,7 +6,7 @@ import { TOOLS } from "../src/tools/registry.js";
 describe("in-chat map view (MCP Apps)", () => {
   it("is declared on search_parcels only", () => {
     expect(TOOLS.filter((t) => t.mapView).map((t) => t.name)).toEqual(["search_parcels"]);
-    expect(MAP_APP_URI.startsWith("ui://")).toBe(true);
+    expect(MAP_APP_URI).toMatch(/^ui:\/\/1sense\/map-[0-9a-f]{8}\.html$/);
     expect(MAP_APP_TOOL_META.ui.resourceUri).toBe(MAP_APP_URI);
     expect(MAP_APP_TOOL_META["ui/resourceUri"]).toBe(MAP_APP_URI);
   });

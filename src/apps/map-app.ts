@@ -14,14 +14,8 @@
 import { MAP_APP_JS } from "./map-app-client.generated.js";
 import { PARCELS_TILESET } from "../lib/tilesets.js";
 
-export const MAP_APP_URI = "ui://1sense/map.html";
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 
-/** Tool `_meta`: current key plus the legacy flat key (removed before GA). */
-export const MAP_APP_TOOL_META = {
-  ui: { resourceUri: MAP_APP_URI },
-  "ui/resourceUri": MAP_APP_URI,
-};
 
 /** Resource `_meta`: what the sandbox may load. The view draws the map
  * itself: MapLibre/PMTiles scripts, CSS and worker from unpkg, the basemap
@@ -53,9 +47,13 @@ header a { color: var(--accent); text-decoration: none; font-weight: 500; }
 #stage { position: relative; height: 540px; background: var(--sand); overflow: hidden; }
 body.fullscreen #stage { height: calc(100vh - 96px); }
 #map { position: absolute; inset: 0; }
-#svg { position: absolute; inset: 0 310px 0 0; display: flex; align-items: center; justify-content: center; padding: 14px; background: var(--sand); z-index: 1; }
+#svg { position: absolute; inset: 0 310px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; background: var(--sand); z-index: 1; }
+#svg .frame { fill: #fbf8f5; stroke: rgba(31,35,34,0.12); }
+#svg .dot.out circle { opacity: 0.45; }
+#svg .cap { font-size: 12px; color: rgba(31,35,34,0.6); text-align: center; max-width: 440px; }
+#svg .cap.warn { color: var(--ink); background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: 7px 10px; }
 body.live #svg { display: none; }
-#svg svg { width: 100%; max-height: 100%; }
+#svg svg { width: 100%; max-height: calc(100% - 40px); }
 #svg .dot { cursor: pointer; }
 #svg circle { fill: var(--accent); stroke: #fff; stroke-width: 2; }
 #svg text { fill: #fff; font-size: 13px; text-anchor: middle; font-weight: 600; pointer-events: none; }
@@ -190,3 +188,25 @@ export function mapViewData(body: unknown): Record<string, unknown> {
     },
   };
 }
+
+/** FNV-1a 32-bit, hex: a short content fingerprint. */
+function fingerprint(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * The view's address carries a fingerprint of its content: hosts may cache
+ * a view by URI, so every changed build gets a new one and is fetched fresh.
+ */
+export const MAP_APP_URI = `ui://1sense/map-${fingerprint(mapAppHtml())}.html`;
+
+/** Tool `_meta`: current key plus the legacy flat key (removed before GA). */
+export const MAP_APP_TOOL_META = {
+  ui: { resourceUri: MAP_APP_URI },
+  "ui/resourceUri": MAP_APP_URI,
+};
