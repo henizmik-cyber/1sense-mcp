@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_DISTANCE_M,
+  bearingDeg,
   mapillaryCandidates,
   nearestStreetImage,
   panoramaxCandidates,
@@ -49,6 +50,36 @@ describe("street imagery", () => {
     const far = panoramaxCandidates({ features: [pnx("far", LNG + 0.01, LAT)] }, LAT, LNG);
     expect(far[0].distance_m).toBeGreaterThan(MAX_DISTANCE_M);
     expect(pickNearest(far)).toBeNull();
+  });
+
+  it("computes the bearing from camera to target", () => {
+    expect(bearingDeg(LAT, LNG, LAT + 0.001, LNG)).toBe(0);
+    expect(bearingDeg(LAT, LNG, LAT, LNG + 0.001)).toBe(90);
+    expect(bearingDeg(LAT, LNG, LAT - 0.001, LNG)).toBe(180);
+    expect(bearingDeg(LAT, LNG, LAT, LNG - 0.001)).toBe(270);
+  });
+
+  it("marks 360° pictures and opens them turned towards the target", () => {
+    const f = pnx("p360", LNG - 0.0003, LAT, { "view:azimuth": 0, "pers:interior_orientation": { field_of_view: 360 } });
+    (f.assets as Record<string, unknown>).sd = { href: "https://pnx.example/p360/sd.jpg" };
+    const [c] = panoramaxCandidates({ features: [f] }, LAT, LNG);
+    expect(c.kind).toBe("pano");
+    expect(c.pano).toBe("https://pnx.example/p360/sd.jpg");
+    expect(c.bearing).toBe(90);  // target lies east of the camera
+    expect(c.facing).toBe(true);
+    expect(c.page).toContain("&xyz=90.00/0.00/30");
+  });
+
+  it("prefers a flat photo that looks at the target over a nearer one that looks away", () => {
+    // Both cameras west of the target (target bearing 90°).
+    const away = pnx("away", LNG - 0.0001, LAT, { "view:azimuth": 270, "pers:interior_orientation": { field_of_view: 70 } });
+    const at = pnx("at", LNG - 0.0006, LAT, { "view:azimuth": 85, "pers:interior_orientation": { field_of_view: 70 } });
+    const cands = panoramaxCandidates({ features: [away, at] }, LAT, LNG);
+    expect(cands.find((c) => c.page.includes("away"))?.facing).toBe(false);
+    expect(pickNearest(cands)?.page).toContain("pic=at");
+    // Unknown heading ranks between the two.
+    const unknown = pnx("unk", LNG - 0.0002, LAT);
+    expect(pickNearest(panoramaxCandidates({ features: [away, unknown] }, LAT, LNG))?.page).toContain("pic=unk");
   });
 
   it("reads Mapillary answers", () => {

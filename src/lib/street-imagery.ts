@@ -27,10 +27,45 @@ export interface StreetImage {
   distance_m: number;
   license: string;
   license_url: string;
+  /** "pano": 360° equirectangular (`pano` URL, centre column = `heading`). */
+  kind: "pano" | "flat";
+  pano: string | null;
+  /** Camera heading of the image centre, degrees from north (null: unknown). */
+  heading: number | null;
+  /** Direction from the camera to the parcel/building, degrees from north. */
+  bearing: number;
+  /** Does the picture look at the target? 360° always; flat ones when the
+   * target lies within their field of view; null when the heading is unknown. */
+  facing: boolean | null;
 }
 
 /** A photo further than this from the point says little about the parcel. */
 export const MAX_DISTANCE_M = 80;
+/** Assumed horizontal field of view of a flat photo when not recorded. */
+const DEFAULT_FOV = 60;
+
+/** Bearing from point 1 to point 2 in degrees (0 = north, clockwise). */
+export function bearingDeg(lat: number, lng: number, lat2: number, lng2: number): number {
+  const kx = 111320 * Math.cos((lat * Math.PI) / 180);
+  const b = (Math.atan2((lng2 - lng) * kx, (lat2 - lat) * 110540) * 180) / Math.PI;
+  return Math.round(((b % 360) + 360) % 360);
+}
+
+function angleDiff(a: number, b: number): number {
+  const d = Math.abs(((a - b) % 360) + 360) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+/** Shared geometry: distance, bearing camera -> target, facing. */
+function orient(
+  cam: [number, number], lat: number, lng: number, kind: "pano" | "flat", heading: number | null, fov: number | null,
+): Pick<StreetImage, "distance_m" | "bearing" | "facing"> {
+  const bearing = bearingDeg(cam[1], cam[0], lat, lng);
+  const facing = kind === "pano" ? true
+    : heading === null ? null
+    : angleDiff(heading, bearing) <= (fov ?? DEFAULT_FOV) / 2 + 10;
+  return { distance_m: Math.round(distanceM(lat, lng, cam[1], cam[0])), bearing, facing };
+}
 const TIMEOUT_MS = 4000;
 
 const LICENSES: Record<string, string> = {
@@ -69,7 +104,10 @@ async function getJson(url: string, init: RequestInit, fetchFn: typeof fetch): P
 interface PanoramaxFeature {
   id?: string;
   geometry?: { coordinates?: [number, number] };
-  properties?: { datetime?: string; license?: string; "geovisio:status"?: string; "geovisio:producer"?: string };
+  properties?: {
+    datetime?: string; license?: string; "geovisio:status"?: string; "geovisio:producer"?: string;
+    "view:azimuth"?: number | null; "pers:interior_orientation"?: { field_of_view?: number | null } | null;
+  };
   assets?: { thumb?: { href?: string }; sd?: { href?: string } };
   links?: { rel?: string; href?: string; instance_name?: string }[];
 }
@@ -89,14 +127,23 @@ export function panoramaxCandidates(data: unknown, lat: number, lng: number): St
     // of the street, so they say nothing about a parcel.
     if (via?.instance_name === "mapcomplete" || p["geovisio:producer"] === "mapcomplete") continue;
     const instance = via?.href ?? "https://api.panoramax.xyz";
+    const fov = p["pers:interior_orientation"]?.field_of_view ?? null;
+    const heading = typeof p["view:azimuth"] === "number" ? p["view:azimuth"] : null;
+    const kind = fov === 360 && heading !== null && f.assets?.sd?.href ? "pano" : "flat";
+    const o = orient(c, lat, lng, kind, heading, fov);
+    // A 360° picture opens in the Panoramax viewer turned towards the target.
+    const view = kind === "pano" ? `&xyz=${o.bearing.toFixed(2)}/0.00/30` : "";
     out.push({
       source: "Panoramax",
       thumb: img,
-      page: `${instance.replace(/\/$/, "")}/?focus=pic&pic=${encodeURIComponent(f.id)}`,
+      page: `${instance.replace(/\/$/, "")}/?focus=pic&pic=${encodeURIComponent(f.id)}${view}`,
       taken: p.datetime ? p.datetime.slice(0, 10) : null,
-      distance_m: Math.round(distanceM(lat, lng, c[1], c[0])),
       license,
       license_url: LICENSES[license],
+      kind,
+      pano: kind === "pano" ? f.assets!.sd!.href! : null,
+      heading,
+      ...o,
     });
   }
   return out;
@@ -105,7 +152,10 @@ export function panoramaxCandidates(data: unknown, lat: number, lng: number): St
 interface MapillaryImage {
   id?: string;
   thumb_1024_url?: string;
+  thumb_2048_url?: string;
   captured_at?: number;
+  compass_angle?: number;
+  camera_type?: string;
   geometry?: { coordinates?: [number, number] };
 }
 
@@ -115,23 +165,32 @@ export function mapillaryCandidates(data: unknown, lat: number, lng: number): St
   for (const m of imgs) {
     const c = m.geometry?.coordinates;
     if (!m.id || !c || !m.thumb_1024_url) continue;
+    const heading = typeof m.compass_angle === "number" ? m.compass_angle : null;
+    const spherical = m.camera_type === "spherical" || m.camera_type === "equirectangular";
+    const kind = spherical && heading !== null ? "pano" : "flat";
     out.push({
       source: "Mapillary",
       thumb: m.thumb_1024_url,
       page: `https://www.mapillary.com/app/?pKey=${encodeURIComponent(m.id)}&focus=photo`,
       taken: m.captured_at ? new Date(m.captured_at).toISOString().slice(0, 10) : null,
-      distance_m: Math.round(distanceM(lat, lng, c[1], c[0])),
       license: "CC-BY-SA-4.0",
       license_url: LICENSES["CC-BY-SA-4.0"],
+      kind,
+      pano: kind === "pano" ? (m.thumb_2048_url ?? m.thumb_1024_url) : null,
+      heading,
+      ...orient(c, lat, lng, kind, heading, null),
     });
   }
   return out;
 }
 
-/** Nearest candidate within MAX_DISTANCE_M; among near-equal ones the newer. */
+/** Facing the target first (360° or target inside the frame), then unknown
+ * heading, then looking elsewhere; within each, nearest, then newer. */
 export function pickNearest(cands: StreetImage[]): StreetImage | null {
+  const tier = (c: StreetImage) => (c.facing === true ? 0 : c.facing === null ? 1 : 2);
   const near = cands.filter((c) => c.distance_m <= MAX_DISTANCE_M);
-  near.sort((a, b) => (a.distance_m - b.distance_m) || ((b.taken ?? "") < (a.taken ?? "") ? -1 : 1));
+  near.sort((a, b) => (tier(a) - tier(b)) || (a.distance_m - b.distance_m) ||
+    ((b.taken ?? "") < (a.taken ?? "") ? -1 : 1));
   return near[0] ?? null;
 }
 
@@ -149,7 +208,7 @@ export async function nearestStreetImage(
     checked.push("Mapillary");
     jobs.push(
       getJson(
-        `https://graph.mapillary.com/images?fields=id,thumb_1024_url,captured_at,geometry&limit=50` +
+        `https://graph.mapillary.com/images?fields=id,thumb_1024_url,thumb_2048_url,captured_at,compass_angle,camera_type,geometry&limit=50` +
           `&bbox=${minx},${miny},${maxx},${maxy}`,
         { headers: { ...ua.headers, authorization: `OAuth ${opts.mapillaryToken}` } },
         fetchFn,

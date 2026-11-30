@@ -242,6 +242,7 @@ a { color: inherit; }
   .filters { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 70vh; border-radius: 14px 14px 0 0; z-index: 12; }
 }
 
+.street-pano { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; margin-top: 4px; background-color: var(--sand-100); background-size: 400% auto; background-repeat: repeat-x; }
 .street img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; margin-top: 4px; background: var(--sand-100); }
 
 /* Stromnetz: what a line / substation is (hover on desktop, tap on touch) */
@@ -1910,12 +1911,18 @@ a { color: inherit; }
     function licenseName(l) {
       return String(l || "").replace(/^CC-/, "CC ").replace(/-(\\d)/, " $1");
     }
+    var COMPASS = ["Norden", "Nordosten", "Osten", "Südosten", "Süden", "Südwesten", "Westen", "Nordwesten"];
+    function dirName(b) { return COMPASS[Math.round(((b % 360) + 360) % 360 / 45) % 8]; }
     function loadStreetImage(p) {
       var box = document.getElementById("streetImg");
-      if (!box || !p.centroid) { if (box) box.remove(); return; }
-      var id = p.id;
+      // Look at the clicked building when the panel came from one, else at
+      // the parcel's centre.
+      var b = state.building && state.building.at;
+      var t = b ? { lat: b[1], lng: b[0] } : p.centroid;
+      if (!box || !t) { if (box) box.remove(); return; }
+      var id = p.id, what = b ? "Gebäude" : "Flurstück";
       box.innerHTML = '<div class="f-label">Straßenansicht</div><div class="panel-note" style="margin-top:2px">Suche Straßenbilder …</div>';
-      fetch("/map/api/streetview?lat=" + p.centroid.lat + "&lng=" + p.centroid.lng)
+      fetch("/map/api/streetview?lat=" + t.lat.toFixed(5) + "&lng=" + t.lng.toFixed(5))
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (state.selectedId !== id || !document.body.contains(box)) return;
@@ -1929,16 +1936,33 @@ a { color: inherit; }
           var url = function (u) {  // attribute-safe, https only
             return /^https:\\/\\//.test(String(u)) ? esc(u).replace(/"/g, "&quot;") : "#";
           };
-          im.thumb = url(im.thumb); im.license_url = url(im.license_url);
-          var page = url(im.page);
-          box.innerHTML = '<div class="f-label">Straßenansicht</div>' +
-            '<a href="' + page + '" target="_blank" rel="noopener"><img src="' + im.thumb + '" alt="Straßenbild nahe dem Flurstück" ' +
-            'loading="lazy" referrerpolicy="no-referrer"></a>' +
-            '<div class="panel-note" style="margin-top:4px">Foto ca. ' + im.distance_m + " m vom Flurstücksmittelpunkt" +
+          var page = url(im.page), pic, view;
+          var dist = "ca. " + im.distance_m + " m " + (b ? "vom Gebäude" : "vom Flurstücksmittelpunkt");
+          if (im.kind === "pano" && im.pano && im.heading !== null) {
+            // 360° picture: show a ~90° slice of the equirectangular image
+            // centred on the bearing to the target (image centre = camera
+            // heading). background-size 400% = 90° across the box; the 4:3
+            // box shows the band around the horizon.
+            var f = (((im.bearing - im.heading) / 360 + 0.5) % 1 + 1) % 1;
+            var posX = ((4 * f - 0.5) / 3) * 100;
+            pic = '<a href="' + page + '" target="_blank" rel="noopener" class="street-pano" role="img" ' +
+              'aria-label="360°-Straßenbild, Blick zum ' + what + '" style="background-image:url(&quot;' + url(im.pano) +
+              '&quot;);background-position:' + posX.toFixed(3) + '% 50%"></a>';
+            view = "360°-Foto, Blick zum " + what + " (nach " + dirName(im.bearing) + "), " + dist;
+          } else {
+            pic = '<a href="' + page + '" target="_blank" rel="noopener"><img src="' + url(im.thumb) +
+              '" alt="Straßenbild nahe dem ' + what + '" loading="lazy" referrerpolicy="no-referrer"></a>';
+            view = im.facing === true ? "Foto blickt Richtung " + what + ", " + dist
+              : im.facing === false ? "Foto " + dist + "; es blickt nicht zum " + what + " (Kamera nach " +
+                  dirName(im.heading) + ", " + what + " liegt im " + dirName(im.bearing) + ")"
+              : "Foto " + dist + ", Blickrichtung unbekannt";
+          }
+          box.innerHTML = '<div class="f-label">Straßenansicht</div>' + pic +
+            '<div class="panel-note" style="margin-top:4px">' + view +
             (im.taken ? ", aufgenommen " + esc(im.taken.split("-").reverse().join(".")) : "") +
-            ". Zeigt die Umgebung, nicht unbedingt das Flurstück selbst. Quelle: " +
+            ". Quelle: " +
             '<a href="' + page + '" target="_blank" rel="noopener">' + esc(im.source) + "</a> (Urheber auf der Bildseite), " +
-            '<a href="' + im.license_url + '" target="_blank" rel="noopener">' + esc(licenseName(im.license)) + "</a>.</div>";
+            '<a href="' + url(im.license_url) + '" target="_blank" rel="noopener">' + esc(licenseName(im.license)) + "</a>.</div>";
         })
         .catch(function () { if (document.body.contains(box)) box.remove(); });
     }

@@ -398,9 +398,9 @@ const PLACES_VERSION = "5";
  * GET /map/api/streetview?lat=&lng= — nearest open street-level photo
  * (src/lib/street-imagery.ts). Looked up server-side so the viewer's address
  * is not sent to the image catalogues; the photo itself loads from the
- * publisher. Edge-cached a day per ~10 m cell.
+ * publisher. Edge-cached a day per ~1 m cell (the view is turned towards that point).
  */
-const STREETVIEW_VERSION = "2";
+const STREETVIEW_VERSION = "3";
 export async function handleStreetViewApi(
   request: Request,
   env: Env,
@@ -414,7 +414,7 @@ export async function handleStreetViewApi(
     return Response.json({ ok: false, error: "lat/lng in Germany required" }, { status: 400 });
   }
   const token = (env as unknown as { MAPILLARY_TOKEN?: string }).MAPILLARY_TOKEN;
-  const cell = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const cell = `${lat.toFixed(5)},${lng.toFixed(5)}`;  // ~1 m: the bearing needs it
   const cacheKey = new Request(
     `${url.origin}/map/api/streetview?v=${STREETVIEW_VERSION}${token ? "m" : ""}&at=${cell}`,
   );
