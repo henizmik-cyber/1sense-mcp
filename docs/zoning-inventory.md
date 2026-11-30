@@ -184,6 +184,51 @@ per-Land sections below.
   Name = plan code only (no titles in the source); no dates. PDF =
   `https://geoportal.braunschweig.de/GIS_Docs/BPlankataster/` + DOKUMENT9.
   No license stated.
+- Göttingen (03159016): INSPIRE PLU layer
+  `https://geoportal.goettingen.de/arcgis/rest/services/Inspire/Inspire_Internet/MapServer/0`
+  (640: 620 B-Pläne rechtskräftig, 15 in Aufstellung, 5 other Satzungen
+  stored as plan_type SO so they never set `inside_bplan`), dl-de/by-2.0.
+  officialTitle, validFrom, STAND, planDocument (PDF URL).
+- Wolfsburg (03103000): INSPIRE download WFS
+  `https://gdiservices.stadt.wolfsburg.de/geoserver/inspire_bebauungsplanuebersicht/wfs`
+  (469, rechtskräftig only), dl-de/by-2.0. Fetched in native EPSG:25832 —
+  the server rounds reprojected EPSG:4326 output to 2 decimals. No plan
+  numbers; a record's one amendment shares its outline and is named in the
+  plan name. Contact fields (ansprechpartner/telefon/email) are dropped at
+  download. PDF URLs contain raw spaces/umlauts → percent-encoded.
+- Osnabrück (03404000): ArcGIS MapServer
+  `https://geo.osnabrueck.de/arcgis/rest/services/bplan/MapServer` layer 3
+  (503 rechtskräftig) + layer 5 (50 im Verfahren), dl-de/by-2.0 "Stadt
+  Osnabrück, Fachdienst Geodaten". Only 17 of 503 carry `Bezeichnung`; the
+  rest of the names and the Inkrafttreten date come from the viewer's info
+  popup (`POST /bplan/php/bplan_info2020.php ObjID=<OBJECTID_1>`) — only
+  those two values are kept; the popup's staff names/phones are discarded.
+  PDF = `https://geo.osnabrueck.de/bplan_PDF/` + PDF_Datei. Investor_*
+  and staff fields are never requested.
+- Oldenburg (03403000): ArcGIS Enterprise MapServer (public portal item)
+  `https://gis4ol.oldenburg.de/portal/sharing/servers/b0a09ae4c16f48e09d380fb5208427b3/rest/services/FD400/FD400_Bebauungsplanauskunft/MapServer`
+  layers 12 (rechtsverbindlich, 667) + 7 (in Aufstellung, 217); the layer
+  is the status. PDFs are feature attachments (`queryAttachments`), link =
+  the "Planzeichnung" attachment. Older open-data copy on ArcGIS Online is
+  dl-zero-de/2.0. `Sachbearbeiter` is never requested. Not loaded: layers
+  for aufgehoben / unwirksam / überplant plans. 131 of the 217 plans in
+  Aufstellung have no geometry in the source and are skipped.
+- Celle (03351006): GovConnect WFS
+  `https://inspire.govconnect.de/ows/services/org.45.948920b7-73af-44bd-a804-b87d3de265f1_wfs`
+  (`ogr:kdo_planung`, 362, all rechtsverbindlich, amendments separate),
+  dl-zero-de/2.0. Its GeoJSON output is truncated and multi-feature GML
+  repeats one geometry id, so `OUTPUTFORMAT=text/csv` (WKT per row,
+  EPSG:25832) is used. `fid` is not unique → id = number + Fassung + fid.
+  Sachbearbeiter/Telefon/EMail are dropped at download. Link = Urkunde PDF.
+- Salzgitter (03102000): ArcGIS Online FeatureServer
+  `https://services7.arcgis.com/trmg2NhJbLzZxYMC/arcgis/rest/services/BPlan_Bereiche/FeatureServer/0`
+  (664, rechtskräftig; behind the SZMaps viewer). Link = Pfad_Plan PDF.
+  No license stated.
+- Lüneburg (03355022): not loaded. The Hansestadt's plans are only in the
+  district's TerraWeb viewer (geoportal.lklg.net), entered via a guest
+  login and drawn by a session-bound MapServer with HTML popups — no data
+  service. The district's public WMS/WFS covers the other municipalities
+  only. Minonexus outlines (no names) remain.
 - Minonexus: "© Minonexus GmbH, CC BY 4.0 (Zusammenstellung)".
   Municipality from the AGS via BKG VG250. Legal status is not stated by
   Minonexus, so `status` stays NULL.

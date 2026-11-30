@@ -1243,7 +1243,116 @@ def add_more_ni(out: Out) -> list:
         add(f"braunschweig-{oid}", _esri_polygon(r.get("geometry")),
             name=f"{kind} {code}" if code else None, municipality="Braunschweig",
             status="gültig", link=link, source=src)
-    print(f"  NI: {len(geoms)} plans from further Region-Hannover towns, Hildesheim, Braunschweig")
+    # Göttingen: INSPIRE PLU layer on ArcGIS (dl-de/by-2.0); includes
+    # plans in Aufstellung and a few other Satzungen (plan_type SO).
+    src = "Bebauungspläne Stadt Göttingen (INSPIRE PLU), dl-de/by-2.0"
+    for f in json.loads((base / "goettingen.geojson").read_text())["features"]:
+        p = f["properties"]
+        name = (p.get("officialTitle") or "").strip().strip('"').strip() or p.get("Bezeichnung")
+        kind = "SO" if "Satzung" in (p.get("PLANARTTXT") or "") else "BP"
+        g = safe_shape(f["geometry"]) if f.get("geometry") else None
+        if g is None or g.is_empty:
+            out.skipped += 1
+            continue
+        if out.add_plan(f"goettingen-{p.get('OBJECTID')}", g if g.is_valid else g.buffer(0),
+                        name=name, municipality="Göttingen", plan_type=kind,
+                        status=p.get("STAND"), stichtag=_past_date(p.get("validFrom")),
+                        level="boundary", link=_clean_url(p.get("planDocument")), source=src):
+            geoms.append(g)
+
+    # Wolfsburg: INSPIRE download WFS (EPSG:25832, dl-de/by-2.0); legally
+    # binding plans only. The one amendment a record may carry shares the
+    # base plan's outline in the source, so it is named, not split off.
+    src = "Bebauungsplanübersicht Stadt Wolfsburg, dl-de/by-2.0"
+    for f in json.loads((base / "wolfsburg.geojson").read_text())["features"]:
+        p = f["properties"]
+        name = (p.get("bplan") or "").strip() or None
+        aend = (p.get("bplan_aenderung") or "").strip()
+        if name and aend:
+            name = f"{name} (geändert: {aend})"
+        g = safe_shape(f["geometry"]) if f.get("geometry") else None
+        add(f"wolfsburg-{p.get('id')}", to4326(g) if g is not None else None,
+            name=name, municipality="Wolfsburg", status="rechtskräftig",
+            stichtag=_past_date(p.get("datum_rechtskraft")),
+            link=_clean_url(p.get("link_bplan")), source=src)
+    # Osnabrück: ArcGIS MapServer (dl-de/by-2.0 "Stadt Osnabrück, Fachdienst
+    # Geodaten"). Names mostly from the viewer popup (download_bplan.py).
+    src = "Bebauungspläne Stadt Osnabrück, Fachdienst Geodaten, dl-de/by-2.0"
+    osn = json.loads((base / "osnabrueck.json").read_text())
+    for f in osn["binding"]:
+        p = f["properties"]
+        nr = (p.get("B_PLAN_NR") or "").strip()
+        title = (p.get("Bezeichnung") or "").strip() or (p.get("popup_name") or "").strip()
+        name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+        pdf = (p.get("PDF_Datei") or "").strip()
+        link = _clean_url("https://geo.osnabrueck.de/bplan_PDF/" + pdf) if pdf else None
+        add(f"osnabrueck-{p.get('OBJECTID_1')}", safe_shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Osnabrück",
+            status=(p.get("Verfahrsstand") or "").strip() or "rechtsverbindlich",
+            stichtag=_past_date(p.get("popup_inkraft")), link=link, source=src)
+    for f in osn["pending"]:
+        p = f["properties"]
+        nr = (p.get("B_PLAN_NR") or "").strip()
+        title = (p.get("Bezeichnung") or "").strip()
+        name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+        add(f"osnabrueck-verf-{p.get('OBJECTID')}", safe_shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Osnabrück",
+            status=(p.get("Verfahrensstand") or "").strip() or "im Verfahren", source=src)
+
+    # Oldenburg: ArcGIS Enterprise MapServer; the layer is the status; PDFs
+    # are feature attachments ("<Nr> Planzeichnung.pdf").
+    olms = ("https://gis4ol.oldenburg.de/portal/sharing/servers/b0a09ae4c16f48e09d380fb5208427b3/"
+            "rest/services/FD400/FD400_Bebauungsplanauskunft/MapServer")
+    status_by_layer = {"12": "rechtsverbindlich", "7": "in Aufstellung"}
+    src = "Bebauungsplanauskunft Stadt Oldenburg (Oldb)"
+    for lid, feats in json.loads((base / "oldenburg.json").read_text()).items():
+        for f in feats:
+            p = f["properties"]
+            nr, title = (p.get("Planverfahren") or "").strip(), (p.get("Name") or "").strip()
+            name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+            atts = p.get("attachments") or []
+            att = next((a for a in atts if "planzeichnung" in (a.get("name") or "").lower()), None) \
+                or next((a for a in atts if (a.get("name") or "").lower().endswith(".pdf")), None)
+            link = f"{olms}/{lid}/{p['OBJECTID']}/attachments/{att['id']}" if att else None
+            rv = p.get("rechtsverbindlich")
+            stichtag = (datetime.utcfromtimestamp(rv / 1000).date().isoformat()
+                        if isinstance(rv, (int, float)) else None)
+            add(f"oldenburg-{lid}-{p['OBJECTID']}", safe_shape(f["geometry"]) if f.get("geometry") else None,
+                name=name, municipality="Oldenburg (Oldb)", status=status_by_layer.get(lid),
+                stichtag=_past_date(stichtag), link=link, source=src)
+    # Celle: GovConnect WFS CSV (WKT, EPSG:25832), dl-zero-de/2.0. `fid` is
+    # not unique, so the id combines number, Fassung and fid.
+    src = "Bebauungspläne Stadt Celle (GovConnect), dl-zero-de/2.0"
+    for r in json.loads((base / "celle.json").read_text()):
+        nr, title = (r.get("Plannnummer") or "").strip(), (r.get("Planname") or "").strip()
+        name = " ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None
+        fass = (r.get("Fassung") or "").strip()
+        if name and fass and fass != "Urschrift":
+            name = f"{name}, {fass}"
+        g = None
+        if r.get("geometryProperty"):
+            try:
+                g = to4326(shapely_wkt.loads(r["geometryProperty"]))
+            except Exception:  # noqa: BLE001 — unreadable WKT: skip, never guess
+                g = None
+        add(f"celle-{nr}-{fass}-{r.get('fid')}", g, name=name, municipality="Celle",
+            status=r.get("Stand") or None, stichtag=_past_date(r.get("Inkraft")),
+            link=_clean_url(r.get("Urkunde")), source=src)
+
+    # Salzgitter: ArcGIS Online FeatureServer behind SZMaps (rechtskräftig).
+    src = "Bebauungspläne Stadt Salzgitter (SZMaps)"
+    for f in json.loads((base / "salzgitter.geojson").read_text())["features"]:
+        p = f["properties"]
+        nr = (p.get("Kurzbezeichnung") or "").strip()
+        title = (p.get("Bezeichnung_des_Bebauungsplanes") or "").strip()
+        name = " ".join(x for x in (nr, title) if x) or None
+        rk = p.get("Rechtskraft")
+        stichtag = (datetime.utcfromtimestamp(rk / 1000).date().isoformat()
+                    if isinstance(rk, (int, float)) else None)
+        add(f"salzgitter-{p.get('OBJECTID')}", safe_shape(f["geometry"]) if f.get("geometry") else None,
+            name=name, municipality="Salzgitter", status="rechtskräftig",
+            stichtag=_past_date(stichtag), link=_clean_url(p.get("Pfad_Plan")), source=src)
+    print(f"  NI: {len(geoms)} plans from further Region-Hannover towns and cities")
     return geoms
 
 

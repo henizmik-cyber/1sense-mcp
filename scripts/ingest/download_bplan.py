@@ -399,6 +399,9 @@ def dl_ni(out: Path, resume: bool) -> None:
     dl_region_hannover(out, resume)
     dl_seelze_laatzen(out, resume)
     dl_cities_ni(out, resume)
+    dl_cities_ni_2(out, resume)
+    dl_cities_ni_3(out, resume)
+    dl_cities_ni_4(out, resume)
 
 
 LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
@@ -552,6 +555,171 @@ HILDESHEIM_WFS = ("https://services.gdi.stadt-hildesheim.de/ows/services/"
                   "org.2.75925358-79cc-4fa7-81de-bc9f0adcda9f_wfs")
 BRAUNSCHWEIG_MS = ("https://geoportal.braunschweig.de/arcgis/rest/services/"
                    "BPlanKat_Net_WMS/MapServer")
+
+
+GOETTINGEN_LAYER = ("https://geoportal.goettingen.de/arcgis/rest/services/Inspire/"
+                    "Inspire_Internet/MapServer/0")
+WOLFSBURG_WFS = ("https://gdiservices.stadt.wolfsburg.de/geoserver/"
+                 "inspire_bebauungsplanuebersicht/wfs")
+# Wolfsburg's layer also carries contact person/phone/e-mail: dropped before
+# anything is written.
+WOLFSBURG_DROP = {"ansprechpartner", "telefon", "email"}
+
+
+def dl_cities_ni_2(out: Path, resume: bool) -> None:
+    """Göttingen (INSPIRE PLU layer on ArcGIS, dl-de/by-2.0) and Wolfsburg
+    (INSPIRE download WFS on GeoServer, dl-de/by-2.0)."""
+    path = out / "goettingen.geojson"
+    if not (resume and path.exists()):
+        fields = ("OBJECTID,PLAN_NR,BNR,officialTitle,Bezeichnung,NR_AENDERU,FASSUNG,"
+                  "validFrom,INKRAFT,STAND,PLANARTTXT,planDocument")
+        params = {"where": "1=1", "outFields": fields, "outSR": "4326", "f": "geojson",
+                  "resultRecordCount": "1000", "orderByFields": "OBJECTID"}
+        body = json.loads(fetch(GOETTINGEN_LAYER + "/query?" + urllib.parse.urlencode(params)))
+        if "error" in body:
+            raise SystemExit(f"goettingen: {body['error']}")
+        path.write_text(json.dumps(body, ensure_ascii=False))
+        print(f"  goettingen: {len(body.get('features') or [])}")
+    path = out / "wolfsburg.geojson"
+    if not (resume and path.exists()):
+        params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                  "TYPENAMES": "inspire_bebauungsplanuebersicht:bebauungsplanuebersicht",
+                  # Native EPSG:25832: reprojected 4326 output is rounded to 2
+                  # decimals by the server (~1 km) — useless at plan scale.
+                  "OUTPUTFORMAT": "application/json"}
+        body = json.loads(fetch(WOLFSBURG_WFS + "?" + urllib.parse.urlencode(params)))
+        feats = body.get("features") or []
+        for f in feats:
+            f["properties"] = {k: v for k, v in (f.get("properties") or {}).items()
+                               if k not in WOLFSBURG_DROP}
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  wolfsburg: {len(feats)}")
+
+
+OSNABRUECK_MS = "https://geo.osnabrueck.de/arcgis/rest/services/bplan/MapServer"
+OLDENBURG_MS = ("https://gis4ol.oldenburg.de/portal/sharing/servers/"
+                "b0a09ae4c16f48e09d380fb5208427b3/rest/services/FD400/"
+                "FD400_Bebauungsplanauskunft/MapServer")
+# Oldenburg: the status is the layer. 12 rechtsverbindlich, 7 in Aufstellung.
+OLDENBURG_LAYERS = {12: "rechtsverbindlich", 7: "in Aufstellung"}
+
+
+def _arcgis_all(layer: str, fields: str, order: str) -> list:
+    feats, offset = [], 0
+    while True:
+        params = {"where": "1=1", "outFields": fields, "outSR": "4326", "f": "geojson",
+                  "resultOffset": str(offset), "resultRecordCount": "1000",
+                  "orderByFields": order}
+        got = json.loads(fetch(layer + "/query?" + urllib.parse.urlencode(params)))
+        if "error" in got:
+            raise SystemExit(f"{layer}: {got['error']}")
+        batch = got.get("features") or []
+        feats += batch
+        if len(batch) < 1000:
+            return feats
+        offset += 1000
+
+
+def dl_cities_ni_3(out: Path, resume: bool) -> None:
+    """Osnabrück (ArcGIS MapServer, dl-de/by-2.0) and Oldenburg (ArcGIS
+    Enterprise MapServer, public portal item). Only plan fields are
+    requested — both services also hold staff/investor contact data."""
+    import html as htmllib
+    import re
+
+    path = out / "osnabrueck.json"
+    if not (resume and path.exists()):
+        binding = _arcgis_all(OSNABRUECK_MS + "/3", "OBJECTID_1,B_PLAN_NR,Bezeichnung,Stadtteil,"
+                              "Verfahrsstand,PDF_Datei,XPlan_GML", "OBJECTID_1")
+        pending = _arcgis_all(OSNABRUECK_MS + "/5", "OBJECTID,B_PLAN_NR,Bezeichnung,Stadtteil,"
+                              "Verfahrensstand", "OBJECTID")
+        # Names for plans without Bezeichnung: the viewer's info popup. Only
+        # Bezeichnung and the first Inkrafttreten date are kept; the popup's
+        # staff names and phone numbers are never written anywhere.
+        for i, f in enumerate(binding):
+            p = f["properties"]
+            if (p.get("Bezeichnung") or "").strip():
+                continue
+            text = ""
+            for attempt in range(1, 5):
+                try:
+                    req = urllib.request.Request(
+                        "https://geo.osnabrueck.de/bplan/php/bplan_info2020.php",
+                        data=urllib.parse.urlencode({"ObjID": p["OBJECTID_1"]}).encode(),
+                        headers={"User-Agent": UA})
+                    with urllib.request.urlopen(req, timeout=60) as resp:
+                        text = resp.read().decode("utf-8", "replace")
+                    break
+                except Exception:  # noqa: BLE001 — transient; name stays NULL if all fail
+                    time.sleep(attempt * 5)
+            plain = re.sub(r"\s+", " ", htmllib.unescape(re.sub(r"<[^>]+>", " ", text)))
+            m = re.search(r"Bezeichnung:\s*(.*?)\s*(?:Größe:|B-Plan PDF:|$)", plain)
+            d = re.search(r"Inkrafttreten:\s*(\d{2}\.\d{2}\.\d{4})", plain)
+            p["popup_name"] = m.group(1).strip() if m else None
+            p["popup_inkraft"] = d.group(1) if d else None
+            if i % 100 == 0:
+                print(f"  osnabrueck popups {i}/{len(binding)}")
+            time.sleep(0.3)
+        path.write_text(json.dumps({"binding": binding, "pending": pending}, ensure_ascii=False))
+        print(f"  osnabrueck: {len(binding)} rechtsverbindlich, {len(pending)} im Verfahren")
+    path = out / "oldenburg.json"
+    if not (resume and path.exists()):
+        layers = {}
+        for lid in OLDENBURG_LAYERS:
+            feats = _arcgis_all(f"{OLDENBURG_MS}/{lid}", "OBJECTID,Planverfahren,Name,Art,"
+                                "rechtsverbindlich", "OBJECTID")
+            oids = [f["properties"]["OBJECTID"] for f in feats]
+            atts: dict = {}
+            for k in range(0, len(oids), 100):
+                q = {"objectIds": ",".join(map(str, oids[k:k + 100])), "f": "json"}
+                got = json.loads(fetch(f"{OLDENBURG_MS}/{lid}/queryAttachments?"
+                                       + urllib.parse.urlencode(q)))
+                for grp in got.get("attachmentGroups") or []:
+                    atts[str(grp["parentObjectId"])] = [
+                        {"id": a["id"], "name": a.get("name")}
+                        for a in grp.get("attachmentInfos") or []]
+                time.sleep(0.3)
+            for f in feats:
+                f["properties"]["attachments"] = atts.get(str(f["properties"]["OBJECTID"]), [])
+            layers[str(lid)] = feats
+            print(f"  oldenburg layer {lid}: {len(feats)} ({len(atts)} with attachments)")
+        path.write_text(json.dumps(layers, ensure_ascii=False))
+
+
+CELLE_WFS = ("https://inspire.govconnect.de/ows/services/"
+             "org.45.948920b7-73af-44bd-a804-b87d3de265f1_wfs")
+SALZGITTER_LAYER = ("https://services7.arcgis.com/trmg2NhJbLzZxYMC/arcgis/rest/services/"
+                    "BPlan_Bereiche/FeatureServer/0")
+CELLE_DROP = {"Sachbearbeiter", "Telefon", "EMail"}
+
+
+def dl_cities_ni_4(out: Path, resume: bool) -> None:
+    """Celle (GovConnect WFS 'kdo_planung', dl-zero-de/2.0) and Salzgitter
+    (ArcGIS Online FeatureServer behind SZMaps). Celle's GeoJSON output is
+    truncated and its multi-feature GML repeats one geometry id, so the CSV
+    output (one WKT per row, EPSG:25832) is used; contact columns dropped."""
+    import csv
+    import io
+
+    path = out / "celle.json"
+    if not (resume and path.exists()):
+        params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                  "TYPENAMES": "ogr:kdo_planung", "OUTPUTFORMAT": "text/csv",
+                  "SRSNAME": "urn:ogc:def:crs:EPSG::25832"}
+        text = fetch(CELLE_WFS + "?" + urllib.parse.urlencode(params)).decode("utf-8", "replace")
+        rows = [{k: v for k, v in r.items() if k not in CELLE_DROP}
+                for r in csv.DictReader(io.StringIO(text))]
+        path.write_text(json.dumps(rows, ensure_ascii=False))
+        print(f"  celle: {len(rows)}")
+    path = out / "salzgitter.geojson"
+    if not (resume and path.exists()):
+        feats = _arcgis_all(SALZGITTER_LAYER, "OBJECTID,Kurzbezeichnung,"
+                            "Bezeichnung_des_Bebauungsplanes,Ortsteil,Rechtskraft,Pfad_Plan",
+                            "OBJECTID")
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  salzgitter: {len(feats)}")
 
 
 def dl_cities_ni(out: Path, resume: bool) -> None:
