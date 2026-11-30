@@ -7,6 +7,8 @@ import type { ToolContext } from "./lib/types.js";
 import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
 import { sourcesPage } from "./sources-page.js";
+import { docsPage } from "./docs-page.js";
+import { SERVER_ICON_PNG } from "./apps/server-icon.js";
 import { handleParcelApi, handlePlacesApi, handleResultsApi, handleSearchApi, handleStreetPicApi, handleStreetViewApi, handleTileRequest } from "./map-api.js";
 
 export interface SessionProps extends Record<string, unknown> {
@@ -17,7 +19,9 @@ export interface SessionProps extends Record<string, unknown> {
 export class OneSenseMcp extends McpAgent<Env, unknown, SessionProps> {
   server = new McpServer({
     name: "1sense-grundstueck",
-    version: "0.1.0",
+    title: "1Sense",
+    version: "0.2.0",
+    icons: [{ src: SERVER_ICON_PNG, mimeType: "image/png", sizes: ["128x128"] }],
   });
 
   async init(): Promise<void> {
@@ -25,6 +29,8 @@ export class OneSenseMcp extends McpAgent<Env, unknown, SessionProps> {
       this.server.registerTool(
         def.name,
         {
+          // Top-level title as well as annotations.title: directories check it.
+          title: def.annotations.title,
           description: def.description,
           inputSchema: def.schema,
           annotations: def.annotations,
@@ -113,6 +119,10 @@ export default {
 
 function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Response | Promise<Response> {
   {
+
+    if (url.pathname === "/mcp/docs" || url.pathname === "/mcp/docs/") {
+      return new Response(docsPage(), { headers: { ...HTML_HEADERS, "cache-control": "public, max-age=3600" } });
+    }
 
     if (url.pathname === "/mcp") {
       const props: SessionProps = {
