@@ -445,7 +445,7 @@ export async function searchParcels(
   if (args.has_building !== undefined || args.min_floor_area_m2 !== undefined ||
       args.max_floor_area_m2 !== undefined || sort.startsWith("floor_area")) {
     notes.push(
-      "Building filters only match Länder with LoD2 data loaded (all covered Länder except Saarland and Thüringen for now); parcels there have buildings = null and are excluded.",
+      "Building filters only match Länder with LoD2 data loaded (all covered Länder except Thüringen for now); parcels there have buildings = null and are excluded.",
     );
   }
   if (siting) {

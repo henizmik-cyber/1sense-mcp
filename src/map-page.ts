@@ -569,7 +569,7 @@ body.rs-mode .panel-close { display: none; }
     <button class="f-link" id="fReset" type="button">Zurücksetzen</button>
     <button class="chip lock" id="fExport" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Liste exportieren (CSV)</button>
   </div>
-  <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Saarland und Thüringen noch nicht verfügbar.${SITING_LIVE ? "" : "<!--"} Standortfilter: Umspannwerke © OpenStreetMap-Mitwirkende (ODbL); Schutzgebiete © BfN (nicht für Planungszwecke); Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder. Freie Netzanschlusskapazität ist nicht öffentlich.${SITING_LIVE ? "" : "-->"}</div>
+  <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Thüringen noch nicht verfügbar, im Saarland bisher nur in der Suche (nicht in den Kartenfarben).${SITING_LIVE ? "" : "<!--"} Standortfilter: Umspannwerke © OpenStreetMap-Mitwirkende (ODbL); Schutzgebiete © BfN (nicht für Planungszwecke); Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder. Freie Netzanschlusskapazität ist nicht öffentlich.${SITING_LIVE ? "" : "-->"}</div>
 </aside>
 
 <div class="sv" id="sv" hidden role="dialog" aria-modal="true" aria-label="Straßenansicht">
