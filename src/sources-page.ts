@@ -53,6 +53,10 @@ const SOURCES: Source[] = [
   { land: "Mecklenburg-Vorpommern", data: "Bauleitpläne (Umringe + Bauportal-Link)", credit: "Ministerium für Inneres und Bau M-V", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Sachsen", data: "Bebauungsplan-Umringe", credit: "RAPIS Sachsen, Landesdirektion Sachsen", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Thüringen", data: "Bauleitpläne (Umringe + Plandokumente)", credit: "© GDI-Th", license: "CC BY 4.0", licenseUrl: CC_BY },
+  // Interne Version: Lizenz angenommen (license_status = 'assumed'), nicht für die Veröffentlichung.
+  { land: "Niedersachsen, Hessen, Saarland, Bayern", data: "Bebauungsplan-Umringe (Zusammenstellung)", credit: "Geltungsbereiche der Bauleitpläne in Deutschland © Minonexus GmbH (Zusammenstellung); Geometrien nach Lizenz der jeweiligen Quelle", license: "CC BY 4.0 / je Quelle — Lizenz teils angenommen (intern)", licenseUrl: CC_BY },
+  { land: "Saarland", data: "Bebauungspläne (INSPIRE Geplante Bodennutzung)", credit: "LVGL Saarland / Gemeinden", license: "Lizenz angenommen (intern)", licenseUrl: "https://geoportal.saarland.de/" },
+  { land: "Bayern", data: "Bebauungspläne (DiPlanPortal)", credit: "DiPlanPortal Bayern / Gemeinden", license: "Lizenz angenommen (intern)", licenseUrl: "https://portal.diplanung.de/" },
 ];
 
 function esc(s: string): string {

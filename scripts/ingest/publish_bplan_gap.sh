@@ -13,5 +13,7 @@ set -a
 source /Users/benjamin/1sense/1sense-mcp/scripts/ingest/.r2.env
 set +a
 PY=/Users/benjamin/1sense/1sense-mcp/scripts/ingest/.venv/bin/python3
-"$PY" upload_r2.py --src out-gap/r2 --workers 24
+# NEWER_THAN (epoch seconds) uploads only files written since — e.g. one
+# Land re-ingested after the others were already uploaded.
+"$PY" upload_r2.py --src out-gap/r2 --workers 24 ${NEWER_THAN:+--newer-than "$NEWER_THAN"}
 echo "gap publish done: $*"
