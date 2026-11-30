@@ -13,7 +13,7 @@ import { getBodenrichtwert } from "./tools/bodenrichtwert.js";
 import { sha256Hex } from "./lib/hash.js";
 import { fillGemarkungNames } from "./lib/places.js";
 import { searchPlaces } from "./lib/place-search.js";
-import { nearestStreetImage } from "./lib/street-imagery.js";
+import { fetchPanoramaxPicture, nearestStreetImage } from "./lib/street-imagery.js";
 import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./lib/siting.js";
 import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
 import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
@@ -400,7 +400,7 @@ const PLACES_VERSION = "5";
  * is not sent to the image catalogues; the photo itself loads from the
  * publisher. Edge-cached a day per ~1 m cell (the view is turned towards that point).
  */
-const STREETVIEW_VERSION = "8";
+const STREETVIEW_VERSION = "10";
 export async function handleStreetViewApi(
   request: Request,
   env: Env,
@@ -428,6 +428,44 @@ export async function handleStreetViewApi(
     { ok: true, image, checked, errors, found },
     { headers: { "cache-control": errors.length ? "public, max-age=300" : "public, max-age=86400" } },
   );
+  if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, res.clone()));
+  return res;
+}
+
+/**
+ * GET /map/api/streetview/pic?col=&id=&lat=&lng= — one Panoramax picture and
+ * its previous/next picture in the sequence, for walking along the street in
+ * the map's own viewer. lat/lng is the parcel or building the view faces.
+ */
+export async function handleStreetPicApi(
+  request: Request,
+  _env: Env,
+  ctx?: ExecutionContext,
+): Promise<Response> {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  const url = new URL(request.url);
+  const col = url.searchParams.get("col") ?? "";
+  const id = url.searchParams.get("id") ?? "";
+  const lat = Number(url.searchParams.get("lat"));
+  const lng = Number(url.searchParams.get("lng"));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 47 || lat > 55.2 || lng < 5.5 || lng > 15.3) {
+    return Response.json({ ok: false, error: "lat/lng in Germany required" }, { status: 400 });
+  }
+  const cacheKey = new Request(
+    `${url.origin}/map/api/streetview/pic?v=${STREETVIEW_VERSION}&col=${encodeURIComponent(col)}` +
+      `&id=${encodeURIComponent(id)}&at=${lat.toFixed(5)},${lng.toFixed(5)}`,
+  );
+  const cache = (globalThis as unknown as { caches?: { default: Cache } }).caches?.default;
+  const hit = cache ? await cache.match(cacheKey) : undefined;
+  if (hit) return hit;
+  let pic;
+  try {
+    pic = await fetchPanoramaxPicture(col, id, Number(lat.toFixed(5)), Number(lng.toFixed(5)));
+  } catch {
+    return Response.json({ ok: false, error: "catalogue unavailable" }, { status: 503 });
+  }
+  if (!pic) return Response.json({ ok: false, error: "picture not available" }, { status: 404 });
+  const res = Response.json({ ok: true, ...pic }, { headers: { "cache-control": "public, max-age=86400" } });
   if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, res.clone()));
   return res;
 }

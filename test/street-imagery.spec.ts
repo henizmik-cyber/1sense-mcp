@@ -5,6 +5,7 @@ import {
   mapillaryCandidates,
   nearestStreetImage,
   panoramaxCandidates,
+  panoramaxPicture,
   pickNearest,
 } from "../src/lib/street-imagery.js";
 
@@ -80,6 +81,28 @@ describe("street imagery", () => {
     // Unknown heading ranks between the two.
     const unknown = pnx("unk", LNG - 0.0002, LAT);
     expect(pickNearest(panoramaxCandidates({ features: [away, unknown] }, LAT, LNG))?.page).toContain("pic=unk");
+  });
+
+  it("returns a picture with its sequence neighbours for the in-page viewer", () => {
+    const COL = "6e702976-580b-419c-8fb3-cf7bd364e6f8";
+    const ID = "4b2abe6d-7a3f-4423-9fe5-6ca29b85ba5d";
+    const item = {
+      ...pnx(ID, LNG - 0.0003, LAT, { "view:azimuth": 0, "pers:interior_orientation": { field_of_view: 360 } }),
+      collection: COL,
+      assets: { thumb: { href: "https://pnx.example/t.jpg" }, sd: { href: "https://pnx.example/sd.jpg" } },
+      links: [
+        { rel: "via", href: "https://panoramax.example.org" },
+        { rel: "prev", id: "f71f3cfc-011a-4d71-9336-42dae7fd8961" },
+        { rel: "next", id: "not-a-uuid" },
+      ],
+    };
+    const r = panoramaxPicture(item, LAT, LNG);
+    expect(r?.image.pic).toEqual({ col: COL, id: ID });
+    expect(r?.image.view).toBe("https://pnx.example/sd.jpg");
+    expect(r?.image.lng).toBeCloseTo(LNG - 0.0003);
+    expect(r?.prev).toBe("f71f3cfc-011a-4d71-9336-42dae7fd8961");
+    expect(r?.next).toBeNull();  // ids that are not UUIDs are never passed on
+    expect(panoramaxPicture({ ...item, properties: { license: "proprietary" } }, LAT, LNG)).toBeNull();
   });
 
   it("reads Mapillary answers", () => {

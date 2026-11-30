@@ -118,6 +118,11 @@ owner card that funnels to `/access`. No personal data is rendered anywhere.
   city centres; MapComplete close-ups skipped) and, once the Worker secret
   `MAPILLARY_TOKEN` exists, Mapillary (much better coverage). Attribution is
   the photo-page link plus the licence; author names are never rendered.
+  Clicking the photo opens the in-page viewer: 360° pictures in Photo Sphere
+  Viewer (MIT, loaded from jsDelivr on first use via the page's import map),
+  flat ones as an image; "Zurück/Weiter" walk the Panoramax sequence via
+  `GET /map/api/streetview/pic?col=&id=&lat=&lng=`, each step turned towards
+  the parcel/building, with a camera marker on the map.
   To switch Mapillary on, the owner creates a client token
   (mapillary.com/dashboard/developers → register an app → "Client Token")
   and runs `npx wrangler secret put MAPILLARY_TOKEN`; then bump

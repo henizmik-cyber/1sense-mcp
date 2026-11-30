@@ -37,7 +37,17 @@ export interface StreetImage {
   /** Does the picture look at the target? 360° always; flat ones when the
    * target lies within their field of view; null when the heading is unknown. */
   facing: boolean | null;
+  /** Panoramax picture reference, for stepping through its sequence in the
+   * map's own viewer (GET /map/api/streetview/pic). */
+  pic: { col: string; id: string } | null;
+  /** Camera position. */
+  lat: number;
+  lng: number;
+  /** Large image for the in-page viewer (equirectangular for "pano"). */
+  view: string;
 }
+
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A photo further than this from the point says little about the parcel. */
 export const MAX_DISTANCE_M = 80;
@@ -105,13 +115,14 @@ async function getJson(url: string, init: RequestInit, fetchFn: typeof fetch, ti
 
 interface PanoramaxFeature {
   id?: string;
+  collection?: string;
   geometry?: { coordinates?: [number, number] };
   properties?: {
     datetime?: string; license?: string; "geovisio:status"?: string; "geovisio:producer"?: string;
     "view:azimuth"?: number | null; "pers:interior_orientation"?: { field_of_view?: number | null } | null;
   };
   assets?: { thumb?: { href?: string }; sd?: { href?: string } };
-  links?: { rel?: string; href?: string; instance_name?: string }[];
+  links?: { rel?: string; href?: string; instance_name?: string; id?: string }[];
 }
 
 export function panoramaxCandidates(data: unknown, lat: number, lng: number): StreetImage[] {
@@ -129,6 +140,8 @@ export function panoramaxCandidates(data: unknown, lat: number, lng: number): St
     // of the street, so they say nothing about a parcel.
     if (via?.instance_name === "mapcomplete" || p["geovisio:producer"] === "mapcomplete") continue;
     const instance = via?.href ?? "https://api.panoramax.xyz";
+    const col = f.collection ??
+      (f.links ?? []).find((l) => l.rel === "collection")?.href?.split("/").pop() ?? "";
     const fov = p["pers:interior_orientation"]?.field_of_view ?? null;
     const heading = typeof p["view:azimuth"] === "number" ? p["view:azimuth"] : null;
     const kind = fov === 360 && heading !== null && f.assets?.sd?.href ? "pano" : "flat";
@@ -146,6 +159,10 @@ export function panoramaxCandidates(data: unknown, lat: number, lng: number): St
       pano: kind === "pano" ? f.assets!.sd!.href! : null,
       heading,
       ...o,
+      pic: col && UUID.test(col) && UUID.test(f.id) ? { col, id: f.id } : null,
+      lat: c[1],
+      lng: c[0],
+      view: f.assets?.sd?.href ?? img,
     });
   }
   return out;
@@ -181,6 +198,10 @@ export function mapillaryCandidates(data: unknown, lat: number, lng: number): St
       pano: kind === "pano" ? (m.thumb_2048_url ?? m.thumb_1024_url) : null,
       heading,
       ...orient(c, lat, lng, kind, heading, null),
+      pic: null,
+      lat: c[1],
+      lng: c[0],
+      view: m.thumb_2048_url ?? m.thumb_1024_url,
     });
   }
   return out;
@@ -242,4 +263,32 @@ export async function nearestStreetImage(
   const all = (await Promise.all(jobs)).flat();
   for (const c of all) found[c.source] = (found[c.source] ?? 0) + 1;
   return { image: pickNearest(all), checked, errors, found };
+}
+
+export interface SequencePicture {
+  image: StreetImage;
+  prev: string | null;
+  next: string | null;
+}
+
+/** One Panoramax picture with its sequence neighbours, for the in-page
+ * viewer. `lat`/`lng` is the target the view should face. */
+export function panoramaxPicture(data: unknown, lat: number, lng: number): SequencePicture | null {
+  const [image] = panoramaxCandidates({ features: [data] }, lat, lng);
+  if (!image) return null;
+  const links = (data as PanoramaxFeature).links ?? [];
+  const nb = (rel: string) => {
+    const id = links.find((l) => l.rel === rel)?.id;
+    return id && UUID.test(id) ? id : null;
+  };
+  return { image, prev: nb("prev"), next: nb("next") };
+}
+
+export async function fetchPanoramaxPicture(
+  col: string, id: string, lat: number, lng: number, fetchFn: typeof fetch = fetch,
+): Promise<SequencePicture | null> {
+  if (!UUID.test(col) || !UUID.test(id)) return null;
+  const d = await getJson(`https://api.panoramax.xyz/api/collections/${col}/items/${id}`,
+    { headers: { "user-agent": "1sense-map/1.0 (+https://1sensedata.com/map/quellen)" } }, fetchFn);
+  return panoramaxPicture(d, lat, lng);
 }

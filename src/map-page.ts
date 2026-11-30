@@ -27,6 +27,8 @@ export function mapPage(): string {
 <link rel="canonical" href="https://1sensedata.com/map">
 <link rel="stylesheet" href="https://fonts.bunny.net/css?family=petrona:400,600|instrument-sans:400,500&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+<!-- 360° street viewer (Photo Sphere Viewer, MIT), loaded on first use -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.js","@photo-sphere-viewer/core":"https://cdn.jsdelivr.net/npm/@photo-sphere-viewer/core@5.15.1/index.module.js"}}</script>
 <style>
 :root {
   --ink: #1f2322;
@@ -243,6 +245,31 @@ a { color: inherit; }
 }
 
 .street-pano { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; margin-top: 4px; background-color: var(--sand-100); background-size: 400% auto; background-repeat: repeat-x; }
+.street-open { display: inline-block; margin-top: 6px; font: inherit; font-size: 12.5px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.street .street-pic { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+/* In-page street viewer */
+/* Desktop: docked left, the map (with the camera marker) and the parcel
+   panel stay visible and usable. */
+.sv { position: fixed; left: 14px; top: 14px; bottom: 14px; width: min(820px, calc(100vw - 440px)); z-index: 30; }
+.sv[hidden] { display: none; }
+.sv-box { position: relative; width: 100%; height: 100%; background: #fff; border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
+.sv-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 14px; font-weight: 500; }
+.sv-close { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--ink); }
+.sv-stage { position: relative; flex: 1; background: #1f2322; }
+.sv-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.sv-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #f4efec; font-size: 13px; }
+.sv-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 12.5px; }
+.sv-bar button { font: inherit; padding: 6px 12px; border: 1px solid var(--rule); border-radius: 999px; background: #fff; cursor: pointer; }
+.sv-bar button:disabled { opacity: 0.4; cursor: default; }
+.sv-info { flex: 1; text-align: center; color: rgba(31,35,34,0.7); }
+.sv-credit { padding: 0 14px 10px; font-size: 11px; color: rgba(31,35,34,0.55); }
+.sv-credit a { color: inherit; }
+.sv-me { width: 22px; height: 22px; }
+.sv-me svg { display: block; }
+@media (max-width: 1000px) {
+  .sv { left: 0; top: 0; bottom: 0; width: 100vw; height: 100dvh; }
+  .sv-box { border-radius: 0; box-shadow: none; }
+}
 .street img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; margin-top: 4px; background: var(--sand-100); }
 
 /* Stromnetz: what a line / substation is (hover on desktop, tap on touch) */
@@ -429,6 +456,19 @@ a { color: inherit; }
   </div>
   <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Saarland und Thüringen noch nicht verfügbar.${SITING_LIVE ? "" : "<!--"} Standortfilter: Umspannwerke © OpenStreetMap-Mitwirkende (ODbL); Schutzgebiete © BfN (nicht für Planungszwecke); Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder. Freie Netzanschlusskapazität ist nicht öffentlich.${SITING_LIVE ? "" : "-->"}</div>
 </aside>
+
+<div class="sv" id="sv" hidden role="dialog" aria-modal="true" aria-label="Straßenansicht">
+  <div class="sv-box">
+    <div class="sv-head"><span id="svTitle">Straßenansicht</span><button class="sv-close" id="svClose" type="button" aria-label="Schließen">×</button></div>
+    <div class="sv-stage" id="svStage"></div>
+    <div class="sv-bar">
+      <button id="svPrev" type="button">‹ Zurück</button>
+      <span class="sv-info" id="svInfo"></span>
+      <button id="svNext" type="button">Weiter ›</button>
+    </div>
+    <div class="sv-credit" id="svCredit"></div>
+  </div>
+</div>
 
 <aside class="card panel" id="panel" hidden aria-label="Flurstück-Details">
   <button class="panel-close" id="panelClose" type="button" aria-label="Schließen">×</button>
@@ -1922,7 +1962,8 @@ a { color: inherit; }
       if (!box || !t) { if (box) box.remove(); return; }
       var id = p.id, what = b ? "Gebäude" : "Flurstück";
       box.innerHTML = '<div class="f-label">Straßenansicht</div><div class="panel-note" style="margin-top:2px">Suche Straßenbilder …</div>';
-      fetch("/map/api/streetview?lat=" + t.lat.toFixed(5) + "&lng=" + t.lng.toFixed(5))
+      // v: bump when the answer format changes (browsers cache it for a day)
+      fetch("/map/api/streetview?v=2&lat=" + t.lat.toFixed(5) + "&lng=" + t.lng.toFixed(5))
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (state.selectedId !== id || !document.body.contains(box)) return;
@@ -1945,13 +1986,13 @@ a { color: inherit; }
             // box shows the band around the horizon.
             var f = (((im.bearing - im.heading) / 360 + 0.5) % 1 + 1) % 1;
             var posX = ((4 * f - 0.5) / 3) * 100;
-            pic = '<a href="' + page + '" target="_blank" rel="noopener" class="street-pano" role="img" ' +
+            pic = '<button type="button" class="street-pic" title="Straßenansicht öffnen"><span class="street-pano" role="img" ' +
               'aria-label="360°-Straßenbild, Blick zum ' + what + '" style="background-image:url(&quot;' + url(im.pano) +
-              '&quot;);background-position:' + posX.toFixed(3) + '% 50%"></a>';
+              '&quot;);background-position:' + posX.toFixed(3) + '% 50%"></span></button>';
             view = "360°-Foto, Blick zum " + what + " (nach " + dirName(im.bearing) + "), " + dist;
           } else {
-            pic = '<a href="' + page + '" target="_blank" rel="noopener"><img src="' + url(im.thumb) +
-              '" alt="Straßenbild nahe dem ' + what + '" loading="lazy" referrerpolicy="no-referrer"></a>';
+            pic = '<button type="button" class="street-pic" title="Straßenansicht öffnen"><img src="' + url(im.thumb) +
+              '" alt="Straßenbild nahe dem ' + what + '" loading="lazy" referrerpolicy="no-referrer"></button>';
             view = im.facing === true ? "Foto blickt Richtung " + what + ", " + dist
               : im.facing === false ? "Foto " + dist + "; es blickt nicht zum " + what + " (Kamera nach " +
                   dirName(im.heading) + ", " + what + " liegt im " + dirName(im.bearing) + ")"
@@ -1962,10 +2003,146 @@ a { color: inherit; }
             (im.taken ? ", aufgenommen " + esc(im.taken.split("-").reverse().join(".")) : "") +
             ". Quelle: " +
             '<a href="' + page + '" target="_blank" rel="noopener">' + esc(im.source) + "</a> (Urheber auf der Bildseite), " +
-            '<a href="' + url(im.license_url) + '" target="_blank" rel="noopener">' + esc(licenseName(im.license)) + "</a>.</div>";
+            '<a href="' + url(im.license_url) + '" target="_blank" rel="noopener">' + esc(licenseName(im.license)) + "</a>.</div>" +
+            '<button type="button" class="street-open">' + (im.pic ? "In der Straße umsehen ›" : "Größer ansehen ›") + "</button>";
+          var open = function () { openStreetViewer(im, t, what); };
+          box.querySelector(".street-pic").addEventListener("click", open);
+          box.querySelector(".street-open").addEventListener("click", open);
         })
         .catch(function () { if (document.body.contains(box)) box.remove(); });
     }
+
+    // ---- In-page street viewer: look around 360° pictures and walk along
+    // the photo sequence without leaving the map. Photo Sphere Viewer (MIT)
+    // is loaded on first use; pictures load from their publisher.
+    var sv = document.getElementById("sv"), svStage = document.getElementById("svStage");
+    var svPrev = document.getElementById("svPrev"), svNext = document.getElementById("svNext");
+    var svInfo = document.getElementById("svInfo"), svCredit = document.getElementById("svCredit");
+    var svTitle = document.getElementById("svTitle");
+    var svS = { psv: null, cur: null, target: null, what: "", prev: null, next: null, seq: 0, marker: null, yaw: null };
+    var RAD = Math.PI / 180, psvLoad = null;
+    function loadPsv() {
+      if (!psvLoad) {
+        var l = document.createElement("link");
+        l.rel = "stylesheet";
+        l.href = "https://cdn.jsdelivr.net/npm/@photo-sphere-viewer/core@5.15.1/index.css";
+        document.head.appendChild(l);
+        psvLoad = import("@photo-sphere-viewer/core");
+      }
+      return psvLoad;
+    }
+    function svUrl(u) { return /^https:\\/\\//.test(String(u)) ? String(u) : ""; }
+    function openStreetViewer(im, target, what) {
+      svS.target = target; svS.what = what; svS.yaw = null;
+      sv.hidden = false;
+      svTitle.textContent = "Straßenansicht · Blick zum " + what;
+      showPic(im, null);
+      if (im.pic) loadNav(im.pic);
+    }
+    function loadNav(pic, step) {
+      var seq = ++svS.seq;
+      if (step) { svInfo.textContent = "Lade …"; svPrev.disabled = svNext.disabled = true; }
+      var t = svS.target;
+      fetch("/map/api/streetview/pic?col=" + encodeURIComponent(pic.col) + "&id=" + encodeURIComponent(pic.id) +
+            "&lat=" + t.lat.toFixed(5) + "&lng=" + t.lng.toFixed(5))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (seq !== svS.seq || sv.hidden) return;
+          if (!d || !d.ok) { svInfo.textContent = "Dieses Bild ist nicht verfügbar."; return; }
+          showPic(d.image, { prev: d.prev, next: d.next });
+        })
+        .catch(function () { if (seq === svS.seq) svInfo.textContent = "Bild konnte nicht geladen werden."; });
+    }
+    function step(dir) {
+      var id = dir < 0 ? svS.prev : svS.next;
+      if (!id || !svS.cur || !svS.cur.pic) return;
+      // Each new spot turns towards the parcel/building again.
+      loadNav({ col: svS.cur.pic.col, id: id }, true);
+    }
+    function showPic(im, nav) {
+      var same = svS.cur && svS.cur.pic && im.pic && svS.cur.pic.id === im.pic.id;
+      svS.cur = im;
+      svS.prev = nav && nav.prev; svS.next = nav && nav.next;
+      svPrev.disabled = !svS.prev; svNext.disabled = !svS.next;
+      svPrev.hidden = svNext.hidden = !im.pic;
+      var dist = "ca. " + im.distance_m + " m vom " + (svS.what === "Gebäude" ? "Gebäude" : "Flurstück");
+      svInfo.textContent = (im.kind === "pano" ? "360° · ziehen zum Umsehen · " : "") + dist +
+        (im.taken ? " · " + im.taken.split("-").reverse().join(".") : "");
+      svCredit.innerHTML = "Quelle: " + '<a href="' + esc(svUrl(im.page)).replace(/"/g, "&quot;") +
+        '" target="_blank" rel="noopener">' + esc(im.source) + "</a> (Urheber auf der Bildseite), " +
+        '<a href="' + esc(svUrl(im.license_url)).replace(/"/g, "&quot;") + '" target="_blank" rel="noopener">' +
+        esc(licenseName(im.license)) + "</a>. Gesichter und Kennzeichen macht der Anbieter unkenntlich.";
+      placeCamera(im);
+      if (same) return;  // only the neighbours arrived
+      if (im.kind === "pano" && im.heading !== null && svUrl(im.view)) {
+        var yaw = (svS.yaw !== null ? svS.yaw : im.bearing) * RAD;
+        // sphereCorrection turns the picture so that viewer yaw = compass
+        // bearing (image centre = camera heading).
+        var corr = { pan: -im.heading * RAD };
+        loadPsv().then(function (m) {
+          if (sv.hidden || !svS.cur || svS.cur.view !== im.view) return;  // a different photo was chosen meanwhile
+          if (!svS.psv) {
+            svStage.innerHTML = "";
+            svS.psv = new m.Viewer({
+              container: svStage, panorama: svUrl(im.view), sphereCorrection: corr,
+              defaultYaw: yaw, defaultPitch: 0, defaultZoomLvl: 10,
+              navbar: ["zoom", "fullscreen"], loadingTxt: "Lade 360°-Bild …", mousewheelCtrlKey: false,
+              lang: { zoom: "Zoom", zoomOut: "Verkleinern", zoomIn: "Vergrößern", fullscreen: "Vollbild",
+                      loadError: "Bild konnte nicht geladen werden" }
+            });
+            svS.psv.addEventListener("position-updated", function (e) { turnCamera(e.position.yaw / RAD); });
+          } else {
+            svS.psv.setPanorama(svUrl(im.view), { sphereCorrection: corr, position: { yaw: yaw, pitch: 0 },
+                                                  transition: 500, showLoader: true });
+          }
+          turnCamera(yaw / RAD);
+        }).catch(function () {
+          svStage.innerHTML = '<div class="sv-msg">Der 360°-Viewer konnte nicht geladen werden.</div>';
+        });
+      } else {
+        if (svS.psv) { svS.psv.destroy(); svS.psv = null; }
+        svStage.innerHTML = '<img alt="Straßenbild" referrerpolicy="no-referrer">';
+        svStage.firstChild.src = svUrl(im.view || im.thumb);
+        turnCamera(im.heading);
+      }
+    }
+    // Camera position and view direction on the map.
+    function placeCamera(im) {
+      if (!svS.marker) {
+        var el = document.createElement("div");
+        el.className = "sv-me";
+        el.innerHTML = '<svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">' +
+          '<path d="M11 1 L15 9 L7 9 Z" fill="#C05B2E"/><circle cx="11" cy="13" r="5" fill="#C05B2E" stroke="#fff" stroke-width="2"/></svg>';
+        svS.marker = new maplibregl.Marker({ element: el, rotationAlignment: "map", pitchAlignment: "map" });
+      }
+      if (typeof im.lng !== "number" || typeof im.lat !== "number") return;
+      svS.marker.setLngLat([im.lng, im.lat]).addTo(map);
+      if (window.innerWidth > 1000) {
+        // Centre the camera in the strip of map between viewer and panel.
+        var left = sv.getBoundingClientRect().right, right = panel.hidden ? window.innerWidth : panel.getBoundingClientRect().left;
+        var mid = (left + right) / 2 - window.innerWidth / 2;
+        map.easeTo({ center: [im.lng, im.lat], offset: [mid, 0], zoom: Math.max(map.getZoom(), 17), duration: 500 });
+      }
+    }
+    function turnCamera(deg) {
+      if (svS.marker && deg !== null && deg !== undefined) svS.marker.setRotation(deg);
+    }
+    function closeStreetViewer() {
+      sv.hidden = true;
+      svS.seq++;
+      if (svS.psv) { svS.psv.destroy(); svS.psv = null; }
+      svStage.innerHTML = "";
+      if (svS.marker) svS.marker.remove();
+    }
+    document.getElementById("svClose").addEventListener("click", closeStreetViewer);
+    svPrev.addEventListener("click", function () { step(-1); });
+    svNext.addEventListener("click", function () { step(1); });
+    document.addEventListener("keydown", function (e) {
+      if (sv.hidden) return;
+      if (e.key === "Escape") closeStreetViewer();
+      else if (e.key === "PageDown" || (e.key === "ArrowUp" && e.altKey)) step(1);
+      else if (e.key === "PageUp" || (e.key === "ArrowDown" && e.altKey)) step(-1);
+    });
 
     function pctText(v) { return v ? v + " % der Fläche" : "nicht betroffen"; }
     function sitingHtml(data, p) {
