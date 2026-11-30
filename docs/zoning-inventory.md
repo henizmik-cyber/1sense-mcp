@@ -256,9 +256,14 @@ per-Land sections below.
 - Stade (03359038): Landkreis Stade NOLIS navigator
   `https://navigator.landkreis-stade.de/rest/search/features` (same API as
   the Region-Hannover NOLIS towns); 386 Hansestadt Stade records (376
-  rechtskräftig, 10 im Verfahren), link = plan PDF on stadt-stade.info. The
-  navigator also lists 211 Buxtehude records, which are skipped here
-  because the Landkreis layer below already covers Buxtehude. No dates.
+  rechtskräftig, 10 im Verfahren), link = plan PDF on stadt-stade.info. No
+  dates.
+- Buxtehude (03359010): the same navigator's 211 Buxtehude records (209
+  with plan PDF on buxtehude.de) are the primary source. The Landkreis
+  layer below has 248 Buxtehude records but only 13 PDF links; a Landkreis
+  record is kept only where no navigator outline matches it (IoU < 0.6) →
+  29 kept, 219 dropped as duplicates (amendments drawn on the original
+  outline are covered by the navigator's plan record).
 - Landkreis Stade member towns (Buxtehude, Apensen, Drochtersen,
   Fredenbeck, Harsefeld, Horneburg, Jork, Lühe, Nordkehdingen,
   Oldendorf-Himmelpforten): ArcGIS Online FeatureServer
@@ -317,6 +322,16 @@ per-Land sections below.
   was found for the city or the Landkreis, and Minonexus has no Peine
   outlines either. Digitizing the overview PDFs would be inventing
   geometry, so Peine stays empty.
+- Gifhorn (03151009): Minonexus outlines only (286, source "stadt:GIFHORN",
+  no name/number/document). The city lists plan PDFs per Ortsteil on
+  stadt-gifhorn.de but publishes no geodata service; gis.gifhorn.de is a
+  login-only ZEUS WebServices portal (not used). No key links the PDFs to
+  the outlines, so the outlines stay unnamed.
+- Uelzen (03360025): not loaded. The Hansestadt publishes single plan
+  documents (Begründung/Umweltbericht PDFs) only; no map service for the
+  city or the Landkreis was found and Minonexus has no Uelzen outlines.
+  (The Niedersachsen metadata catalogue was down for maintenance and the
+  EU INSPIRE catalogue unreachable on 2026-11-30 — worth one more look.)
 - Empty-date placeholders (1899-12-30 / 1900-01-01) are stored as NULL.
 - Lüneburg (03355022): not loaded. The Hansestadt's plans are only in the
   district's TerraWeb viewer (geoportal.lklg.net), entered via a guest

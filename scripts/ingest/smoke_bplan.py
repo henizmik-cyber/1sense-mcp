@@ -70,6 +70,7 @@ POINTS = {
     "Emden D 84 (NI)": (53.3774, 7.21192),
     "Lingen (Ems) 191 PV westlich Kläranlage (NI)": (52.52677, 7.30045),
     "Leer Bebauungsplan Nr. 1 (NI)": (53.22899, 7.43114),
+    "Buxtehude Nr. 114 Orchideenquartier (NI)": (53.48152, 9.68662),
     "Frankfurt-Riedberg (HE)": (50.1747, 8.6328),
     "Bous (SL)": (49.2750, 6.8060),
     "Nordsee (expect none)": (54.2, 7.5),

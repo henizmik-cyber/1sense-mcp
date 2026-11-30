@@ -1127,10 +1127,14 @@ def add_more_ni(out: Out) -> list:
     nolis = {"wedemark": ("Wedemark", "03241019"), "wunstorf": ("Wunstorf", "03241021"),
              "gehrden": ("Gehrden", "03241006"), "springe": ("Springe", "03241017"),
              "sehnde": ("Sehnde", "03241016"), "ronnenberg": ("Ronnenberg", "03241014"),
-             "stade": ("Stade", "03359038")}
+             "stade": ("Stade", "03359038"), "buxtehude": ("Buxtehude", "03359010")}
+    nolis_file = {"buxtehude": "stade"}  # Buxtehude's records are in the Stade navigator
+    bux_start = bux_end = 0
     for key, (muni, ags) in nolis.items():
         src = f"Bauleitpläne Stadt/Gemeinde {muni} (NOLIS)"
-        for r in json.loads((base / f"{key}_nolis.json").read_text()):
+        if key == "buxtehude":
+            bux_start = len(geoms)
+        for r in json.loads((base / f"{nolis_file.get(key, key)}_nolis.json").read_text()):
             if (r.get("ags") and r["ags"] != ags) or (r.get("name") or "").startswith("nolis_test"):
                 continue  # other municipality's or test records
             parts = [safe_shape(f["geometry"]) for f in (r.get("geo") or {}).get("features") or []
@@ -1148,6 +1152,9 @@ def add_more_ni(out: Out) -> list:
             add(f"{key}-{r.get('reference')}", union(parts),
                 name=name or None, municipality=muni, status=status,
                 stichtag=_past_date(r.get("sort")), link=link, source=src)
+        if key == "buxtehude":
+            bux_end = len(geoms)
+    bux_skip = overlap_index(geoms[bux_start:bux_end]) if bux_end > bux_start else None
 
     # Older NOLIS navigator (EPSG:25832): Barsinghausen, Burgdorf.
     for key, muni in (("barsinghausen", "Barsinghausen"), ("burgdorf", "Burgdorf")):
@@ -1450,8 +1457,13 @@ def add_more_ni(out: Out) -> list:
         if name and typ and typ not in ("Bebauungsplan", "Bebeuungsplan"):
             name = f"{name} ({typ})"
         pdf = (p.get("PDF_PlanZ") or "").strip()
-        add(f"lkstade-{p.get('OBJECTID')}",
-            safe_shape(f["geometry"]) if f.get("geometry") else None,
+        g = safe_shape(f["geometry"]) if f.get("geometry") else None
+        # Buxtehude: the city's navigator records (with PDFs) come first; a
+        # Landkreis record is kept only where no navigator outline matches.
+        if (bux_skip and g is not None and not g.is_empty
+                and (p.get("GEMEINDE_G") or "").strip() == "Buxtehude" and bux_skip(g)):
+            continue
+        add(f"lkstade-{p.get('OBJECTID')}", g,
             plan_type="BP" if is_bp else "SO", name=name,
             municipality=(p.get("GEMEINDE_G") or "").strip() or None,
             link=None if "/Dummy" in pdf else _clean_url(pdf), source=src)
