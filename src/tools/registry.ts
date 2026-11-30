@@ -39,7 +39,7 @@ export const TOOLS: ToolDef[] = [
     annotations: { title: "Search parcels", readOnlyHint: true },
     mapView: true,
     description:
-      "Search German land parcels (Flurstücke) by city, Kreis, bounding box, or radius around a postcode or point, filter by asset class, size, Bodenrichtwert, estimated land value and buildings, and sort. Coverage: most of Germany from the Länder's open cadastre data — Bavaria publishes none; the response's coverage_note lists the Länder loaded. Each result carries parcel id, size, location, asset class (the Bodenrichtwert zone's use), Bodenrichtwert, estimated land value (size × BRW, not a price), LoD2 building figures and a map link (opens the parcel on 1sensedata.com/map); `map_url` opens all results highlighted on the map — give it to the user, it stays valid for 90 days and can be shared; parcels >= 0.5 ha also carry siting data (nearest substations by voltage from OpenStreetMap, overlap with protected/water-protection/flood areas, generation capacity within 10 km; their data sources are listed once in `siting_sources`). Grid connection capacity is not public and is never stated.",
+      "Search German land parcels (Flurstücke) by city, Kreis, bounding box, or radius around a postcode or point, filter by asset class, size, Bodenrichtwert, estimated land value and buildings, and sort. Coverage: most of Germany from the Länder's open cadastre data — Bavaria publishes none; the response's coverage_note lists the Länder loaded. Each result carries parcel id, size, location, asset class (the Bodenrichtwert zone's use), Bodenrichtwert, estimated land value (size × BRW, not a price), LoD2 building figures and a map link (opens the parcel on 1sensedata.com/map); `map_url` opens all results highlighted on the map — give it to the user, it stays valid for 90 days and can be shared; parcels >= 0.5 ha also carry siting data (nearest substations by voltage from OpenStreetMap, overlap with protected/water-protection/flood areas, generation capacity within 10 km; their data sources are listed once in `siting_sources`). Grid connection capacity is not public and is never stated. The results make no statement about whether building is allowed: zoning plans are not included and building-permit data is not public in Germany. When the response has `warnings`, show them to the user verbatim — they change what the results mean.",
     schema: {
       city: z
         .string()
@@ -104,7 +104,7 @@ export const TOOLS: ToolDef[] = [
       zoning: z
         .string()
         .optional()
-        .describe("Zoning keyword — NOT applied (no XPlanung data yet); stated in the response if passed"),
+        .describe("Zoning keyword — NOT applied (no zoning-plan data yet); if passed, the response carries a `no_planning_law` warning that must be shown to the user"),
       limit: z.number().int().min(1).max(100).optional().describe("Max results, default 20"),
     },
     handler: searchParcels,
@@ -147,7 +147,7 @@ export const TOOLS: ToolDef[] = [
     name: "estimate_buildable",
     annotations: { title: "Estimate buildable area", readOnlyHint: true },
     description:
-      "Rough gross-floor-area estimate for a parcel from default GRZ/floor values. Clearly labeled estimate; no zoning or LoD2 height data is used. Coverage: wherever parcels are loaded (not Bavaria).",
+      "Rough gross-floor-area estimate for a parcel from default GRZ/floor values. Clearly labeled estimate; no zoning or LoD2 height data is used. It says nothing about whether building is allowed: zoning plans are not included and building-permit data is not public in Germany. Coverage: wherever parcels are loaded (not Bavaria).",
     schema: {
       parcel_id: z.string().describe("Flurstückskennzeichen"),
     },

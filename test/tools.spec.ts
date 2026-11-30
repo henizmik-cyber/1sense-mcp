@@ -77,7 +77,11 @@ describe("search_parcels", () => {
       zoning: "GE",
     });
     const body = payload.body as ToolSuccess<unknown>;
-    expect(body.coverage_note).toMatch(/zoning.*ignored/i);
+    // A structured warning, first in the payload — not just prose.
+    expect(Object.keys(body)[1]).toBe("warnings");
+    const w = body.warnings?.find((x) => x.code === "no_planning_law");
+    expect(w?.text).toMatch(/„GE“ wurde nicht angewendet/);
+    expect(w?.text).toMatch(/say nothing about whether building is allowed/);
   });
 });
 

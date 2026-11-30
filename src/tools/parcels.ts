@@ -14,6 +14,7 @@ import {
 } from "../lib/coverage.js";
 import { type ResultRow, parcelMapUrl, resultSetUrl, storeResultSet } from "../lib/result-sets.js";
 import { creditsForLandPrefixes } from "../sources-page.js";
+import { type SearchWarning, landsInBox, searchWarnings } from "../lib/search-warnings.js";
 import { parseParcelId } from "../lib/parcel-id.js";
 import { allParcelDbs, dbForLand } from "../lib/shards.js";
 import { fillGemarkungNames, resolveKreis, resolveMunicipalities } from "../lib/places.js";
@@ -209,6 +210,7 @@ export async function searchParcels(
   // Radius search: a postcode resolves to its area's centre.
   let center: [number, number] | null = null;
   let postcodeNote: string | null = null;
+  let postcodeLabel: string | null = null;
   if (args.postcode) {
     const plz = args.postcode.trim();
     const row = /^\d{5}$/.test(plz)
@@ -220,6 +222,7 @@ export async function searchParcels(
       return err("invalid_arguments", `Unknown postcode "${args.postcode}" (expected a German 5-digit PLZ).`);
     }
     center = [row.cx, row.cy];
+    postcodeLabel = row.context;
     postcodeNote = `Postcode ${plz} (${row.context}): radius measured from the centre of the postcode area (OpenStreetMap, ODbL; a GeoNames point, CC BY 4.0, where OSM has no area).`;
   } else if (args.center) {
     const [lng, lat] = args.center;
@@ -268,6 +271,7 @@ export async function searchParcels(
   let targets: { db: D1Database; names: string[] | null }[] =
     allParcelDbs(ctx.env).map((db) => ({ db, names: null }));
   let unresolvedKreis = false;
+  let placeLands: string[] | null = null;
   const place = args.city ?? args.kreis;
   if (place) {
     let matches = args.city
@@ -281,6 +285,7 @@ export async function searchParcels(
       matches = matches.filter((m) => inKreis.has(`${m.land}|${m.name}`));
     }
     if (matches.length > 0) {
+      placeLands = [...new Set(matches.map((m) => m.land))];
       const byDb = new Map<D1Database, string[]>();
       for (const m of matches) {
         const db = dbForLand(ctx.env, m.land);
@@ -438,11 +443,7 @@ export async function searchParcels(
     lands.length === 1 ? coverageStatusForLand(lands[0]) : "DE";
 
   const notes: string[] = [COVERED_NOTE, DERIVED_NOTE];
-  if (args.zoning) {
-    notes.push(
-      "`zoning` filter was ignored: zoning (XPlanung/B-Plan) data is not part of v1 — no result was filtered by it.",
-    );
-  }
+  // `zoning` and buildability caveats are structured warnings (see below).
   if (args.has_building !== undefined || args.min_floor_area_m2 !== undefined ||
       args.max_floor_area_m2 !== undefined || sort.startsWith("floor_area")) {
     notes.push(
@@ -472,6 +473,28 @@ export async function searchParcels(
     );
   }
 
+  // Which Länder the search area touches: the resolved city/Kreis, else the
+  // search box or radius (Gemeinde bboxes), else the Länder of the results.
+  let areaLands: string[] = placeLands ?? [];
+  if (!placeLands) {
+    let box: [number, number, number, number] | null = null;
+    if (args.bbox) box = args.bbox as [number, number, number, number];
+    else if (center && radiusKm !== null) {
+      const dLat = radiusKm / KM_PER_DEG_LAT;
+      const dLng = dLat / Math.cos((center[1] * Math.PI) / 180);
+      box = [center[0] - dLng, center[1] - dLat, center[0] + dLng, center[1] + dLat];
+    }
+    areaLands = box ? await landsInBox(ctx.env.DB, box).catch(() => []) : [];
+  }
+  if (!areaLands.length) areaLands = lands;
+  const warnings: SearchWarning[] = searchWarnings({
+    ...args,
+    asset_class: classes,
+    sort,
+    lands: areaLands,
+    failedShards,
+  });
+
   const parcels = results.map(toSummary);
   // The siting source notes are the same for every parcel: state them once
   // (keeps large results within what chat clients accept).
@@ -485,7 +508,8 @@ export async function searchParcels(
       const id = await storeResultSet(ctx.env.DB, {
         source: "mcp:search_parcels",
         criteria: { ...criteria, sort },
-        coverage_note: notes.join(" "),
+        // The map shows these too: warnings first, then the coverage notes.
+        coverage_note: [...warnings.map((w) => w.text), ...notes].join(" "),
         rows: parcels.map(toResultRow),
       });
       mapUrl = resultSetUrl(id);
@@ -494,19 +518,27 @@ export async function searchParcels(
       console.error("result set not stored", e);
     }
   }
-  return ok(
-    searchCoverage,
-    {
+  // Warnings come right after `ok`, ahead of everything else, so they are
+  // the first thing an assistant reads.
+  return {
+    ok: true,
+    ...(warnings.length ? { warnings } : {}),
+    coverage: searchCoverage,
+    coverage_note: notes.join(" "),
+    data: {
       count: parcels.length,
       sort,
+      ...(center && radiusKm !== null
+        ? { search_area: { center: { lng: center[0], lat: center[1] }, radius_km: radiusKm,
+            ...(args.postcode ? { postcode: args.postcode.trim(), postcode_area: postcodeLabel } : {}) } }
+        : {}),
       map_url: mapUrl,
       // Required attribution for the Länder these parcels come from.
       credits: creditsForLandPrefixes(new Set(parcels.map((p) => p.id.slice(0, 2)))),
       ...(sitingSources ? { siting_sources: sitingSources } : {}),
       parcels,
     },
-    notes.join(" "),
-  );
+  };
 }
 
 /** Moves the per-parcel siting `source` / `grid_capacity` texts to one

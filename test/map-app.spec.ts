@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAP_APP_RESOURCE_META, MAP_APP_TOOL_META, MAP_APP_URI, mapAppHtml, mapViewData } from "../src/apps/map-app.js";
+import { MAP_APP_RESOURCE_META, MAP_APP_TOOL_META, MAP_APP_URI, MAP_VIEW_META_KEY, mapAppHtml, mapViewData } from "../src/apps/map-app.js";
 import { creditsForLandPrefixes } from "../src/sources-page.js";
 import { TOOLS } from "../src/tools/registry.js";
 
@@ -16,6 +16,10 @@ describe("in-chat map view (MCP Apps)", () => {
     expect(csp.frameDomains).toBeUndefined();
     expect(csp.connectDomains.sort()).toEqual(["https://1sensedata.com", "https://tiles.openfreemap.org", "https://unpkg.com"]);
     expect(csp.resourceDomains.sort()).toEqual(["https://tiles.openfreemap.org", "https://unpkg.com"]);
+  });
+
+  it("keeps view data out of the model's channel", () => {
+    expect(MAP_VIEW_META_KEY).toMatch(/^[a-z0-9.]+\/[a-z-]+$/);
   });
 
   it("gives the view a compact payload", () => {

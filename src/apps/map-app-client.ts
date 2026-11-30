@@ -44,6 +44,7 @@ interface Row {
 interface Credit { land: string; credit: string; license: string; license_url: string }
 interface ViewData {
   ok?: boolean;
+  warnings?: { code: string; text: string }[];
   coverage_note?: string | null;
   error?: { message?: string } | null;
   data?: { count?: number; map_url?: string | null; credits?: Credit[]; tiles?: string; parcels?: Row[] };
@@ -348,6 +349,12 @@ function render(v: ViewData) {
   if (st.mapUrl) open.href = st.mapUrl;
   el("svg").innerHTML = overviewSvg(st.rows);
   renderList();
+  // Caveats that change what the results mean, shown to the person directly
+  // (German part; the full German/English text on hover).
+  const warns = (v.warnings ?? []).filter((w) => w && typeof w.text === "string");
+  el("warn").innerHTML = warns.map((w) =>
+    `<p title="${esc(w.text)}">${esc(w.text.split(" / ")[0])}</p>`).join("");
+  el("warn").hidden = !warns.length;
   el("cov").textContent = v.coverage_note ?? "";
   const credits = d.credits ?? [];
   el("credits").innerHTML = (credits.length
@@ -356,10 +363,27 @@ function render(v: ViewData) {
   if (!st.map) startMap();
 }
 
-function parseResult(r: { structuredContent?: unknown; content?: { type: string; text?: string }[] }): ViewData {
+const VIEW_META_KEY = "com.1sensedata/map-view";
+
+/** Compact view data from _meta (preferred), else structuredContent, else
+ * the full result text normalised here (hosts that pass no _meta). */
+function parseResult(r: { _meta?: Record<string, unknown>; structuredContent?: unknown; content?: { type: string; text?: string }[] }): ViewData {
+  const meta = r._meta?.[VIEW_META_KEY];
+  if (meta && typeof meta === "object") return meta as ViewData;
   if (r.structuredContent && typeof r.structuredContent === "object") return r.structuredContent as ViewData;
   const text = r.content?.find((c) => c.type === "text")?.text;
-  try { return text ? JSON.parse(text) : {}; } catch { return {}; }
+  let full: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  try { full = text ? JSON.parse(text) : {}; } catch { return {}; }
+  const ps = full?.data?.parcels;
+  if (Array.isArray(ps)) {
+    full.data.parcels = ps.map((p: any) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+      ...p,
+      bldg_count: p.bldg_count ?? p.buildings?.count ?? null,
+      sub110_km: p.sub110_km ?? p.siting?.substations?.nearest_km?.["110kv"] ?? null,
+      distance_km: p.distance_km ?? null,
+    }));
+  }
+  return full as ViewData;
 }
 
 // ---------- events ----------

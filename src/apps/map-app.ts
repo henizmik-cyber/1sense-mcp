@@ -15,6 +15,8 @@ import { MAP_APP_JS } from "./map-app-client.generated.js";
 import { PARCELS_TILESET } from "../lib/tilesets.js";
 
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
+/** Tool-result `_meta` key carrying the view's compact data. */
+export const MAP_VIEW_META_KEY = "com.1sensedata/map-view";
 
 
 /** Resource `_meta`: what the sandbox may load. The view draws the map
@@ -44,6 +46,9 @@ header { display: flex; align-items: center; gap: 10px; padding: 9px 12px; borde
 header button, header a { font: inherit; font-size: 12.5px; white-space: nowrap; }
 header button { border: 1px solid var(--rule); background: #fff; border-radius: 999px; padding: 3px 10px; cursor: pointer; color: var(--ink); }
 header a { color: var(--accent); text-decoration: none; font-weight: 500; }
+#warn { padding: 7px 12px; background: #fdf3e7; border-bottom: 1px solid rgba(192,91,46,0.25); font-size: 12.5px; color: var(--ink); }
+#warn p { margin: 2px 0; padding-left: 18px; position: relative; }
+#warn p::before { content: "!"; position: absolute; left: 0; top: 0; width: 13px; height: 13px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; text-align: center; line-height: 13px; margin-top: 2px; }
 #stage { position: relative; height: 540px; background: var(--sand); overflow: hidden; }
 body.fullscreen #stage { height: calc(100vh - 96px); }
 #map { position: absolute; inset: 0; }
@@ -120,6 +125,7 @@ export function mapAppHtml(): string {
   <button id="full" type="button" hidden>Vollbild</button>
   <a id="open" href="https://1sensedata.com/map" hidden><span class="long">In voller Karte </span>öffnen ↗</a>
 </header>
+<div id="warn" hidden></div>
 <div id="stage">
   <div id="map"></div>
   <div id="svg"></div>
@@ -143,7 +149,7 @@ export function mapAppHtml(): string {
 </html>`;
 }
 
-interface Envelope { ok?: boolean; coverage_note?: string; error?: unknown; data?: Record<string, unknown> }
+interface Envelope { ok?: boolean; warnings?: unknown; coverage_note?: string; error?: unknown; data?: Record<string, unknown> }
 
 /**
  * What the view needs from a search result, compact: the full result goes
@@ -153,6 +159,7 @@ interface Envelope { ok?: boolean; coverage_note?: string; error?: unknown; data
 export function mapViewData(body: unknown): Record<string, unknown> {
   const env = (body && typeof body === "object" ? body : {}) as Envelope;
   if (env.ok === false || !env.data) return { ok: false, error: env.error ?? null, coverage_note: env.coverage_note ?? null };
+  const warnings = (env as { warnings?: unknown }).warnings;
   const d = env.data as {
     count?: number; map_url?: string | null; credits?: unknown;
     parcels?: {
@@ -164,6 +171,7 @@ export function mapViewData(body: unknown): Record<string, unknown> {
   };
   return {
     ok: true,
+    warnings: Array.isArray(warnings) ? warnings : [],
     coverage_note: env.coverage_note ?? null,
     data: {
       count: d.count ?? d.parcels?.length ?? 0,

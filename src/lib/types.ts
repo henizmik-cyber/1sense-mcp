@@ -22,6 +22,8 @@ export type CoverageStatus = "not-available" | "not-covered" | (string & {});
 
 export interface ToolSuccess<T> {
   ok: true;
+  /** Caveats that change what the result means (see lib/search-warnings.ts). */
+  warnings?: { code: string; text: string }[];
   coverage: CoverageStatus;
   coverage_note?: string;
   data: T;

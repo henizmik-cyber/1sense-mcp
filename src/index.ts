@@ -2,7 +2,7 @@ import { McpAgent } from "agents/mcp";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TOOLS } from "./tools/registry.js";
 import { dispatchTool, toMcpResult } from "./lib/dispatch.js";
-import { MAP_APP_RESOURCE_META, MAP_APP_TOOL_META, MAP_APP_URI, MCP_APP_MIME, mapAppHtml, mapViewData } from "./apps/map-app.js";
+import { MAP_APP_RESOURCE_META, MAP_APP_TOOL_META, MAP_APP_URI, MCP_APP_MIME, MAP_VIEW_META_KEY, mapAppHtml, mapViewData } from "./apps/map-app.js";
 import type { ToolContext } from "./lib/types.js";
 import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
@@ -46,9 +46,12 @@ export class OneSenseMcp extends McpAgent<Env, unknown, SessionProps> {
           };
           const payload = await dispatchTool(ctx, def, args);
           const result = toMcpResult(payload);
-          // The map view reads the same result as structured data.
+          // The map view gets its compact data in _meta, which hosts hand to
+          // the view but not to the model: the model always reads the full
+          // result text. (structuredContent would replace the text for some
+          // clients.)
           return def.mapView && payload.body && typeof payload.body === "object"
-            ? { ...result, structuredContent: mapViewData(payload.body) }
+            ? { ...result, _meta: { [MAP_VIEW_META_KEY]: mapViewData(payload.body) } }
             : result;
         },
       );
