@@ -400,6 +400,15 @@ body.rs-mode .panel-close { display: none; }
     margin: 0 auto 10px;
   }
 }
+/* Embed mode (?embed=1): the map inside a chat (MCP Apps view on
+   1sensedata.com). No site chrome; the chat view supplies header, link out
+   and credits. From 560 px the results sidebar stays a sidebar. */
+body.embed .brand, body.embed .controls, body.embed .legend, body.embed #rsChip, body.embed #rlX { display: none !important; }
+body.embed-wide .rl-a { left: auto; right: 10px; top: 10px; bottom: 10px; width: 300px; max-height: none; border-radius: 10px; }
+body.embed-wide .panel { top: 10px; right: 10px; left: auto; bottom: auto; width: 280px; max-height: calc(100% - 20px);
+  border: 1px solid rgba(31, 35, 34, 0.08); border-radius: 10px; padding: 14px 16px 16px; }
+body.embed-wide .panel::before { display: none; }
+body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
 </style>
 </head>
 <body>
@@ -616,6 +625,28 @@ body.rs-mode .panel-close { display: none; }
 
   var INK = "#1f2322";
   var EMPTY_FC = { type: "FeatureCollection", features: [] };
+  // Embed mode: shown inside a chat (MCP Apps). Links leave through the
+  // host (postMessage to the chat view), and the view learns when the
+  // result set is on screen.
+  var EMBED = new URL(location.href).searchParams.get("embed") === "1";
+  function isWide() { return EMBED ? window.innerWidth >= 560 : window.innerWidth > 1000; }
+  function toHost(msg) { if (EMBED && window.parent !== window) window.parent.postMessage(msg, "*"); }
+  if (EMBED) {
+    document.body.classList.add("embed");
+    var syncEmbedWidth = function () { document.body.classList.toggle("embed-wide", isWide()); };
+    syncEmbedWidth();
+    window.addEventListener("resize", syncEmbedWidth);
+    // Any link that would leave the map opens via the host instead (the
+    // chat sandbox may block new windows).
+    document.addEventListener("click", function (e) {
+      var a = e.target.closest && e.target.closest("a[href]");
+      if (!a) return;
+      var url = new URL(a.getAttribute("href"), location.href);
+      if (url.protocol !== "https:" && url.protocol !== "http:") return;
+      e.preventDefault();
+      toHost({ type: "1sense:open", url: url.toString() });
+    }, true);
+  }
   var SITING = ${SITING_LIVE ? "true" : "false"};
   var BRW_STOPS = [
     [0, "#efe4d0"],
@@ -2153,10 +2184,10 @@ body.rs-mode .panel-close { display: none; }
     var rs = { set: null, bounds: null };
     var rsChip = document.getElementById("rsChip");
     function rsFit() {
-      var wide = window.innerWidth > 1000;
+      var wide = isWide();
       var side = wide && (document.body.classList.contains("rs-mode") || !panel.hidden);
       if (rs.bounds) map.fitBounds(rs.bounds, { padding: { top: 80, bottom: wide ? 80 : Math.round(window.innerHeight * 0.45),
-                                                           left: 60, right: side ? 410 : 60 }, maxZoom: 17, duration: 700 });
+                                                           left: 60, right: side ? (EMBED ? 320 : 410) : 60 }, maxZoom: 17, duration: 700 });
     }
     function rsClear() {
       rs.set = null; rs.bounds = null;
@@ -2217,8 +2248,18 @@ body.rs-mode .panel-close { display: none; }
       document.getElementById("rsN").textContent = set.rows.length + (set.rows.length === 1 ? " Treffer" : " Treffer");
       document.getElementById("rsQ").textContent = set.summary;
       rsChip.title = set.summary + (set.coverage_note ? "\\n\\n" + set.coverage_note : "");
-      rlShow(window.innerWidth <= 1000 ? "b" : "a");
+      rlShow(isWide() ? "a" : "b");
       rsFit();
+      if (EMBED) {
+        // The chat view's footer carries the credits; keep the map's own
+        // attribution folded (the ⓘ button still opens it). MapLibre unfolds
+        // it while sources load, so fold it once the map is idle.
+        map.once("idle", function () {
+          var att = document.querySelector(".maplibregl-ctrl-attrib");
+          if (att) att.classList.remove("maplibregl-compact-show");
+        });
+      }
+      toHost({ type: "1sense:ready", count: set.rows.length });
     }
 
     // ---- Result list prototypes: A docked sidebar, B bottom sheet (cards,
@@ -2435,12 +2476,12 @@ body.rs-mode .panel-close { display: none; }
       var r = rs.set && rs.set.rows.filter(function (x) { return x.id === id; })[0];
       if (!r || typeof r.lat !== "number") return;
       rlMark(id);
-      var wide = window.innerWidth > 1000;
+      var wide = isWide();
       // Zoom to the parcel's size: a 9 ha site needs z15, a house plot z18.
       var side = Math.sqrt(r.size_m2 || 1000);
       var z = Math.max(14, Math.min(18, 18 - Math.log(side / 40) / Math.LN2));
       map.flyTo({ center: [r.lng, r.lat], zoom: z, duration: 900,
-                  offset: [wide ? -192 : 0, wide ? 0 : -140] });
+                  offset: [wide ? (EMBED ? -155 : -192) : 0, wide ? 0 : -140] });
       map.once("idle", function () { if (open) selectParcel(id); else rsPick(id); });
     }
     rlRows.addEventListener("click", function (e) {

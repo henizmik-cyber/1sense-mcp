@@ -6,17 +6,19 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "node scripts/build-map-app.mjs && wrangler deploy",
     "types": "wrangler types",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.app.json",
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply onesense --local",
     "db:migrate:remote": "wrangler d1 migrations apply onesense --remote",
     "seed:local": "wrangler d1 execute onesense --local --file scripts/seed-dev.sql && node scripts/seed-geo-local.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "build:app": "node scripts/build-map-app.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "agents": "^0.34.1",
@@ -25,6 +27,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.9.2",
     "@cloudflare/workers-types": "^5.20261125.1",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",
     "wrangler": "^4.168.0"

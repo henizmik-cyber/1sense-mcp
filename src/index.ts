@@ -2,6 +2,7 @@ import { McpAgent } from "agents/mcp";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TOOLS } from "./tools/registry.js";
 import { dispatchTool, toMcpResult } from "./lib/dispatch.js";
+import { MAP_APP_RESOURCE_META, MAP_APP_TOOL_META, MAP_APP_URI, MCP_APP_MIME, mapAppHtml } from "./apps/map-app.js";
 import type { ToolContext } from "./lib/types.js";
 import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
@@ -21,16 +22,43 @@ export class OneSenseMcp extends McpAgent<Env, unknown, SessionProps> {
 
   async init(): Promise<void> {
     for (const def of TOOLS) {
-      this.server.tool(def.name, def.description, def.schema, def.annotations, async (args) => {
-        const ctx: ToolContext = {
-          env: this.env,
-          ip: this.props?.ip ?? "unknown",
-          country: this.props?.country ?? "unknown",
-        };
-        const payload = await dispatchTool(ctx, def, args);
-        return toMcpResult(payload);
-      });
+      this.server.registerTool(
+        def.name,
+        {
+          description: def.description,
+          inputSchema: def.schema,
+          annotations: def.annotations,
+          // MCP Apps: hosts that support it render the map view next to the
+          // result; others ignore this and show the result as before.
+          ...(def.mapView ? { _meta: MAP_APP_TOOL_META } : {}),
+        },
+        async (args: unknown) => {
+          const ctx: ToolContext = {
+            env: this.env,
+            ip: this.props?.ip ?? "unknown",
+            country: this.props?.country ?? "unknown",
+          };
+          const payload = await dispatchTool(ctx, def, args);
+          const result = toMcpResult(payload);
+          // The map view reads the same result as structured data.
+          return def.mapView && payload.body && typeof payload.body === "object"
+            ? { ...result, structuredContent: payload.body as Record<string, unknown> }
+            : result;
+        },
+      );
     }
+    this.server.registerResource(
+      "1Sense Karte",
+      MAP_APP_URI,
+      {
+        mimeType: MCP_APP_MIME,
+        description: "Interaktive Karte der Suchergebnisse (1sensedata.com) für Chats mit MCP-Apps-Unterstützung.",
+        _meta: MAP_APP_RESOURCE_META,
+      },
+      async () => ({
+        contents: [{ uri: MAP_APP_URI, mimeType: MCP_APP_MIME, text: mapAppHtml(), _meta: MAP_APP_RESOURCE_META }],
+      }),
+    );
   }
 }
 

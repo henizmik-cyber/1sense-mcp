@@ -3,6 +3,8 @@
  * visible attribution; the map's attribution control links here. Keep this
  * list in step with the Länder actually loaded (see src/lib/coverage.ts). */
 
+import { LAND_NAMES } from "./lib/coverage.js";
+
 interface Source {
   land: string;
   data: string;
@@ -40,6 +42,14 @@ const SOURCES: Source[] = [
   { land: "Europa (Copernicus)", data: "Satellitenbild für kleine Maßstäbe (Sentinel-2, 10 m)", credit: "Europäische Union, enthält veränderte Copernicus-Sentinel-Daten, bereitgestellt durch das BKG", license: "Copernicus-Datennutzung (frei)", licenseUrl: "https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice" },
   { land: "Bund (BKG)", data: "Gemeinde- und Kreisnamen und -umrisse (Verwaltungsgebiete VG250) für Suche und Standortangaben, Umriss Bayern", credit: "© GeoBasis-DE / BKG 2026", license: "dl-de/by-2.0", licenseUrl: DL_BY },
 ];
+
+/** Required credits for the Länder whose parcels a result shows (by
+ * Flurstückskennzeichen prefix), e.g. for the in-chat map's footer. */
+export function creditsForLandPrefixes(prefixes: Iterable<string>): { land: string; credit: string; license: string; license_url: string }[] {
+  const names = new Set([...prefixes].map((p) => LAND_NAMES[p]).filter(Boolean));
+  return SOURCES.filter((s) => names.has(s.land))
+    .map((s) => ({ land: s.land, credit: s.credit, license: s.license, license_url: s.licenseUrl }));
+}
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

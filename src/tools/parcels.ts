@@ -13,6 +13,7 @@ import {
   coverageStatusForLand,
 } from "../lib/coverage.js";
 import { type ResultRow, parcelMapUrl, resultSetUrl, storeResultSet } from "../lib/result-sets.js";
+import { creditsForLandPrefixes } from "../sources-page.js";
 import { parseParcelId } from "../lib/parcel-id.js";
 import { allParcelDbs, dbForLand } from "../lib/shards.js";
 import { fillGemarkungNames, resolveKreis, resolveMunicipalities } from "../lib/places.js";
@@ -492,7 +493,14 @@ export async function searchParcels(
   }
   return ok(
     searchCoverage,
-    { count: parcels.length, sort, map_url: mapUrl, parcels },
+    {
+      count: parcels.length,
+      sort,
+      map_url: mapUrl,
+      // Required attribution for the Länder these parcels come from.
+      credits: creditsForLandPrefixes(new Set(parcels.map((p) => p.id.slice(0, 2)))),
+      parcels,
+    },
     notes.join(" "),
   );
 }
