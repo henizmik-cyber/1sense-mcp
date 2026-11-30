@@ -1128,7 +1128,9 @@ def add_more_ni(out: Out) -> list:
              "gehrden": ("Gehrden", "03241006"), "springe": ("Springe", "03241017"),
              "sehnde": ("Sehnde", "03241016"), "ronnenberg": ("Ronnenberg", "03241014"),
              "stade": ("Stade", "03359038"), "buxtehude": ("Buxtehude", "03359010"),
-             "bergen": ("Bergen", "03351004")}
+             "bergen": ("Bergen", "03351004"),
+             "schaumburg": (None, None)}  # several municipalities: name from each record's AGS
+    gnames = gemeinde_names()
     nolis_file = {"buxtehude": "stade"}  # Buxtehude's records are in the Stade navigator
     bux_start = bux_end = 0
     for key, (muni, ags) in nolis.items():
@@ -1136,7 +1138,7 @@ def add_more_ni(out: Out) -> list:
         if key == "buxtehude":
             bux_start = len(geoms)
         for r in json.loads((base / f"{nolis_file.get(key, key)}_nolis.json").read_text()):
-            if (r.get("ags") and r["ags"] != ags) or (r.get("name") or "").startswith("nolis_test"):
+            if (ags and r.get("ags") and r["ags"] != ags) or (r.get("name") or "").startswith("nolis_test"):
                 continue  # other municipality's or test records
             parts = [safe_shape(f["geometry"]) for f in (r.get("geo") or {}).get("features") or []
                      if f.get("geometry") and f["geometry"].get("type") in ("Polygon", "MultiPolygon")]
@@ -1151,7 +1153,8 @@ def add_more_ni(out: Out) -> list:
             link = _clean_url(r.get("scope_uri")) or next(
                 (u for u in map(_clean_url, files) if u), None) or _clean_url(r.get("link"))
             add(f"{key}-{r.get('reference')}", union(parts),
-                name=name or None, municipality=muni, status=status,
+                name=name or None, municipality=muni or gnames.get(r.get("ags") or ""),
+                status=status,
                 stichtag=_past_date(r.get("sort")), link=link, source=src)
         if key == "buxtehude":
             bux_end = len(geoms)
@@ -1670,6 +1673,8 @@ def add_more_ni(out: Out) -> list:
                 status="Entwurf" if art == "Entwurf" else None,
                 stichtag=_past_date(de_date(vals.get("rechtsdatum"))), source=src)
 
+    add_more_ni_districts(out, geoms, add, safe_shape, union, to4326, muni_name, de_date, ms_date)
+
     # Landkreis Lüchow-Dannenberg: Kreis ArcGIS (MRH source); link = plan
     # scan, else the text PDF; "Dummie" placeholders dropped.
     src = "Bauleitplanung Landkreis Lüchow-Dannenberg"
@@ -1695,6 +1700,465 @@ def add_more_ni(out: Out) -> list:
                 stichtag=_past_date(ms_date(p.get("Inkraft"))), link=link, source=src)
     print(f"  NI: {len(geoms)} plans from further Region-Hannover towns and cities")
     return geoms
+
+
+def add_more_ni_districts(out, geoms, add, safe_shape, union, to4326, muni_name, de_date,
+                          ms_date) -> None:
+    """Kreis-wide and GovConnect sources found 2026-11-30. Each source group
+    is checked against everything loaded before it (IoU >= 0.6 → the same
+    plan from another source → skipped), so overlapping Kreis/municipal
+    services never double a plan. Order = preference."""
+    import csv  # noqa: F401
+    from shapely import wkt as shapely_wkt
+    from shapely.ops import transform as shp_transform
+
+    base = Path("downloads/bplan_03")
+    stats = {}
+
+    def group(label, records):
+        """records: iterable of (src_id, geom, kwargs). Dedupe vs earlier groups."""
+        skip = overlap_index(list(geoms)) if geoms else None
+        n_add = n_dup = 0
+        for src_id, g, kw in records:
+            if g is not None and not g.is_empty:
+                g = g if g.is_valid else g.buffer(0)
+                if skip and skip(g):
+                    n_dup += 1
+                    continue
+            before = len(geoms)
+            add(src_id, g, **kw)
+            n_add += len(geoms) - before
+        stats[label] = (n_add, n_dup)
+
+    def shp(f):
+        return safe_shape(f["geometry"]) if f.get("geometry") else None
+
+    def coded(fields, name, value):
+        for f in fields:
+            if f["name"] == name:
+                for c in (f.get("domain") or {}).get("codedValues") or []:
+                    if str(c["code"]) == str(value):
+                        return c["name"]
+        return None
+
+    def link(u):
+        return _clean_url((u or "").strip().replace("\\", "/")) if u else None
+
+    def fass_name(name, fass, plain=("Urschrift", "Ursprung", "Original", "")):
+        fass = (fass or "").strip()
+        return f"{name}, {fass}" if name and fass not in plain and fass not in name else name
+
+    # Landkreis Osterholz (whole Kreis; PLANMANAGER schema).
+    d = json.loads((base / "lkohz.json").read_text())
+
+    def ohz():
+        for kind, pre in (("bplan", "PLANMANAGER_B"), ("satzung", "PLANMANAGER_S")):
+            for f in d[kind]:
+                p = {k.split(".", 1)[-1]: v for k, v in f["properties"].items()}
+                nr, title = (p.get("PLAN_NR") or "").strip(), (p.get("PLANNAME") or "").strip()
+                name = fass_name(" ".join(x for x in (nr.replace("_", " "), title) if x) or None,
+                                 p.get("FASSUNG"))
+                doc = p.get("URKUNDE") if str(p.get("URKUNDE") or "").startswith("http") else p.get("Datei")
+                if doc and "Vorlage" in doc:
+                    doc = None
+                yield (f"lkohz-{kind}-{p.get('PLANFASSID') or p.get('OBJECTID')}", shp(f),
+                       dict(plan_type="BP" if kind == "bplan" else "SO", name=name,
+                            municipality=muni_name(p.get("GEMEINDE")),
+                            status=(p.get("STAND") or "").strip() or None,
+                            stichtag=_past_date(ms_date(p.get("INKRAFT"))), link=link(doc),
+                            source="Bebauungspläne Landkreis Osterholz"))
+    group("Landkreis Osterholz", ohz())
+
+    # Landkreis Hildesheim (Kreis municipalities; INTPLANART 3/4/6/7/8 = Satzungen etc.).
+    d = json.loads((base / "lkhildesheim.json").read_text())
+
+    def hi():
+        for kind, v in d.items():
+            for f in v["features"]:
+                p = f["properties"]
+                nr, title = (p.get("NUMMER") or "").strip(), (p.get("NAME") or "").strip()
+                art = int(p.get("INTPLANART") or 0)
+                name = fass_name(" ".join(x for x in (f"B-Plan {nr}" if nr and art not in (3, 4, 6, 7, 8) else nr, title) if x) or None,
+                                 (p.get("FASSUNG") or "").replace("Aenderung", "Änderung"))
+                yield (f"lkhildesheim-{kind}-{p.get('OBJECTID')}", shp(f),
+                       dict(plan_type="SO" if art in (3, 4, 6, 7, 8) else "BP", name=name,
+                            municipality=(p.get("STADT") or "").strip() or None,
+                            stichtag=_past_date(ms_date(p.get("RECHTDATUM"))),
+                            link=link(p.get("RECHTSURL")), source="Bauleitplanung Landkreis Hildesheim"))
+    group("Landkreis Hildesheim", hi())
+
+    # Landkreis Wolfenbüttel municipalities (Stadt WF loaded earlier).
+    d = json.loads((base / "lkwf.json").read_text())
+
+    def wf():
+        for f in d["plan"]["features"]:
+            p = f["properties"]
+            nr, title = (p.get("PlanNr") or "").strip(), (p.get("Planbezeichnung") or "").strip()
+            gem = re.sub(r"^(BP|SG)\s+", "", (p.get("Samtgemeinde") or p.get("Gemeinde") or "").strip()) or None
+            datei = (p.get("Dateiname") or "").strip()
+            ext = (p.get("SatzungEndung") or "").strip() or ".pdf"
+            satz = "30" not in (p.get("Verfahrensstand") or "")
+            yield (f"lkwf-{p.get('OBJECTID')}", shp(f),
+                   dict(plan_type="SO" if satz else "BP",
+                        name=" ".join(x for x in (f"B-Plan {nr}" if nr and not satz else nr, title) if x) or None,
+                        municipality=gem, status=(p.get("Verfahrensstand_") or "").strip() or None,
+                        link=link(f"https://geoportal.lkwf.de/Dokumente/doku/{datei}_1{ext}") if datei else None,
+                        source="Bebauungspläne Landkreis Wolfenbüttel"))
+    group("Landkreis Wolfenbüttel", wf())
+
+    # Landkreis Nienburg/Weser (all 36 municipalities; XPlanung-coded fields).
+    d = json.loads((base / "lknienburg.json").read_text())
+
+    def nien():
+        for kind, v in d.items():
+            for f in v["features"]:
+                p = f["properties"]
+                art = str(p.get("planArt") or "")
+                nr, title = (p.get("nummer") or "").strip(), (p.get("name") or "").strip()
+                rs = coded(v["fields"], "rechtsstand", p.get("rechtsstand"))
+                yield (f"lknienburg-{kind}-{p.get('OBJECTID')}", shp(f),
+                       dict(plan_type="BP" if art in ("1000", "10000", "10001", "10002", "3000", "3100") else "SO",
+                            name=" ".join(x for x in (f"B-Plan {nr}" if nr and nr != "0" and kind == "bplan" else "", title) if x) or None,
+                            municipality=muni_name(coded(v["fields"], "gemeindeName", p.get("gemeindeName"))),
+                            status=rs, stichtag=_past_date(ms_date(p.get("inkrafttretensDatum"))),
+                            link=link(p.get("refRechtsplan")), source="Bebauungspläne Landkreis Nienburg/Weser"))
+    group("Landkreis Nienburg", nien())
+
+    # Landkreis Hameln-Pyrmont (Kreis municipalities; Stadt Hameln loaded earlier).
+    d = json.loads((base / "lkhamelnpyrmont.json").read_text())
+
+    def hmp():
+        for kind, v in d.items():
+            for f in v["features"]:
+                p = f["properties"]
+                yield (f"lkhmp-{kind}-{p.get('OBJECTID')}", shp(f),
+                       dict(plan_type="BP" if kind == "bplan" else "SO",
+                            name=fass_name(" ".join(x for x in ((p.get("PLAN_NR") or "").strip().replace("_", " "),
+                                                                 (p.get("PLANNAME") or "").strip()) if x) or None,
+                                           p.get("FASSUNG")),
+                            municipality=muni_name(p.get("GEMEINDE")),
+                            stichtag=_past_date(ms_date(p.get("INKRAFT"))),
+                            link=link(p.get("I_Linkage") or p.get("I_LINKAGE")),
+                            source="Planauskunft Landkreis Hameln-Pyrmont"))
+    group("Landkreis Hameln-Pyrmont", hmp())
+
+    # Landkreis Holzminden (all 6 municipalities); PDF per the Kreis web map.
+    d = json.loads((base / "lkholzminden.json").read_text())
+
+    def hol():
+        for i, f in enumerate(d["bplan"]["features"]):
+            p = f["properties"]
+            nr, title = (p.get("NR") or "").strip(), (p.get("NAME") or "").strip()
+            kom, pdf = (p.get("Kommune") or "").strip(), (p.get("Planname") or "").strip()
+            yield (f"lkholzminden-{kom}-{nr}-{i}", shp(f),
+                   dict(name=" ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None,
+                        municipality=kom or None, stichtag=_past_date(ms_date(p.get("Rkraft"))),
+                        link=link(f"https://gis.landkreis-holzminden.de/Dokumente/B-Plan/{kom}/{pdf}") if kom and pdf else None,
+                        source="Bebauungspläne Landkreis Holzminden"))
+    group("Landkreis Holzminden", hol())
+
+    # Stadt Northeim (city + Ortsteile; ArcGIS Online).
+    d = json.loads((base / "northeim.json").read_text())
+
+    def nom():
+        for f in d["bplan"]["features"]:
+            p = f["properties"]
+            urk = (p.get("URKUNDE") or "").strip()
+            yield (f"northeim-{p.get('OBJECTID')}", shp(f),
+                   dict(plan_type="BP" if (p.get("PLANART") or "B") in ("B", "VB", "E") else "SO",
+                        name=fass_name(" ".join(x for x in ((p.get("PLAN_NR") or "").strip(), (p.get("PLANNAME") or "").strip()) if x) or None,
+                                       p.get("FASSUNG")),
+                        municipality="Northeim", status=(p.get("STAND") or "").strip() or None,
+                        stichtag=_past_date(ms_date(p.get("INKRAFT"))),
+                        link=link("https://gis.northeim.de/arcgis_online/bebauungsplaene/static/dokumente/" + urk) if urk else None,
+                        source="Bauleitplan-Auskunft Stadt Northeim"))
+    group("Stadt Northeim", nom())
+
+    # Landkreis Goslar (Kreis municipalities; Stadt Goslar duplicates are dropped).
+    d = json.loads((base / "lkgoslar.json").read_text())
+
+    def gs():
+        for kind, v in d.items():
+            for f in v["features"]:
+                p = f["properties"]
+                urk = (p.get("URKUNDE") or "").strip()
+                yield (f"lkgoslar-{kind}-{p.get('OBJECTID')}", shp(f),
+                       dict(plan_type="BP" if kind == "bplan" else "SO",
+                            name=fass_name(" ".join(x for x in ((p.get("PLAN_NR") or "").strip(), (p.get("PLANNAME") or "").strip()) if x) or None,
+                                           p.get("FASSUNG")),
+                            municipality=muni_name(re.sub(r",.*$", "", p.get("GEMEINDE") or "")),
+                            status=(p.get("STAND") or "").strip() or None,
+                            stichtag=_past_date(ms_date(p.get("INKRAFT"))),
+                            link=link("https://webgis.landkreis-goslar.de/dokumente/" + urk) if urk else None,
+                            source="Bebauungspläne Landkreis Goslar"))
+    group("Landkreis Goslar", gs())
+
+    # Heidekreis (all 11 (Samt)Gemeinden). Some Kreis PDF links are dead
+    # upstream; they are kept as published.
+    d = json.loads((base / "heidekreis.json").read_text())
+
+    def hk():
+        for f in d["bplan"]["features"]:
+            p = f["properties"]
+            tech = (p.get("BPL_BEZEICHNUNG_TECH") or "").strip()
+            name = re.sub(r"\s*\((Urschrift\s*)?FNR:\s*\d+\)\s*$", "", (p.get("BPL_BEZEICHNUNG") or "").strip())
+            yield (f"heidekreis-{tech}-{p.get('BPL_RECHT_DAT')}", shp(f),
+                   dict(name=name or tech or None, municipality=(p.get("BPL_STADT_GEM") or "").strip() or None,
+                        status=(p.get("BPL_STATUS") or "").strip() or None,
+                        stichtag=_past_date(ms_date(p.get("BPL_RECHT_DAT"))), link=link(p.get("URL")),
+                        source="Bebauungspläne Landkreis Heidekreis"))
+    group("Heidekreis", hk())
+
+    # Landkreis Aurich (all 15 municipalities): number + type only.
+    d = json.loads((base / "lkaurich.geojson").read_text())
+
+    def aur():
+        for f in d["features"]:
+            p = f["properties"]
+            art, nr = (p.get("ART") or "").strip(), (p.get("NR") or "").strip()
+            is_bp = art.startswith("Bebauungsplan") or art.startswith("Vorhaben")
+            yield (f"lkaurich-{p.get('OBJECTID')}", shp(f),
+                   dict(plan_type="BP" if is_bp else "SO",
+                        name=" ".join(x for x in (art or "Plan", f"Nr. {nr}" if nr else "") if x) or None,
+                        municipality=(p.get("Gemeinde") or "").strip() or None,
+                        status=(p.get("STATUS") or "").strip() or None,
+                        source="Bauleitplanung Landkreis Aurich"))
+    group("Landkreis Aurich", aur())
+
+    # Grafschaft Bentheim: Kreis layer (Bad Bentheim, Neuenhaus, Wietmarschen),
+    # then the per-Gemeinde services for the other member municipalities.
+    d = json.loads((base / "grafschaft.json").read_text())
+
+    def gb_kreis():
+        for f in d["kreis"]["features"]:
+            p = f["properties"]
+            yield (f"grafschaft-{p.get('OBJECTID')}", shp(f),
+                   dict(plan_type="BP" if (p.get("PLANART") or "B") in ("B", "VB", "E") else "SO",
+                        name=fass_name(" ".join(x for x in ((p.get("PLAN_NR") or "").strip(), (p.get("PLANNAME") or "").strip()) if x) or None,
+                                       (p.get("FASSUNG") or "").strip()),
+                        municipality=muni_name(p.get("GEMEINDE")), status=(p.get("STAND") or "").strip() or None,
+                        stichtag=_past_date(ms_date(p.get("INKRAFT"))), link=link(p.get("URL")),
+                        source="Geltungsbereiche Bauleitplanung Landkreis Grafschaft Bentheim"))
+    group("Grafschaft Bentheim (Kreis)", gb_kreis())
+
+    def gb_gem():
+        for code, v in d.items():
+            if code == "kreis":
+                continue
+            for f in v["features"]:
+                p = f["properties"]
+                nr, title = str(p.get("Plan_Nr") or "").strip(), str(p.get("Name_des_Plans") or "").strip()
+                yield (f"grafschaft-{code}-{p.get('OBJECTID')}", shp(f),
+                       dict(plan_type="BP" if str(p.get("Art") or "") not in ("S", "I", "A", "O") else "SO",
+                            name=fass_name(" ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None,
+                                           str(p.get("Fassung") or "")),
+                            municipality=str(p.get("Gemeinde") or "").strip() or None,
+                            status=str(p.get("Stand") or "").strip() or None,
+                            stichtag=_past_date(ms_date(p.get("Inkrafttreten_Wirksamkeit"))),
+                            source="Bebauungspläne Landkreis Grafschaft Bentheim (Gemeinden)"))
+    group("Grafschaft Bentheim (Gemeinden)", gb_gem())
+
+    # Meppen: city ArcGIS; RechstkraftStatus coded (7 = aufgehoben, 3/4/34/35 = Satzungen …).
+    d = json.loads((base / "meppen.json").read_text())
+
+    def mep():
+        for f in d["features"]:
+            p = f["properties"]
+            st = p.get("RechstkraftStatus")
+            fass = coded(d["fields"], "FassungNr", p.get("FassungNr"))
+            nr = (p.get("BPlan") or p.get("BPlanNr") or "").strip()
+            name = fass_name(" ".join(x for x in (f"B-Plan {nr}" if nr else "", (p.get("BPlanBez") or "").strip()) if x) or None,
+                             fass if fass not in ("-",) else "")
+            yield (f"meppen-{p.get('OBJECTID')}", shp(f),
+                   dict(plan_type="BP" if st in (1, 2, 5, 6, 8) else "SO", name=name, municipality="Meppen",
+                        status=coded(d["fields"], "RechstkraftStatus", st),
+                        stichtag=_past_date(ms_date(p.get("RechtskraftSeit"))), link=link(p.get("URL_Datei")),
+                        source="Bebauungspläne Stadt Meppen"))
+    group("Meppen", mep())
+
+    # Twist (Emsland): ipsyscon hosting, PDFs under dokumente_twist/.
+    d = json.loads((base / "twist.json").read_text())
+
+    def tw():
+        for kind, v in d.items():
+            for f in v["features"]:
+                p = f["properties"]
+                urk = (p.get("URKUNDE") or "").strip()
+                yield (f"twist-{kind}-{p.get('OBJECTID')}", shp(f),
+                       dict(plan_type="BP" if kind == "bplan" else "SO",
+                            name=fass_name(" ".join(x for x in ((p.get("PLAN_NR") or "").strip(), (p.get("PLANNAME") or "").strip()) if x) or None,
+                                           p.get("FASSUNG")),
+                            municipality="Twist", status=(p.get("STAND") or "").strip() or None,
+                            stichtag=_past_date(ms_date(p.get("INKRAFT"))),
+                            link=link("https://hosting.ipsyscon.de/dokumente_twist/" + urk) if urk else None,
+                            source="Bauleitplanung Gemeinde Twist"))
+    group("Twist", tw())
+
+    # Papenburg: MapServer WFS (GML, EPSG:25832); link = plan archive (ZIP).
+    from lxml import etree
+
+    def pap():
+        for typ in ("BPlan", "Aenderungen", "Aufstellung"):
+            root = etree.parse(str(base / "papenburg" / f"{typ}.gml")).getroot()
+            for i, member in enumerate(root.iter("{*}member")):
+                feat = next(iter(member), None)
+                if feat is None:
+                    continue
+                v = {local(c.tag): (c.text or "").strip() for c in feat}
+                g = gml_geometry(feat)
+                nr, title = v.get("nummer") or "", v.get("bezeichnung") or ""
+                yield (f"papenburg-{typ}-{nr or i}", to4326(g) if g is not None else None,
+                       dict(name=" ".join(x for x in (f"B-Plan {nr}" if nr else "", title) if x) or None,
+                            municipality="Papenburg", status="im Verfahren" if typ == "Aufstellung" else None,
+                            stichtag=_past_date(de_date(v.get("rechtsverbindlich"))), link=link(v.get("plan")),
+                            source="Bebauungspläne Stadt Papenburg, dl-de/zero-2.0"))
+    group("Papenburg", pap())
+
+    # GovConnect collections (dl-de/zero-2.0); many duplicate sources above
+    # (Celle, Langenhagen, Leer, Helmstedt, Osterholz…) and are dropped by geometry.
+    def gc():
+        swap = lambda x, y, z=None: (y, x)  # noqa: E731 — KDO CSV WKT is lat,lon
+        for path in sorted((base / "govconnect").glob("*.json")):
+            c = json.loads(path.read_text())
+            stem = re.split(r"\s+-\s+|\s+nach\s+|\s+in\s+(?:INSPIRE|XPlan)", c["title"])[0]
+            muni = re.sub(r"^.*?\b(?:der|Stadt)\s+(?:Gemeinde|Stadt|Samtgemeinde)?\s*", "", stem).strip() or None
+            satz = c["title"].startswith("Satzungen")
+            src = f"{stem.strip()} (GovConnect), dl-de/zero-2.0"
+            key = path.stem[:40]
+            if c["typename"] == "ogr:kdo_planung":
+                for r in c["rows"]:
+                    wk = r.get("geometryProperty") or ""
+                    try:
+                        g = shp_transform(swap, shapely_wkt.loads(wk)) if wk else None
+                    except Exception:  # noqa: BLE001 — malformed WKT: skip, never repair
+                        g = None
+                    nr = (r.get("Plannummer") or r.get("Plannnummer") or "").strip()
+                    title = (r.get("Planname") or "").strip()
+                    yield (f"gc-{key}-{r.get('fid')}", g,
+                           dict(plan_type="SO" if satz or "Satzung" in (r.get("Planart") or "") else "BP",
+                                name=fass_name(" ".join(x for x in (f"B-Plan {nr}" if nr and not satz else nr, title) if x) or (r.get("name") or "").strip() or None,
+                                               r.get("Fassung")),
+                                municipality=re.sub(r"^(Gemeinde|Stadt|Samtgemeinde)\s+", "", (r.get("Gemeinde") or "").strip()) or muni,
+                                status=(r.get("Stand") or "").replace("ae", "ä").strip() or None,
+                                stichtag=_past_date(r.get("Inkraft")), link=link(r.get("Urkunde")), source=src))
+            elif c["typename"] == "xplan:BP_Plan":
+                for f in c["features"]:
+                    p = f["properties"]
+                    refs = [x.get("XP_SpezExterneReferenz") or {} for x in p.get("externeReferenz") or [] if isinstance(x, dict)]
+                    doc = next((x.get("referenzURL") for x in refs if "Urkunde" in (x.get("referenzName") or "")), None) \
+                        or next((x.get("referenzURL") for x in refs if x.get("referenzURL")), None)
+                    gm = ((p.get("gemeinde") or {}).get("XP_Gemeinde") or {}).get("gemeindeName") if isinstance(p.get("gemeinde"), dict) else None
+                    art = str(p.get("planArt") or "")
+                    yield (f"gc-{key}-{f.get('id') or p.get('internalId') or p.get('name')}", shp(f),
+                           dict(plan_type="BP" if art in ("1000", "10000", "10001", "10002", "3000", "3100", "") and not satz else "SO",
+                                name=(p.get("name") or "").strip() or (p.get("nummer") or "").strip() or None,
+                                municipality=gm or muni,
+                                status={"4000": "in Kraft", "4500": "teilweise untergegangen", "5000": "untergegangen"}.get(str(p.get("rechtsstand") or "")),
+                                stichtag=_past_date(p.get("inkrafttretensDatum")), link=link(doc), source=src))
+            else:  # plu:SpatialPlan
+                for f in c["features"]:
+                    p = f["properties"]
+                    title = (p.get("officialTitle") or "").strip()
+                    step = ((p.get("processStepGeneral") or {}).get("href") or "").rsplit("/", 1)[-1]
+                    yield (f"gc-{key}-{((p.get('inspireId') or {}).get('Identifier') or {}).get('localId') or title}", shp(f),
+                           dict(plan_type="SO" if satz else "BP", name=title or (p.get("alternativeTitle") or None),
+                                municipality=muni, status={"legalForce": "in Kraft"}.get(step, step or None),
+                                stichtag=_past_date(p.get("validFrom")), source=src))
+    group("GovConnect", gc())
+
+    # RIWA GeoServer (vianovis B-Pläne): LK Cloppenburg, Vechta, Ammerland,
+    # Friesland, Oldenburg and more; EPSG:25832. Ammerland/LK Oldenburg plans
+    # that GovConnect already supplied are dropped as duplicates.
+    rw = json.loads((base / "riwa.json").read_text())
+
+    def riwa():
+        for r in rw:
+            g = safe_shape(r["geometry"]) if r.get("geometry") else None
+            art = r.get("art") or ""
+            files = r.get("files") or []
+            doc = next((x["url"] for x in files if "Gesamt" in x["label"] or "Plan" in x["label"]), None) \
+                or next((x["url"] for x in files if "Begründung" not in x["label"]), None)
+            yield (f"riwa-{r.get('id')}", to4326(g) if g is not None else None,
+                   dict(plan_type="BP" if "BPlan" in art else "SO",
+                        name=(r.get("bezeichnung") or r.get("nr_gmd") or "").strip() or None,
+                        municipality=(r.get("gemeinde") or "").strip() or None,
+                        status=re.sub(r"\s*\(.*\)\s*$", "", r.get("status") or "").strip() or None,
+                        stichtag=_past_date(de_date(r.get("datum"))), link=link(doc),
+                        source="Bebauungspläne (RIWA GIS / vianovis), Gemeinden in LK Cloppenburg, Vechta, Ammerland, Friesland, Oldenburg"))
+    group("RIWA", riwa())
+
+    # Landkreis Cuxhaven: attributes (GetFeatureInfo) joined on InternalID to
+    # the DXF outlines (one DXF layer per InternalID, closed LWPOLYLINE rings
+    # in EPSG:25832; rings combined even-odd so holes stay holes). Stadt
+    # Cuxhaven duplicates of the city's own layer are dropped.
+    from shapely.geometry import Polygon as ShpPolygon
+    rings: dict = {}
+    lines = (base / "lkcux.dxf").read_text(encoding="utf-8", errors="replace").splitlines()
+    ent = layer = None
+    pts: list = []
+    x = None
+
+    def flush():
+        if ent == "LWPOLYLINE" and layer and len(pts) >= 3:
+            rings.setdefault(layer, []).append(list(pts))
+    for code, val in zip(lines[0::2], lines[1::2]):
+        code, val = code.strip(), val.strip()
+        if code == "0":
+            flush()
+            ent, layer, pts, x = val, None, [], None
+        elif ent == "LWPOLYLINE":
+            if code == "8":
+                layer = val
+            elif code == "10":
+                x = float(val)
+            elif code == "20" and x is not None:
+                pts.append((x, float(val)))
+                x = None
+    flush()
+
+    def ring_geom(rs):
+        g = None
+        for r in rs:
+            try:
+                p = ShpPolygon(r)
+                p = p if p.is_valid else p.buffer(0)
+            except Exception:  # noqa: BLE001
+                continue
+            g = p if g is None else g.symmetric_difference(p)
+        return g
+    cux_bp = {"1000", "10000", "10001", "10002", "3000", "3100", "2000", "6000"}
+
+    def cux():
+        for p in json.loads((base / "lkcux_attrs.json").read_text()):
+            iid = (p.get("InternalID") or "").strip()
+            g = ring_geom(rings.get(iid) or [])
+            art = str(p.get("PlanArt") or "")
+            nr, title = str(p.get("Nummer") or "").strip(), str(p.get("Name") or "").strip()
+            yield (f"lkcux-{iid}", to4326(g) if g is not None else None,
+                   dict(plan_type="BP" if art in cux_bp else "SO",
+                        name=" ".join(x for x in (f"B-Plan {nr}" if nr and art in cux_bp else nr, title) if x) or None,
+                        municipality=muni_name(re.sub(r",\s*(Stadt|Flecken)$", "", p.get("Stadt") or "")),
+                        stichtag=_past_date(de_date(p.get("RechtsDatum"))), link=link(p.get("ReferenzURL")),
+                        source="Bebauungspläne Landkreis Cuxhaven (cuxland-gis)"))
+    group("Landkreis Cuxhaven", cux())
+
+    # Landkreis Diepholz Kreis layer last: fills municipalities GovConnect lacks
+    # (no public document base for its URKUNDE paths → no links).
+    d = json.loads((base / "lkdiepholz.json").read_text())
+
+    def dh():
+        for kind, v in d.items():
+            for f in v["features"]:
+                p = f["properties"]
+                yield (f"lkdiepholz-{kind}-{p.get('OBJECTID')}", shp(f),
+                       dict(plan_type="BP" if kind == "bplan" else "SO",
+                            name=fass_name(" ".join(x for x in ((p.get("PLAN_NR") or "").strip(), (p.get("PLANNAME") or "").strip()) if x) or None,
+                                           p.get("FASSUNG")),
+                            municipality=muni_name(p.get("GEMEINDE")), status=(p.get("STAND") or "").strip() or None,
+                            stichtag=_past_date(ms_date(p.get("INKRAFT"))), source="Planauskunft Landkreis Diepholz"))
+    group("Landkreis Diepholz", dh())
+    for k, (a, dup) in stats.items():
+        print(f"  NI {k}: {a} added, {dup} duplicates of earlier sources skipped")
 
 
 def run_ni(out: Out) -> None:

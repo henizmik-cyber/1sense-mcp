@@ -378,11 +378,107 @@ per-Land sections below.
   SO. License stated: CC BY-NC-ND 4.0 (covered by the project's
   licenses-assumed decision). The map name is not published; found as
   the `/wms/<map>` MapServer path. Hansestadt Lüneburg is not in it.
-- Heidekreis (all municipalities): Minonexus outlines only (1,304 +
-  Munster 160, unnamed). The MRH service list names
-  `http://www2.heidekreis.de/wmsconnector/com.esri.wms.Esrimap/B_Plan_MRH`,
-  but that host times out from outside (internal-only); no other public
-  service found.
+- District sweep (2026-11-30, `dl_govconnect`, `dl_ni_weser_ems`,
+  `dl_ni_districts`, `dl_ni_west`; readers in `add_more_ni_districts`).
+  Each source group is loaded in preference order and checked against
+  everything loaded before it (IoU ≥ 0.6 → same plan → skipped), so Kreis
+  and municipal services that overlap never double a plan. Order and
+  result of the first run (added / duplicates skipped):
+  Osterholz 1,283/0 · Hildesheim 2,143/0 · Wolfenbüttel 988/0 · Nienburg
+  1,255/0 · Hameln-Pyrmont 1,281/0 · Holzminden 697/0 · Northeim 336/0 ·
+  Goslar 1,061/99 · Heidekreis 1,406/0 · Aurich 1,669/0 · Grafschaft
+  Kreis 730/0 · Grafschaft Gemeinden 878/763 · Meppen 623/0 · Twist 154/0 ·
+  Papenburg 677/0 · GovConnect 5,450/3,728 · RIWA 5,823/1,779 · Diepholz
+  405/1,917.
+  - Landkreis Osterholz (whole Kreis): ArcGIS
+    `https://gis.landkreis-osterholz.de/arcgis/rest/services/www/BPlanWWW/MapServer/0`
+    (1,183) + `SPlanWWW/MapServer/0` (100 Satzungen); PLANMANAGER schema,
+    id = PLANFASSID; link = URKUNDE or joined DOCS_Liste.Datei
+    ("VorlageAufstellung.pdf" placeholders dropped). No pagination,
+    maxRecordCount 2,500 → one query.
+  - Landkreis Hildesheim (Kreis municipalities; Alfeld not included):
+    `https://gis-services.landkreishildesheim.de/arcgis/rest/services/GeoPortal/Bauleitplanung/MapServer`
+    layers 0 (1,249) + 1 Änderungen (894); RECHTSURL PDF; INTPLANART
+    3/4/6/7/8 (Satzungen, Veränderungssperre, Sanierung, ÖBV) → SO.
+  - Landkreis Wolfenbüttel municipalities: `geoportal.lkwf.de/…/FB60_extern/MapServer/0`
+    (988); link = `https://geoportal.lkwf.de/Dokumente/doku/<Dateiname>_1<SatzungEndung>`
+    (the Kreis web map's popup template). Kontaktdaten/Adresse never requested.
+  - Landkreis Nienburg/Weser (all 36 municipalities):
+    `https://geoportal.lk-ni.de/server/rest/services/opengov/BPlaene_sonstigePlaene/MapServer`
+    layers 68 (1,163) + Satzungen 120/121/148/155; XPlanung coded fields
+    decoded from the layer domains; PDF = refRechtsplan (kombox.kdo.de share).
+  - Landkreis Hameln-Pyrmont (7 municipalities):
+    `https://gis.hameln-pyrmont.de/arcgis/rest/services/public/Planauskunft2021/MapServer`
+    layers 2 (1,218), 0 + 1 (63 Satzungen/ÖBV); PDF = I_Linkage.
+  - Landkreis Holzminden (all 6): `…/Themenkarten/BPlaene_Themenkarte/MapServer/0`
+    (697); PDF = `https://gis.landkreis-holzminden.de/Dokumente/B-Plan/<Kommune>/<Planname>`.
+  - Stadt Northeim: ArcGIS Online `agol_bauleitplan_auskunft_gdb/FeatureServer/0`
+    (336); PDF = `https://gis.northeim.de/arcgis_online/bebauungsplaene/static/dokumente/` + URKUNDE.
+    Rest of LK Northeim: nothing public (Einbeck's ipsyscon folder is token-gated).
+  - Landkreis Goslar (Kreis municipalities; Stadt Goslar duplicates dropped):
+    `https://webgis.landkreis-goslar.de/arcgis/rest/services/Fachdaten/Bebauungsplaene/MapServer`
+    layers 1 + 5; PDF = `https://webgis.landkreis-goslar.de/dokumente/` + URKUNDE.
+    The host's WAF blocks `is not null` in WHERE clauses.
+  - Heidekreis (all 11 (Samt)Gemeinden): `https://egov3.heidekreis.de/arcgis/rest/services/Geoportal/BPL_Geoportal/MapServer/0`
+    (1,406; no resultOffset paging → objectIds chunks). URL = Kreis PDF;
+    some return 404 upstream (kept as published). The MRH-listed
+    `www2.heidekreis.de` WMS is internal-only.
+  - Landkreis Aurich (all 15): `https://gis.landkreis-aurich.de/server/rest/services/Planung/Bauleitplanung/MapServer/1`
+    (1,669): number + type + status only — names are "Bebauungsplan Nr. X".
+  - Grafschaft Bentheim: Kreis layer `https://geo.grafschaft.de/arcgis/rest/services/REG_Geltungsbereiche/FeatureServer/0`
+    (730: Bad Bentheim, Neuenhaus, Wietmarschen) + 21 per-Gemeinde
+    MapServers `REG_Bebauungsplaene_<code>` (two misspelled upstream:
+    `REG_Bebaungsplaene_GD`, `REG_Bebauunsplaene_EN`). URKUNDE paths have
+    no public base → link = the municipal B-Plan page (Kreis layer) or none.
+    Schüttorf, Uelsen, Emlichheim core towns: no layer.
+  - Meppen: `https://geoportal.meppen.de/arcgis/rest/services/Portal/PORTAL_Bebauungsplaene/MapServer/0`
+    (623); RechstkraftStatus decoded (7 aufgehoben, Satzungen → SO).
+  - Twist: `https://hosting.ipsyscon.de/arcgis/rest/services/Twist/twist_bauleitplanung/MapServer`
+    1 + 5; PDF prefix `https://hosting.ipsyscon.de/dokumente_twist/`.
+  - Papenburg: MapServer WFS `https://geoportal.papenburg.de/services/wfs/bplan`
+    (`ms:BPlan` 341, `ms:Aenderungen` 322, `ms:Aufstellung` 14; GML, the
+    GeoJSON output arrives zipped); link = plan ZIP; dl-de/zero-2.0.
+  - GovConnect (KDO hale»connect, dl-de/zero-2.0): all municipal series
+    from the public CSW `https://inspire.govconnect.de/csw`
+    (`dc:type = 'series'`), 64 B-Plan/Satzungen collections; per
+    collection KDO 'originär' (`ogr:kdo_planung`, CSV — WKT in lat,lon;
+    Sachbearbeiter/Telefon/EMail columns dropped at download) >
+    `xplan:BP_Plan` (GeoJSON, Urkunde via externeReferenz) >
+    `plu:SpatialPlan`. Adds e.g. Ammerland (Apen, Bad Zwischenahn,
+    Edewecht), LK Oldenburg (Wardenburg, Hatten, Großenkneten, Hude,
+    Dötlingen, Wildeshausen, SG Harpstedt, Ganderkesee), Varel,
+    Lemwerder, LK Diepholz towns, Helmstedt Samtgemeinden.
+  - RIWA GeoServer (vianovis): `https://wms1.riwagis.de/geoserver/niedersachsen_bl/ows`
+    `niedersachsen_bl:niedersachsen_bl_bp_vianovis` (7,602; Cloppenburg,
+    Vechta, Ammerland incl. Rastede/Westerstede/Wiefelstede, Friesland,
+    LK Oldenburg, 254xxx). Only Bezeichnung/Gemeinde/Datum/status and the
+    document links are extracted from the popup HTML; the vianovis
+    viewer's own data API ("Access denied") is not used.
+  - Landkreis Diepholz Kreis layer `https://geo.diepholz.de/arcgis/rest/services/Download/Planauskunft_Download_AGO/MapServer`
+    1 + 4 (2,322) — loaded last; fills what GovConnect lacks; no links.
+  - Still nothing public: Wittmund, most of Wesermarsch, Friesland except
+    Varel/RIWA towns, Schaumburg except Obernkirchen/SG Niedernwöhren/SG
+    Sachsenhagen (NOLIS `navigator.sachsenhagen.de`, loaded), LK Göttingen
+    (TerraWeb guest login only), rest of LK Northeim, Emsland except
+    Meppen/Papenburg/Twist/Lingen (Lathen token-gated), LK Osnabrück
+    (promegis portals expose only per-plan raster WMS + bbox CSW, polygon
+    API behind login), Peine, Gifhorn, Uelzen, rest of Celle and Verden,
+    Hansestadt Lüneburg, Stadt Helmstedt, Alfeld, Schüttorf/Uelsen/Emlichheim.
+  - Landkreis Cuxhaven (all municipalities; Stadt Cuxhaven duplicates of
+    the city layer dropped): QGIS Server WMS
+    `https://cuxland-gis.landkreis-cuxhaven.de/wms/extern/bebauungsplaene_gdi`
+    (MRH list), layer "Geltungsbereich der Plaene (Flaeche)". Attributes:
+    GetFeatureInfo `application/geo+json` with
+    `FILTER=<layer>:"internalid" IS NOT NULL` over the Kreis extent (field
+    names lowercase in filters) → 2,818 (GKZ, Stadt, Ortsteil, Nummer,
+    Name, InternalID, PlanArt, RechtsDatum, ReferenzURL = PDF). Geometry is
+    not returned there, so outlines come from the same service's GetMap
+    `FORMAT=application/dxf&FORMAT_OPTIONS=MODE:NOSYMBOLOGY;LAYERATTRIBUTES:internalid`
+    (one DXF layer per InternalID, closed LWPOLYLINE rings, EPSG:25832;
+    rings combined even-odd) → 2,815 joined; 2,431 added after dedupe.
+  - Schaumburg (part): NOLIS `https://navigator.sachsenhagen.de` (354;
+    Obernkirchen, SG Niedernwöhren, SG Sachsenhagen; municipality from AGS).
+- Heidekreis: see the district sweep above (Kreis ArcGIS on egov3.heidekreis.de).
 - Landkreis Uelzen: only Rosche has outlines (Minonexus, 99, unnamed);
   `gis.rosche.de` resolves but times out. No public plan service for the
   Kreis or the other municipalities found (the MRH list only has the

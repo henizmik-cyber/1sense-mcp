@@ -409,6 +409,11 @@ def dl_ni(out: Path, resume: bool) -> None:
     dl_cities_ni_8(out, resume)
     dl_cities_ni_9(out, resume)
     dl_lklg(out, resume)
+    dl_ni_weser_ems(out, resume)
+    dl_govconnect(out, resume)
+    dl_ni_districts(out, resume)
+    dl_ni_west(out, resume)
+    dl_lkcux(out, resume)
 
 
 LGH_WFS = ("https://inspire.govconnect.de/ows/services/"
@@ -458,6 +463,8 @@ REGION_NOLIS = {
     # ingest takes from the Landkreis layer instead).
     "stade": "https://navigator.landkreis-stade.de",
     "bergen": "https://navigator.stadt-bergen.de",  # Stadt Bergen, Landkreis Celle
+    # Landkreis Schaumburg navigator: SG Niedernwöhren, Obernkirchen, SG Sachsenhagen
+    "schaumburg": "https://navigator.sachsenhagen.de",
 }
 SEELZE_WFS = "https://geodata.o-sp.de/service/seelze.cgi"  # o-sp.de/seelze/opendata, dl-de/by-2.0
 LAATZEN_LIST = "https://www.laatzen.de/de/mod/4,91,1191/ajax/1/objectList/"
@@ -1036,6 +1043,355 @@ MRH_ROW_WFS = "https://geodienste.hamburg.de/MRH_WFS_Rotenburg"
 # Landkreis Lüneburg's MRH plan service (MapServer, one WFS layer per
 # Samtgemeinde/Gemeinde; Hansestadt Lüneburg is not in it). GML only.
 LKLG_OWS = "https://geoportal.lklg.net/wms/bauleitplanung_mrh"
+
+
+LKOHZ_MS = "https://gis.landkreis-osterholz.de/arcgis/rest/services/www"
+LKAUR_LAYER = ("https://gis.landkreis-aurich.de/server/rest/services/Planung/"
+               "Bauleitplanung/MapServer/1")
+GOVCONNECT_CSW = "https://inspire.govconnect.de/csw"
+
+
+def dl_ni_weser_ems(out: Path, resume: bool) -> None:
+    """Landkreis Osterholz (whole Kreis, PLANMANAGER schema; no pagination,
+    maxRecordCount 2,500 > rows, so one query per layer) and Landkreis
+    Aurich (all 15 municipalities; number + type only). Contact fields are
+    never requested."""
+    path = out / "lkohz.json"
+    if not (resume and path.exists()):
+        got = {}
+        for kind, svc, pre in (("bplan", "BPlanWWW", "PLANMANAGER_B"),
+                               ("satzung", "SPlanWWW", "PLANMANAGER_S")):
+            fields = ",".join(f"{pre}.{f}" for f in (
+                "OBJECTID", "PLANID", "PLANFASSID", "PLAN_NR", "PLANNAME", "GEMEINDE", "STAND",
+                "FASSUNG", "INKRAFT", "URKUNDE", "PLANART")) + ",DOCS_Liste.Datei"
+            params = {"where": "1=1", "outFields": fields, "outSR": "4326", "f": "geojson"}
+            body = json.loads(fetch(f"{LKOHZ_MS}/{svc}/MapServer/0/query?"
+                                    + urllib.parse.urlencode(params)))
+            if "error" in body or body.get("exceededTransferLimit"):
+                raise SystemExit(f"osterholz {svc}: incomplete {str(body)[:200]}")
+            got[kind] = body.get("features") or []
+        path.write_text(json.dumps(got, ensure_ascii=False))
+        print("  landkreis osterholz:", {k: len(v) for k, v in got.items()})
+    path = out / "lkaurich.geojson"
+    if not (resume and path.exists()):
+        feats = _arcgis_all(LKAUR_LAYER, "OBJECTID,NR,ART,STATUS,AMTSBLATT,Gemeinde", "OBJECTID")
+        path.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                   ensure_ascii=False))
+        print(f"  landkreis aurich: {len(feats)}")
+
+
+def _arcgis_by_ids(layer: str, fields: str, chunk: int = 400) -> dict:
+    """Whole layer via returnIdsOnly + objectIds chunks — works on servers
+    that reject resultOffset paging (Heidekreis) as well as the rest.
+    Returns {"fields": layer field info (incl. coded-value domains),
+    "features": GeoJSON features in EPSG:4326}."""
+    info = json.loads(fetch(layer + "?f=json"))
+    ids_body = json.loads(fetch(layer + "/query?" + urllib.parse.urlencode(
+        {"where": "1=1", "returnIdsOnly": "true", "f": "json"})))
+    if "error" in ids_body:
+        raise SystemExit(f"{layer}: {ids_body['error']}")
+    ids = sorted(ids_body.get("objectIds") or [])
+    feats = []
+    for i in range(0, len(ids), chunk):
+        params = {"objectIds": ",".join(map(str, ids[i:i + chunk])), "outFields": fields,
+                  "outSR": "4326", "f": "geojson"}
+        got = json.loads(_post(layer + "/query", params))
+        if "error" in got:
+            raise SystemExit(f"{layer}: {got['error']}")
+        feats += got.get("features") or []
+    if len(feats) != len(ids):
+        print(f"    warning {layer}: {len(feats)} of {len(ids)} features")
+    return {"fields": info.get("fields") or [], "features": feats}
+
+
+def _post(url: str, params: dict, retries: int = 5) -> bytes:
+    data = urllib.parse.urlencode(params).encode()
+    last = None
+    for attempt in range(1, retries + 1):
+        try:
+            req = urllib.request.Request(url, data=data, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                return resp.read()
+        except Exception as e:  # noqa: BLE001
+            last = e
+            time.sleep(attempt * 5)
+    raise SystemExit(f"FAILED POST {url}: {last}")
+
+
+# Kreis/municipal ArcGIS layers found 2026-11-30 (see docs/zoning-inventory.md).
+# Only plan facts are requested; SACHBEARB/TELEFON/EMAIL/I_*Individual*/
+# Kontaktdaten/Adresse fields are never in outFields.
+NI_DISTRICTS = {
+    "lkhildesheim": [
+        ("https://gis-services.landkreishildesheim.de/arcgis/rest/services/GeoPortal/Bauleitplanung/MapServer/0",
+         "OBJECTID,NAME,NUMMER,FASSUNG,STADT,ORTSTEIL,RECHTDATUM,INTPLANART,RECHTSURL", "plan"),
+        ("https://gis-services.landkreishildesheim.de/arcgis/rest/services/GeoPortal/Bauleitplanung/MapServer/1",
+         "OBJECTID,NAME,NUMMER,FASSUNG,STADT,ORTSTEIL,RECHTDATUM,INTPLANART,RECHTSURL", "aenderung")],
+    "lkwf": [("https://geoportal.lkwf.de/arcgis/rest/services/fachdaten/FB60_extern/MapServer/0",
+              "OBJECTID,PlanNr,Planbezeichnung,Verfahrensstand,Verfahrensstand_,Dateiname,"
+              "Samtgemeinde,SatzungEndung,Gemeinde", "plan")],
+    "lknienburg": [
+        (f"https://geoportal.lk-ni.de/server/rest/services/opengov/BPlaene_sonstigePlaene/MapServer/{n}",
+         "*", kind) for n, kind in ((68, "bplan"), (121, "satzung"), (120, "satzung"),
+                                    (148, "satzung"), (155, "satzung"))],
+    "lkdiepholz": [
+        ("https://geo.diepholz.de/arcgis/rest/services/Download/Planauskunft_Download_AGO/MapServer/1",
+         "OBJECTID,PLANID,PLANNAME,PLAN_NR,GEMEINDE,FASSUNG,STAND,INKRAFT,PLANART", "bplan"),
+        ("https://geo.diepholz.de/arcgis/rest/services/Download/Planauskunft_Download_AGO/MapServer/4",
+         "OBJECTID,PLANID,PLANNAME,PLAN_NR,GEMEINDE,FASSUNG,STAND,INKRAFT,PLANART", "satzung")],
+    "heidekreis": [("https://egov3.heidekreis.de/arcgis/rest/services/Geoportal/BPL_Geoportal/MapServer/0",
+                    "BPL_BEZEICHNUNG,BPL_BEZEICHNUNG_TECH,BPL_STADT_GEM,BPL_STATUS,BPL_RECHT_DAT,URL",
+                    "bplan")],
+    "lkhamelnpyrmont": [
+        ("https://gis.hameln-pyrmont.de/arcgis/rest/services/public/Planauskunft2021/MapServer/2",
+         "OBJECTID,PLANNAME,PLAN_NR,GEMEINDE,FASSUNG,STAND,INKRAFT,PLANART,I_Linkage", "bplan"),
+        ("https://gis.hameln-pyrmont.de/arcgis/rest/services/public/Planauskunft2021/MapServer/0",
+         "OBJECTID,PLANNAME,PLAN_NR,GEMEINDE,FASSUNG,STAND,INKRAFT,PLANART,I_Linkage", "satzung"),
+        ("https://gis.hameln-pyrmont.de/arcgis/rest/services/public/Planauskunft2021/MapServer/1",
+         "OBJECTID,PLANNAME,PLAN_NR,GEMEINDE,FASSUNG,STAND,INKRAFT,PLANART,I_Linkage", "satzung")],
+    "lkholzminden": [("https://gis.landkreis-holzminden.de/gisserver/rest/services/Themenkarten/"
+                      "BPlaene_Themenkarte/MapServer/0",
+                      "NR,NAME,ORTSTEIL,Rkraft,Kommune,Datei,Planname", "bplan")],
+    "northeim": [("https://services9.arcgis.com/4rWCZjtvXr9LJlKG/arcgis/rest/services/"
+                  "agol_bauleitplan_auskunft_gdb/FeatureServer/0",
+                  "OBJECTID,PLAN_NR,PLANNAME,PLANART,GEMEINDE,STAND,FASSUNG,INKRAFT,URKUNDE", "bplan")],
+    "lkgoslar": [
+        ("https://webgis.landkreis-goslar.de/arcgis/rest/services/Fachdaten/Bebauungsplaene/MapServer/1",
+         "OBJECTID,PLANNAME,PLAN_NR,GEMEINDE,FASSUNG,STAND,INKRAFT,URKUNDE,PLANART", "bplan"),
+        ("https://webgis.landkreis-goslar.de/arcgis/rest/services/Fachdaten/Bebauungsplaene/MapServer/5",
+         "OBJECTID,PLANNAME,PLAN_NR,GEMEINDE,FASSUNG,STAND,INKRAFT,URKUNDE,PLANART", "satzung")],
+}
+
+
+RIWA_WFS = "https://wms1.riwagis.de/geoserver/niedersachsen_bl/ows"
+GRAFSCHAFT = "https://geo.grafschaft.de/arcgis/rest/services"
+GRAFSCHAFT_GEM = {  # per-Gemeinde MapServers: service name -> layer id
+    **{c: 0 for c in ("NH", "GD", "ES", "OW", "LA", "RI", "GT", "IB", "LG", "OH", "QU", "SA",
+                      "WL", "WS")},
+    **{c: 1 for c in ("BB", "GK", "HA", "HO", "IT")}, "WM": 2}
+PAPENBURG_WFS = "https://geoportal.papenburg.de/services/wfs/bplan"
+
+
+LKCUX_WMS = "https://cuxland-gis.landkreis-cuxhaven.de/wms/extern/bebauungsplaene_gdi"
+LKCUX_LAYER = "Geltungsbereich der Plaene (Flaeche)"
+LKCUX_BBOX = "460481,5900681,525062,5974487"  # Kreis extent, EPSG:25832 (from capabilities)
+
+
+def dl_lkcux(out: Path, resume: bool) -> None:
+    """Landkreis Cuxhaven (QGIS Server, WMS only; listed in the MRH service
+    list). Attributes: GetFeatureInfo with the QGIS FILTER extension over the
+    Kreis extent (geometry is not returned there). Outlines: the same
+    service's GetMap in DXF format, where each polyline's layer is the plan's
+    InternalID — joined at ingest."""
+    path = out / "lkcux_attrs.json"
+    if not (resume and path.exists()):
+        params = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetFeatureInfo",
+                  "LAYERS": LKCUX_LAYER, "QUERY_LAYERS": LKCUX_LAYER, "CRS": "EPSG:25832",
+                  "BBOX": LKCUX_BBOX, "WIDTH": "900", "HEIGHT": "900",
+                  "FILTER": f'{LKCUX_LAYER}:"internalid" IS NOT NULL',
+                  "FEATURE_COUNT": "10000", "INFO_FORMAT": "application/geo+json"}
+        body = json.loads(fetch(LKCUX_WMS + "?" + urllib.parse.urlencode(params), timeout=600))
+        rows = [f.get("properties") or {} for f in body.get("features") or []]
+        path.write_text(json.dumps(rows, ensure_ascii=False))
+        print(f"  landkreis cuxhaven attributes: {len(rows)}")
+    path = out / "lkcux.dxf"
+    if not (resume and path.exists()):
+        params = {"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap",
+                  "LAYERS": LKCUX_LAYER, "STYLES": "", "CRS": "EPSG:25832", "BBOX": LKCUX_BBOX,
+                  "WIDTH": "4000", "HEIGHT": "4570", "FORMAT": "application/dxf",
+                  "FORMAT_OPTIONS": "MODE:NOSYMBOLOGY;LAYERATTRIBUTES:internalid"}
+        path.write_bytes(fetch(LKCUX_WMS + "?" + urllib.parse.urlencode(params), timeout=600))
+        print(f"  landkreis cuxhaven dxf: {path.stat().st_size} bytes")
+
+
+def dl_ni_west(out: Path, resume: bool) -> None:
+    """RIWA GeoServer (vianovis B-Pläne of LK Cloppenburg, Vechta, Ammerland,
+    Friesland, Oldenburg and more; only plan facts are extracted from the
+    popup HTML), Grafschaft Bentheim (Kreis layer + per-Gemeinde services),
+    Meppen, Twist (ipsyscon) and Papenburg (MapServer WFS, GML)."""
+    import html as htmllib
+    path = out / "riwa.json"
+    if not (resume and path.exists()):
+        rows, start = [], 0
+        while True:
+            params = {"service": "WFS", "version": "2.0.0", "request": "GetFeature",
+                      "typeNames": "niedersachsen_bl:niedersachsen_bl_bp_vianovis",
+                      "outputFormat": "application/json", "srsName": "EPSG:25832",
+                      "count": "2000", "startIndex": str(start), "sortBy": "fid_parent"}
+            got = json.loads(fetch(RIWA_WFS + "?" + urllib.parse.urlencode(params)))
+            batch = got.get("features") or []
+            for f in batch:
+                p = f.get("properties") or {}
+                h = p.get("txt_html") or ""
+                cell = {m[0]: htmllib.unescape(re.sub(r"<[^>]+>", "", m[1])).strip()
+                        for m in re.findall(r"<tr class='([a-z_]+)'><th>[^<]*</th><td>(.*?)</td></tr>", h, re.S)}
+                files = re.findall(r"<th>([^<]*)</th><td><a [^>]*href='([^']+)'", h)
+                rows.append({"geometry": f.get("geometry"), "id": f.get("id"),
+                             "nr_gmd": p.get("nr_gmd"), "gdesl": p.get("gdesl"),
+                             "art": p.get("kategorie_art"), "status": p.get("kategorie_status"),
+                             "bezeichnung": cell.get("bezeichnung"), "gemeinde": cell.get("gemeinde"),
+                             "datum": cell.get("datum_rechtsverb"),
+                             "files": [{"label": a, "url": b} for a, b in files]})
+            if len(batch) < 2000:
+                break
+            start += 2000
+        path.write_text(json.dumps(rows, ensure_ascii=False))
+        print(f"  riwa: {len(rows)}")
+    path = out / "grafschaft.json"
+    if not (resume and path.exists()):
+        got = {"kreis": _arcgis_by_ids(
+            f"{GRAFSCHAFT}/REG_Geltungsbereiche/FeatureServer/0",
+            "OBJECTID,PLAN_NR,PLANNAME,GEMEINDE,GEMEINDENR,STAND,FASSUNG,INKRAFT,PLANART,PLANID,URL")}
+        # Service names as published (two are misspelled upstream).
+        svc = {c: f"REG_Bebauungsplaene_{c}" for c in GRAFSCHAFT_GEM}
+        svc.update(GD="REG_Bebaungsplaene_GD", EN="REG_Bebauunsplaene_EN")
+        for code in list(GRAFSCHAFT_GEM) + ["EN"]:
+            lyr = GRAFSCHAFT_GEM.get(code, 0)
+            got[code] = _arcgis_by_ids(
+                f"{GRAFSCHAFT}/{svc[code]}/MapServer/{lyr}",
+                "OBJECTID,Gemeinde,Plan_Nr,Name_des_Plans,Art,Fassung,Rechtsstandtext,Stand,"
+                "Inkrafttreten_Wirksamkeit")
+        path.write_text(json.dumps(got, ensure_ascii=False))
+        print("  grafschaft:", {k: len(v["features"]) for k, v in got.items()})
+    path = out / "meppen.json"
+    if not (resume and path.exists()):
+        got = _arcgis_by_ids("https://geoportal.meppen.de/arcgis/rest/services/Portal/"
+                             "PORTAL_Bebauungsplaene/MapServer/0",
+                             "OBJECTID,BPlanNr,BPlan,BPlanBez,FassungNr,RechstkraftStatus,"
+                             "RechtskraftSeit,URL_Datei")
+        path.write_text(json.dumps(got, ensure_ascii=False))
+        print(f"  meppen: {len(got['features'])}")
+    path = out / "twist.json"
+    if not (resume and path.exists()):
+        tw = "https://hosting.ipsyscon.de/arcgis/rest/services/Twist/twist_bauleitplanung/MapServer"
+        got = {"bplan": _arcgis_by_ids(f"{tw}/1", MAPSOL_FIELDS),
+               "satzung": _arcgis_by_ids(f"{tw}/5", MAPSOL_FIELDS)}
+        path.write_text(json.dumps(got, ensure_ascii=False))
+        print("  twist:", {k: len(v["features"]) for k, v in got.items()})
+    dest = out / "papenburg"
+    if not (resume and dest.exists() and any(dest.iterdir())):
+        dest.mkdir(parents=True, exist_ok=True)
+        for typ in ("ms:BPlan", "ms:Aenderungen", "ms:Aufstellung"):
+            params = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+                      "TYPENAMES": typ}
+            body = fetch(PAPENBURG_WFS + "?" + urllib.parse.urlencode(params))
+            (dest / f"{typ.split(':')[1]}.gml").write_bytes(body)
+            print(f"  papenburg {typ}: {body.count(b'<wfs:member>')}")
+
+
+def dl_ni_districts(out: Path, resume: bool) -> None:
+    for name, layers in NI_DISTRICTS.items():
+        path = out / f"{name}.json"
+        if resume and path.exists():
+            continue
+        got: dict = {}
+        for url, fields, kind in layers:
+            if fields == "*":  # Nienburg: list fields explicitly from layer info, minus contacts
+                info = json.loads(fetch(url + "?f=json"))
+                bad = re.compile(r"(?i)sachbearb|telefon|e_?mail|individual|kontakt|adresse|phone")
+                fields = ",".join(f["name"] for f in info.get("fields") or []
+                                  if f.get("type") != "esriFieldTypeGeometry" and not bad.search(f["name"]))
+            res = _arcgis_by_ids(url, fields)
+            got.setdefault(kind, {"fields": res["fields"], "features": []})
+            got[kind]["features"] += res["features"]
+        path.write_text(json.dumps(got, ensure_ascii=False))
+        print(f"  {name}:", {k: len(v["features"]) for k, v in got.items()})
+
+
+def dl_govconnect(out: Path, resume: bool) -> None:
+    """Every municipal B-Plan/Satzungen collection on GovConnect (KDO
+    hale»connect, dl-de/zero-2.0), enumerated from its public CSW (series
+    records). Per collection one format, by preference: KDO 'originär'
+    (ogr:kdo_planung, CSV — the GeoJSON is truncated; Sachbearbeiter/
+    Telefon/EMail columns are dropped before writing), XPlanung BP_Plan
+    (GeoJSON), INSPIRE PLU SpatialPlan (GeoJSON). F-Pläne and test series
+    are skipped. Duplicates of sources loaded elsewhere are removed at
+    ingest by geometry."""
+    import csv
+    import io
+    dest = out / "govconnect"
+    dest.mkdir(parents=True, exist_ok=True)
+    recs, start = [], 1
+    while True:
+        params = {"service": "CSW", "version": "2.0.2", "request": "GetRecords",
+                  "typeNames": "csw:Record", "resultType": "results", "elementSetName": "full",
+                  "maxRecords": "50", "startPosition": str(start),
+                  "constraintLanguage": "CQL_TEXT", "constraint_language_version": "1.1.0",
+                  "constraint": "dc:type = 'series'"}
+        x = fetch(GOVCONNECT_CSW + "?" + urllib.parse.urlencode(params)).decode("utf-8", "replace")
+        page = re.findall(r"<csw:Record>(.*?)</csw:Record>", x, re.S)
+        for r in page:
+            t = re.search(r"<dc:title>(.*?)</dc:title>", r, re.S)
+            w = re.findall(r'scheme="OGC:WFS">([^<]*)', r)
+            if t and w:
+                import html as htmllib
+                recs.append((htmllib.unescape(t.group(1)).strip(), w[0].split("?")[0]))
+        m = re.search(r'nextRecord="(\d+)"', x)
+        if not page or not m or m.group(1) == "0":
+            break
+        start = int(m.group(1))
+    groups: dict = {}
+    for title, url in recs:
+        if re.search(r"Flächennutzungsplan|Testreihe|Datensatz-Titel", title):
+            continue
+        if not re.search(r"Bebauungspl|BPläne|Satzungen", title):
+            continue
+        stem = re.split(r"\s+-\s+|\s+nach\s+|\s+in\s+(?:INSPIRE|XPlan)", title)[0].strip()
+        stem = re.sub(r"\s*\(Datensatzreihe\)\s*$", "", stem)
+        groups.setdefault(stem, []).append((title, url))
+    print(f"  govconnect: {len(recs)} series, {len(groups)} B-Plan/Satzungen collections")
+    pref = {"ogr:kdo_planung": 0, "xplan:BP_Plan": 1, "plu:SpatialPlan": 2}
+    for stem, cands in sorted(groups.items()):
+        key = re.sub(r"[^A-Za-z0-9]+", "_", stem).strip("_")[:80]
+        path = dest / f"{key}.json"
+        if resume and path.exists():
+            continue
+        best = None
+        for title, url in cands:
+            try:
+                caps = fetch(url + "?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetCapabilities",
+                             retries=2).decode("utf-8", "replace")
+            except SystemExit:
+                continue
+            # <Name xmlns:xplan="…">xplan:BP_Plan</Name> — attributes on the tag
+            names = set(re.findall(r"<(?:wfs:)?Name(?:\s[^>]*)?>([^<]+)</(?:wfs:)?Name>", caps))
+            for typ in names & pref.keys():
+                if best is None or pref[typ] < pref[best[2]]:
+                    best = (title, url, typ)
+        if best is None:
+            print(f"    {stem}: no usable typename")
+            continue
+        title, url, typ = best
+        base = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": typ}
+        if typ == "ogr:kdo_planung":
+            raw = fetch(url + "?" + urllib.parse.urlencode({**base, "OUTPUTFORMAT": "text/csv"}))
+            rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig", "replace"))))
+            drop = {"sachbearbeiter", "telefon", "email", "e_mail", "ansprechpartner"}
+            rows = [{k: v for k, v in r.items() if k and k.lower() not in drop} for r in rows]
+            payload = {"title": title, "url": url, "typename": typ, "rows": rows}
+            n = len(rows)
+        else:
+            feats, st = [], 0
+            while True:
+                params = {**base, "OUTPUTFORMAT": "application/geo+json", "COUNT": "1000",
+                          "STARTINDEX": str(st)}
+                try:
+                    got = json.loads(fetch(url + "?" + urllib.parse.urlencode(params), retries=2))
+                except (SystemExit, ValueError) as e:
+                    print(f"    {stem}: {typ} failed ({str(e)[:80]})")
+                    feats = None
+                    break
+                batch = got.get("features") or []
+                feats += batch
+                if len(batch) < 1000:
+                    break
+                st += 1000
+            if feats is None:
+                continue
+            payload = {"title": title, "url": url, "typename": typ, "features": feats}
+            n = len(feats)
+        path.write_text(json.dumps(payload, ensure_ascii=False))
+        print(f"    {stem}: {typ} {n}")
 
 
 def dl_lklg(out: Path, resume: bool) -> None:
