@@ -223,8 +223,19 @@ def dl_bw(out: Path, resume: bool) -> None:
              srs="EPSG:4326")
 
 
+def dl_rp(out: Path, resume: bool) -> None:
+    """Rheinland-Pfalz: 'Metadaten Bebauungspläne RP' MapServer WFS
+    (dl-de/by-2.0, Zentrale Stelle GDI-RP) — outlines + ISO metadata link."""
+    base = ("https://www.geoportal.rlp.de/cgi-bin/mapserv?"
+            "map=/data/mapbender/tools/wms_extent/metadata_bplan.map")
+    page_wfs(out, "bplan", base, "gdi-rp:bplan_polygon", count=1000,
+             output="application/json; subtype=geojson", srs="EPSG:4326",
+             resume=resume)
+
+
 DOWNLOADERS = {
     "01": dl_sh,
+    "07": dl_rp,
     "08": dl_bw,
     "02": dl_hh,
     "04": dl_hb,

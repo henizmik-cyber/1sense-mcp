@@ -86,7 +86,7 @@ export const TOOLS: ToolDef[] = [
       zoning: z
         .string()
         .optional()
-        .describe("Zoning keyword — NOT applied (no XPlanung data yet); stated in the response if passed"),
+        .describe("Zoning keyword — NOT applied as a search filter (zoning coverage is partial); use get_zoning per parcel. Stated in the response if passed"),
       limit: z.number().int().min(1).max(100).optional().describe("Max results, default 20"),
     },
     handler: searchParcels,

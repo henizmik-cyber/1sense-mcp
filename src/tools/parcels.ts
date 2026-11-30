@@ -328,7 +328,7 @@ export async function searchParcels(
   const notes: string[] = [COVERED_NOTE, DERIVED_NOTE];
   if (args.zoning) {
     notes.push(
-      "`zoning` filter was ignored: zoning (XPlanung/B-Plan) data is not part of v1 — no result was filtered by it.",
+      "`zoning` filter was ignored — no result was filtered by it. Zoning (Bauleitplan) data covers only part of Germany, so it is not used as a search filter; call get_zoning for a parcel to see its plan and Festsetzungen where published.",
     );
   }
   if (args.has_building !== undefined || args.min_floor_area_m2 !== undefined ||

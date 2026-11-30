@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# Build the national bplan tileset from per-Land NDJSON. A Land's file in
-# out-fix/tiles (a corrected re-ingest) takes precedence over out/tiles.
+# Build the national bplan tileset from per-Land NDJSON. For each Land the
+# newest pass wins: out-rp/ (RP, added later) > out-fix/ (corrected
+# re-ingest) > out/ (first pass).
 #   scripts/ingest/build_bplan_tiles.sh [output.pmtiles]
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="${1:-out-fix/tiles/bplan_v1.pmtiles}"
 mkdir -p "$(dirname "$OUT")"
 inputs=()
-for L in 01 02 04 05 08 11 12 13 14 15 16; do
-  if [ -f "out-fix/tiles/bplan_$L.ndjson" ]; then
-    inputs+=("out-fix/tiles/bplan_$L.ndjson")
-  else
-    inputs+=("out/tiles/bplan_$L.ndjson")
-  fi
+for L in 01 02 04 05 07 08 11 12 13 14 15 16; do
+  for d in out-rp out-fix out; do
+    if [ -f "$d/tiles/bplan_$L.ndjson" ]; then
+      inputs+=("$d/tiles/bplan_$L.ndjson")
+      break
+    fi
+  done
 done
 cat "${inputs[@]}" > "$(dirname "$OUT")/bplan_all.ndjson"
 tippecanoe -o "$OUT" -l bplan -Z8 -z14 -q --force \

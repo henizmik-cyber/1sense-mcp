@@ -1,0 +1,68 @@
+"""Live smoke test of the zoning data path, mirroring src/lib/zoning.ts:
+bbox candidates from D1 (onesense-zoning), point-in-polygon against the R2
+geometry, then Festsetzungen for content plans. Read-only."""
+import json
+import os
+import subprocess
+import sys
+
+import boto3
+from shapely.geometry import Point, shape
+
+REPO = sys.argv[1]
+s3 = boto3.client(
+    "s3",
+    endpoint_url=f"https://{os.environ['CLOUDFLARE_ACCOUNT_ID']}.r2.cloudflarestorage.com",
+    aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+    aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+    region_name="auto",
+)
+
+
+def d1(sql: str):
+    out = subprocess.run(
+        ["npx", "wrangler", "d1", "execute", "onesense-zoning", "--remote", "--json",
+         "--command", sql],
+        cwd=REPO, capture_output=True, text=True, check=True,
+    ).stdout
+    return json.loads(out)[0]["results"]
+
+
+def inside(key: str, pt: Point) -> bool:
+    obj = s3.get_object(Bucket="onesense-geo", Key=key)
+    return shape(json.loads(obj["Body"].read())["geometry"]).contains(pt)
+
+
+POINTS = {
+    "Hamburg-Ottensen (street inside a plan)": (53.5527, 9.9269),
+    "Hamburg zone A": (53.557963, 9.930294),
+    "Hamburg zone B": (53.631246, 10.166122),
+    "Hamburg zone C": (53.579194, 10.05441),
+    "Magdeburg-Stadtfeld": (52.1279, 11.6055),
+    "Köln-Ehrenfeld": (50.9497, 6.9170),
+    "München (expect none)": (48.1372, 11.5755),
+}
+
+for label, (lat, lng) in POINTS.items():
+    pt = Point(lng, lat)
+    cands = d1(
+        f"SELECT plan_id, land, name, level, link, geometry_key FROM bplan_plans "
+        f"WHERE minx <= {lng} AND maxx >= {lng} AND miny <= {lat} AND maxy >= {lat} "
+        f"ORDER BY (maxx-minx)*(maxy-miny) LIMIT 60"
+    )
+    hits = [c for c in cands if inside(c["geometry_key"], pt)]
+    print(f"\n{label}: {len(cands)} bbox candidates, {len(hits)} containing")
+    for h in hits[:3]:
+        print(f"  plan {h['name']!r} level={h['level']} link={(h['link'] or '-')[:70]}")
+        if h["level"] == "content":
+            zones = d1(
+                f"SELECT art_der_nutzung, allg_nutzung, grz, gfz, max_floors, geometry_key "
+                f"FROM bplan_zones WHERE plan_id = '{h['plan_id']}' "
+                f"AND minx <= {lng} AND maxx >= {lng} AND miny <= {lat} AND maxy >= {lat}"
+            )
+            zin = [z for z in zones if inside(z["geometry_key"], pt)]
+            for z in zin[:2]:
+                print(f"    zone art={z['art_der_nutzung']} allg={z['allg_nutzung']} "
+                      f"GRZ={z['grz']} GFZ={z['gfz']} Z={z['max_floors']}")
+            if not zin:
+                print("    (point is in the plan but not in a Baugebiets-Teilfläche — e.g. a street)")

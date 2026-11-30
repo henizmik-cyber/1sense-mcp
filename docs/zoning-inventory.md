@@ -39,6 +39,46 @@ GRZ/GFZ openly, all via the lat/lon xPlanBox ("XPlanSynWFS", GML 3.2,
 EPSG:25832, `startIndex/count` paging, `resolvedepth=*` inlines referenced
 objects). Everything else is Layer 2.
 
+## As ingested (2026-11-30)
+
+D1 `onesense-zoning` (binding `DB_ZONING`, 99 MB — ~1% of the 10 GB cap),
+R2 `geo/bplan/<land>/…` (plan + zone geometries), tileset
+`tiles/bplan_v1.pmtiles` (z8–14, ~78 MB, layer `bplan`: `id`, `name`,
+`t` plan type, `lv` content|boundary).
+
+| Land | Plans | with Festsetzungen | Zones | with document link |
+|---|---|---|---|---|
+| 01 SH | 791 | 676 | 3,915 | 649 |
+| 02 HH | 3,049 | 2,111 | 23,161 | 3,049 |
+| 04 HB | 1,491 | 56 | 410 | 1,477 |
+| 05 NRW | 74,965 | — | — | 74,888 |
+| 07 RP | 14,673 | — | — | 14,673 (ISO metadata page → scan) |
+| 08 BW | 31,552 | — | — | 0 (none in source) |
+| 11 BE | 4,120 | — | — | 2,845 |
+| 12 BB | 6,911 | — | — | 0 (none in source) |
+| 13 MV | 7,135 | — | — | 7,135 |
+| 14 SN | 7,298 | — | — | 0 (none in source) |
+| 15 ST | 5,702 | 5,117 | 23,521 | 5,675 |
+| 16 TH | 5,458 | — | — | 5,458 |
+| **Total** | **163,145** | **7,960** | **51,007** | |
+
+Fill rates on zones: Art der Nutzung ~99% (ST/SH/HB), ~70% (HH);
+GRZ 82–90% (ST/SH/HB), ~33% (HH — legacy plans set Z/GFZ instead);
+GFZ 43–50%. Absent values are NULL, never estimated.
+
+Ingest rules worth knowing:
+- A Baugebiets-Teilfläche is kept unless its `rechtscharakter` is explicitly
+  non-binding (Hinweis, NachrichtlicheUebernahme, Vermerk, Kennzeichnung,
+  Darstellung). XPlanung 4.x writes "Festsetzung BPlan" and legacy plans
+  "Unbekannt" — an earlier exact-match filter silently dropped 8,300 zones.
+- Links are only ever taken from the source (XPlanSyn `externeReferenz`,
+  preferring the Rechtsplan; Hamburg's own `bplaene.planrecht`); URL fields
+  with free text ("Nicht vorhanden", "0") are dropped; the Worker passes
+  only absolute http(s) URLs (`safeLink`).
+- RP's `responsible_party_*` (contact names/e-mails) are never stored.
+- `inside_bplan` excludes Flächennutzungspläne; it is a derived signal, not
+  a §34/§35 determination.
+
 ## Per-Land detail and gotchas
 
 ### 01 Schleswig-Holstein — content (partial coverage)
@@ -114,7 +154,7 @@ objects). Everything else is Layer 2.
   AccessConstraints per service before any future ingest.
 - Not loaded in v1; candidate for a per-Kreis follow-up.
 
-### 07 Rheinland-Pfalz — metadata umringe + scans
+### 07 Rheinland-Pfalz — metadata umringe + scans (14,673 ingested)
 - WFS (MapServer): `https://www.geoportal.rlp.de/cgi-bin/mapserv?map=/data/mapbender/tools/wms_extent/metadata_bplan.map`
   type `gdi-rp:bplan_polygon`, 14,950 polygons; OGC API facade
   `/spatial-objects/557` (limit must be 1,5,10,20,…). dl-de/by-2.0.

@@ -779,8 +779,38 @@ def run_bw(out: Out) -> None:
         )
 
 
+def run_rp(out: Out) -> None:
+    """Rheinland-Pfalz: 'Metadaten Bebauungspläne RP' (dl-de/by-2.0, Zentrale
+    Stelle GDI-RP). The link is the plan's published ISO metadata page, which
+    links the georeferenced scan. responsible_party_* fields (contact names
+    and e-mails) are deliberately NOT kept — no personal data, ever."""
+    src = "Metadaten Bebauungspläne RP, Zentrale Stelle GDI-RP (dl-de/by-2.0)"
+    for f in geojson_features("downloads/bplan_07/bplan_page_*.json"):
+        p = f.get("properties") or {}
+        title = (p.get("title") or "").strip() or None
+        muni = None
+        if title and " - " in title:
+            muni = title.rsplit(" - ", 1)[1].strip() or None
+            muni = re.sub(r"^(Ortsgemeinde|Stadt|Verbandsgemeinde|Gemeinde)\s+", "", muni) \
+                if muni else None
+        m = re.search(r"\[(BPlan\.[\d.]+)\]", p.get("abstract") or "")
+        out.add_plan(
+            m.group(1) if m else (p.get("uuid") or p.get("metadata_id")),
+            shape_of(f),
+            name=title,
+            municipality=muni,
+            plan_type="BP",
+            status=None,  # the metadata layer carries no legal status
+            stichtag=None,
+            level="boundary",
+            link=p.get("link"),
+            source=src,
+        )
+
+
 READERS: dict[str, callable] = {
     "01": run_sh,
+    "07": run_rp,
     "02": run_hh,
     "04": run_hb,
     "05": run_nrw,
