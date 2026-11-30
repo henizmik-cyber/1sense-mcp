@@ -53,7 +53,9 @@
   // Public values (secrets go through `wrangler secret put`). Clerk publishable
   // key: Development instance for now; swap for pk_live_ with the production instance.
   "vars": {
-    "CLERK_PUBLISHABLE_KEY": "pk_test_c3VyZS1tb2xlLTI2LmNsZXJrLmFjY291bnRzLmRldiQ"
+    "CLERK_PUBLISHABLE_KEY": "pk_test_c3VyZS1tb2xlLTI2LmNsZXJrLmFjY291bnRzLmRldiQ",
+    // Stripe test mode, account "1Sense": product 1Sense Pro, 499 EUR / month.
+    "STRIPE_PRICE_ID": "price_1UhUk0AqHCmNnL74kq45LIJD"
   },
   "routes": [
     { "pattern": "1sensedata.com/access*", "zone_name": "1sensedata.com" },

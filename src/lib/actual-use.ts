@@ -39,7 +39,7 @@ export const ACTUAL_USE_DE: Record<ActualUse, string> = {
 };
 
 /** Länder (2-digit prefixes) whose actual use is published (tiles + R2 lookup). */
-export const ACTUAL_USE_LANDS: readonly string[] = ["02", "03", "04", "05", "06", "07", "08", "10", "11", "12", "13", "14", "15"];
+export const ACTUAL_USE_LANDS: readonly string[] = ["01", "02", "03", "04", "05", "06", "07", "08", "10", "11", "12", "13", "14", "15", "16"];
 
 /** Coverage line for search results: where actual use exists and where it is searchable. */
 export function actualUseCoverageNote(landNames: Record<string, string>): string {

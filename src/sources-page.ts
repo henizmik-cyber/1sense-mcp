@@ -19,7 +19,7 @@ const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
 
 const SOURCES: Source[] = [
   { land: "Nordrhein-Westfalen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© Geobasis NRW", license: "dl-de/zero-2.0", licenseUrl: DL_ZERO },
-  { land: "Schleswig-Holstein", data: "Flurstücke, Luftbilder, 3D-Gebäude", credit: "© GeoBasis-DE/LVermGeo SH", license: "CC BY 4.0", licenseUrl: CC_BY },
+  { land: "Schleswig-Holstein", data: "Flurstücke, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis-DE/LVermGeo SH", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Hamburg", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung (LGV)", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Niedersachsen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis-DE/LGLN 2026", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Bremen", data: "Flurstücke, Bodenrichtwerte (über BORIS.NI), Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "Landesamt GeoInformation Bremen", license: "CC BY 4.0", licenseUrl: CC_BY },
@@ -32,7 +32,7 @@ const SOURCES: Source[] = [
   { land: "Mecklenburg-Vorpommern", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis-DE/M-V 2026", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Sachsen", data: "Flurstücke, Luftbilder, 3D-Gebäude, Bodenrichtwerte (nur Kartenbild), Tatsächliche Nutzung (ALKIS)", credit: "Quelle: GeoSN", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Sachsen-Anhalt", data: "Flurstücke, Bodenrichtwerte, Luftbilder, 3D-Gebäude, Tatsächliche Nutzung (ALKIS)", credit: "© GeoBasis-DE / LVermGeo ST", license: "dl-de/by-2.0", licenseUrl: DL_BY },
-  { land: "Thüringen", data: "Flurstücke, Bodenrichtwerte, Luftbilder", credit: "© GDI-Th", license: "CC BY 4.0", licenseUrl: CC_BY },
+  { land: "Thüringen", data: "Flurstücke, Bodenrichtwerte, Luftbilder, Tatsächliche Nutzung (ALKIS)", credit: "© GDI-Th", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Niedersachsen / Bremen (BORIS.NI)", data: "Bodenrichtwerte", credit: "© GDI-NI", license: "dl-de/by-2.0", licenseUrl: DL_BY },
   { land: "Mecklenburg-Vorpommern (BORIS.MV)", data: "Bodenrichtwerte", credit: "Gutachterausschüsse für Grundstückswerte in Mecklenburg-Vorpommern", license: "CC BY 4.0", licenseUrl: CC_BY },
   { land: "Leipzig", data: "Bodenrichtwerte 2026", credit: "Stadt Leipzig", license: "dl-de/by-2.0", licenseUrl: DL_BY },
