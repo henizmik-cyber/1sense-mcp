@@ -67,6 +67,8 @@ function orient(
   return { distance_m: Math.round(distanceM(lat, lng, cam[1], cam[0])), bearing, facing };
 }
 const TIMEOUT_MS = 4000;
+const MAPILLARY_BOX_M = 400;
+const MAPILLARY_TIMEOUT_MS = 8000;
 
 const LICENSES: Record<string, string> = {
   "CC-BY-SA-4.0": "https://creativecommons.org/licenses/by-sa/4.0/deed.de",
@@ -88,12 +90,12 @@ function bbox(lat: number, lng: number, m: number): [number, number, number, num
   ];
 }
 
-async function getJson(url: string, init: RequestInit, fetchFn: typeof fetch): Promise<unknown> {
+async function getJson(url: string, init: RequestInit, fetchFn: typeof fetch, timeoutMs = TIMEOUT_MS): Promise<unknown> {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const r = await fetchFn(url, { ...init, signal: ctl.signal });
-    if (!r.ok) return null;
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
     // Some Panoramax answers carry raw control characters inside strings.
     return JSON.parse((await r.text()).replace(/[\u0000-\u001f]+/g, " "));
   } finally {
@@ -199,27 +201,45 @@ export async function nearestStreetImage(
   lng: number,
   opts: { mapillaryToken?: string },
   fetchFn: typeof fetch = fetch,
-): Promise<{ image: StreetImage | null; checked: string[] }> {
+): Promise<{ image: StreetImage | null; checked: string[]; errors: string[]; found: Record<string, number> }> {
   const [minx, miny, maxx, maxy] = bbox(lat, lng, MAX_DISTANCE_M);
+  // Mapillary's image search returns nothing for very small boxes; ask for a
+  // wider one and keep only what is within MAX_DISTANCE_M.
+  const [mx0, my0, mx1, my1] = bbox(lat, lng, MAPILLARY_BOX_M);
   const ua = { headers: { "user-agent": "1sense-map/1.0 (+https://1sensedata.com/map/quellen)" } };
   const jobs: Promise<StreetImage[]>[] = [];
   const checked: string[] = [];
+  // Which catalogue failed and how (status / timeout) — never the request.
+  const errors: string[] = [];
+  const found: Record<string, number> = {};
+  const failed = (src: string) => (e: unknown): StreetImage[] => {
+    errors.push(`${src}: ${e instanceof Error ? (e.name === "AbortError" ? "timeout" : e.message) : "error"}`);
+    return [];
+  };
   if (opts.mapillaryToken) {
     checked.push("Mapillary");
+    const fields = "id,thumb_1024_url,thumb_2048_url,captured_at,compass_angle,camera_type,geometry";
+    const auth = { headers: { ...ua.headers, authorization: `OAuth ${opts.mapillaryToken}` } };
+    const read = (tag: string) => (d: unknown): StreetImage[] => {
+      found[`Mapillary_${tag}`] = ((d as { data?: unknown[] } | null)?.data ?? []).length;
+      const err = (d as { error?: { message?: string; code?: number } } | null)?.error;
+      if (err) errors.push(`Mapillary ${tag}: ${err.code ?? ""} ${String(err.message ?? "").slice(0, 120)}`);
+      return mapillaryCandidates(d, lat, lng);
+    };
+    // Radius search (documented max 50 m) plus a box search for 50–80 m.
     jobs.push(
-      getJson(
-        `https://graph.mapillary.com/images?fields=id,thumb_1024_url,thumb_2048_url,captured_at,compass_angle,camera_type,geometry&limit=50` +
-          `&bbox=${minx},${miny},${maxx},${maxy}`,
-        { headers: { ...ua.headers, authorization: `OAuth ${opts.mapillaryToken}` } },
-        fetchFn,
-      ).then((d) => mapillaryCandidates(d, lat, lng), () => []),
+      getJson(`https://graph.mapillary.com/images?fields=${fields}&lat=${lat}&lng=${lng}&radius=50&limit=100`,
+        auth, fetchFn, MAPILLARY_TIMEOUT_MS).then(read("radius"), failed("Mapillary radius")),
+      getJson(`https://graph.mapillary.com/images?fields=${fields}&limit=500&bbox=${mx0},${my0},${mx1},${my1}`,
+        auth, fetchFn, MAPILLARY_TIMEOUT_MS).then(read("bbox"), failed("Mapillary bbox")),
     );
   }
   checked.push("Panoramax");
   jobs.push(
     getJson(`https://api.panoramax.xyz/api/search?bbox=${minx},${miny},${maxx},${maxy}&limit=100`, ua, fetchFn)
-      .then((d) => panoramaxCandidates(d, lat, lng), () => []),
+      .then((d) => panoramaxCandidates(d, lat, lng), failed("Panoramax")),
   );
   const all = (await Promise.all(jobs)).flat();
-  return { image: pickNearest(all), checked };
+  for (const c of all) found[c.source] = (found[c.source] ?? 0) + 1;
+  return { image: pickNearest(all), checked, errors, found };
 }

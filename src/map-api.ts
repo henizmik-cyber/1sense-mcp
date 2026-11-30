@@ -400,7 +400,7 @@ const PLACES_VERSION = "5";
  * is not sent to the image catalogues; the photo itself loads from the
  * publisher. Edge-cached a day per ~1 m cell (the view is turned towards that point).
  */
-const STREETVIEW_VERSION = "3";
+const STREETVIEW_VERSION = "8";
 export async function handleStreetViewApi(
   request: Request,
   env: Env,
@@ -422,10 +422,11 @@ export async function handleStreetViewApi(
   const hit = cache ? await cache.match(cacheKey) : undefined;
   if (hit) return hit;
   const [la, ln] = cell.split(",").map(Number);
-  const { image, checked } = await nearestStreetImage(la, ln, { mapillaryToken: token });
+  const { image, checked, errors, found } = await nearestStreetImage(la, ln, { mapillaryToken: token });
+  // A failed catalogue is not "no imagery": cache such answers only briefly.
   const res = Response.json(
-    { ok: true, image, checked },
-    { headers: { "cache-control": "public, max-age=86400" } },
+    { ok: true, image, checked, errors, found },
+    { headers: { "cache-control": errors.length ? "public, max-age=300" : "public, max-age=86400" } },
   );
   if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, res.clone()));
   return res;
