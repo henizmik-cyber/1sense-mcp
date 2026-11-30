@@ -509,10 +509,17 @@ per-Land sections below.
   detail call per plan (~3/s at 6 connections, ~4 h). The `contact` block
   (phone, e-mail, address) is dropped before anything is written to disk.
   Final load (2026-11-30): 44,816 DiPlan plans (named, status, document or
-  portal link) + 62,332 Minonexus outlines the portal lacks (40,305
-  Minonexus duplicates dropped) = 107,148. Unnamed remainder includes
-  München (305, the city is not on DiPlanPortal) — next candidates for
-  municipal sources.
+  portal link), then the RIWA (vianovis) per-Landkreis/Gemeinde layers on
+  `https://wms1.riwagis.de/geoserver/<workspace>/ows` (`*_bp_rechtskraft`,
+  `*_bp_im_verfahren`, enumerated from the public GetCapabilities; same
+  popup-HTML extraction as Niedersachsen; kept only when `gemeinde_id` is a
+  Bavarian AGS) → 57,383 more named plans after per-layer IoU dedupe
+  (Landkreis layers before Gemeinde layers), then Minonexus for the rest
+  (~9,400 unnamed outlines). The statewide RIWA workspace `bayern_bp`
+  answers 401 and is not used. Günzburg's layers return a server
+  exception. München (305 outlines, not on DiPlanPortal): the city
+  GeoServer answers "ServiceUnavailable" for WFS and the open-data portal
+  lists no plan dataset → outlines only.
 - Access: only public endpoints — no CAPTCHA, token or non-public service id
   was worked around (Bayern's xplanbox WFS ids stay unused).
 

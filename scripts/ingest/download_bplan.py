@@ -1204,6 +1204,64 @@ def dl_lkcux(out: Path, resume: bool) -> None:
         print(f"  landkreis cuxhaven dxf: {path.stat().st_size} bytes")
 
 
+def _riwa_rows(feats: list) -> list:
+    """Plan facts from RIWA vianovis features: popup HTML reduced to
+    Bezeichnung/Gemeinde/Datum/Status + document links; nothing else kept."""
+    import html as htmllib
+    rows = []
+    for f in feats:
+        p = f.get("properties") or {}
+        h = p.get("txt_html") or ""
+        cell = {m[0]: htmllib.unescape(re.sub(r"<[^>]+>", "", m[1])).strip()
+                for m in re.findall(r"<tr class='([a-z_]+)'><th>[^<]*</th><td>(.*?)</td></tr>", h, re.S)}
+        files = re.findall(r"<th>([^<]*)</th><td><a [^>]*href='([^']+)'", h)
+        rows.append({"geometry": f.get("geometry"), "id": f.get("id"),
+                     "nr_gmd": p.get("nr_gmd"), "gdesl": p.get("gdesl") or p.get("gemeinde_id"),
+                     "art": p.get("kategorie_art"), "status": p.get("kategorie_status"),
+                     "bezeichnung": cell.get("bezeichnung"), "gemeinde": cell.get("gemeinde"),
+                     "datum": cell.get("datum_rechtsverb"),
+                     "files": [{"label": a, "url": b} for a, b in files]})
+    return rows
+
+
+def dl_by_riwa(out: Path, resume: bool) -> None:
+    """Bavarian RIWA (vianovis) B-Plan layers per Landkreis/Gemeinde
+    (rechtskräftig + im Verfahren). The statewide `bayern_bp` workspace
+    answers 401 and is not used; layers are enumerated from the public
+    GetCapabilities."""
+    dest = out / "riwa"
+    dest.mkdir(parents=True, exist_ok=True)
+    caps = fetch("https://wms1.riwagis.de/geoserver/ows?service=WFS&version=2.0.0&request=GetCapabilities",
+                 timeout=300).decode("utf-8", "replace")
+    names = sorted(set(re.findall(r"<(?:wfs:)?Name>([a-z0-9_]+:[a-z0-9_]+)</(?:wfs:)?Name>", caps)))
+    want = [n for n in names
+            if re.search(r"(_bp_rechtskraft|:bplan_rechtskraft|_bp_im_verfahren|:bplan_im_verfahren)$", n)
+            and not n.startswith(("bayern_bp:", "niedersachsen_bl:", "neuanspach_gd:"))]
+    for typ in want:
+        path = dest / f"{typ.replace(':', '__')}.json"
+        if resume and path.exists():
+            continue
+        ws = typ.split(":")[0]
+        feats, start = [], 0
+        try:
+            while True:
+                params = {"service": "WFS", "version": "2.0.0", "request": "GetFeature",
+                          "typeNames": typ, "outputFormat": "application/json",
+                          "srsName": "EPSG:25832", "count": "2000", "startIndex": str(start)}
+                got = json.loads(fetch(f"https://wms1.riwagis.de/geoserver/{ws}/ows?"
+                                       + urllib.parse.urlencode(params), timeout=300, retries=3))
+                batch = got.get("features") or []
+                feats += batch
+                if len(batch) < 2000:
+                    break
+                start += 2000
+        except (SystemExit, ValueError) as e:
+            print(f"  {typ}: FAILED {str(e)[:100]}")
+            continue
+        path.write_text(json.dumps(_riwa_rows(feats), ensure_ascii=False))
+        print(f"  {typ}: {len(feats)}")
+
+
 def dl_ni_west(out: Path, resume: bool) -> None:
     """RIWA GeoServer (vianovis B-Pläne of LK Cloppenburg, Vechta, Ammerland,
     Friesland, Oldenburg and more; only plan facts are extracted from the

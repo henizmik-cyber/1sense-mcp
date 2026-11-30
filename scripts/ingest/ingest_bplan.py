@@ -128,6 +128,10 @@ class Out:
                  plan_type="BP", status=None, stichtag=None, level="boundary",
                  link=None, source=None) -> str | None:
         """One plan (Layer 2 row). Returns the plan_id, or None when skipped."""
+        if geom_4326 is not None and geom_4326.geom_type == "GeometryCollection":
+            from shapely.ops import unary_union
+            polys = [g for g in geom_4326.geoms if g.geom_type in ("Polygon", "MultiPolygon")]
+            geom_4326 = unary_union(polys) if polys else None  # lines/points alone: no outline
         if geom_4326 is None or geom_4326.is_empty:
             self.skipped += 1  # no shape: never guess
             return None
@@ -2496,8 +2500,65 @@ def run_by(out: Out) -> None:
             level="boundary", link=link, source=src,
         ):
             rich.append(geom)
+    n_diplan = len(rich)
+    n_riwa, n_riwa_dup = add_by_riwa(out, rich)
     n = add_mino(out, "by", skip=overlap_index(rich) if rich else None)
-    print(f"  BY: {len(rich)} plans from DiPlanPortal, {n} Minonexus duplicates dropped")
+    print(f"  BY: {n_diplan} plans from DiPlanPortal, {n_riwa} from RIWA layers "
+          f"({n_riwa_dup} duplicates skipped), {n} Minonexus duplicates dropped")
+
+
+def add_by_riwa(out: Out, rich: list) -> tuple[int, int]:
+    """Bavarian RIWA (vianovis) per-Kreis/Gemeinde layers. Landkreis layers
+    first, then Gemeinde layers; each layer is checked against everything
+    loaded before it (DiPlanPortal included). Records are kept only when
+    gemeinde_id is a real Bavarian AGS (09 + 6 digits)."""
+    from shapely.geometry import shape
+
+    base = Path("downloads/bplan_09/riwa")
+    if not base.exists():
+        return 0, 0
+    names = gemeinde_names()
+    to4326 = transformer(25832)
+    files = sorted(base.glob("*.json"), key=lambda p: (0 if "_lk__" in p.name else 1, p.name))
+    added = dup = 0
+    for path in files:
+        skip = overlap_index(list(rich)) if rich else None
+        for r in json.loads(path.read_text()):
+            gid = str(r.get("gdesl") or "").strip()
+            ags = "09" + gid if re.fullmatch(r"\d{6}", gid) else ""
+            if not ags or ags not in names:
+                continue
+            try:
+                g = shape(r["geometry"]) if r.get("geometry") else None
+            except Exception:  # noqa: BLE001
+                g = None
+            if g is None or g.is_empty:
+                out.skipped += 1
+                continue
+            g = to4326(g if g.is_valid else g.buffer(0))
+            if skip and skip(g):
+                dup += 1
+                continue
+            art = r.get("art") or ""
+            files_ = r.get("files") or []
+            doc = next((x["url"] for x in files_ if "Plan" in x["label"] or "Gesamt" in x["label"]), None) \
+                or next((x["url"] for x in files_ if "Begründung" not in x["label"]), None)
+            if out.add_plan(f"riwa-{path.stem}-{r.get('id')}", g,
+                            name=(r.get("bezeichnung") or r.get("nr_gmd") or "").strip() or None,
+                            municipality=(r.get("gemeinde") or "").strip() or names.get(ags),
+                            plan_type="BP" if "BPlan" in art or "Bebauungsplan" in art else "SO",
+                            status=re.sub(r"\s*\(.*\)\s*$", "", r.get("status") or "").strip() or None,
+                            stichtag=_past_date(_de_iso(r.get("datum"))),
+                            level="boundary", link=_clean_url((doc or "").strip()),
+                            source="Bebauungspläne (RIWA GIS / vianovis), Landkreise und Gemeinden in Bayern"):
+                rich.append(g)
+                added += 1
+    return added, dup
+
+
+def _de_iso(v) -> str | None:
+    m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", (v or "").strip())
+    return f"{m[3]}-{m[2]}-{m[1]}" if m else None
 
 
 READERS: dict[str, callable] = {
