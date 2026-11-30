@@ -23,6 +23,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { ASK_MAX_CHARS, parseAsk, toSearchArgs } from "./lib/ask.js";
 import { actualUsePostFilter } from "./lib/actual-use.js";
 import { LAND_NAMES } from "./lib/coverage.js";
+import { userIdFrom } from "./lib/auth.js";
+import { planFor } from "./account-api.js";
 
 /** Tileset files served from the onesense-geo bucket under tiles/. A
  * versioned name (parcels_v3.pmtiles) lets a new tileset be uploaded ahead of
@@ -532,6 +534,8 @@ export async function handlePlacesApi(
 /** Chat search: anonymous trial per IP and day, and a global daily cap that bounds inference cost. */
 export const ASK_ANON_DAILY_LIMIT = 5;
 export const ASK_GLOBAL_DAILY_LIMIT = 3000;
+export const ASK_USER_DAILY_LIMIT = 30;
+export const ASK_PAID_DAILY_LIMIT = 200;
 
 /**
  * POST /map/api/ask {q, bbox?} — one search sentence → a stored result set.
@@ -568,9 +572,16 @@ export async function handleAskApi(request: Request, env: Env): Promise<Response
   const now = new Date();
   const global = await checkAndCountRateLimit(env, "global", now, { keyPrefix: "ask:", limit: ASK_GLOBAL_DAILY_LIMIT });
   if (!global.allowed) return fail(429, "rate_limited", "Die Textsuche ist für heute ausgelastet. Die Filter der Karte funktionieren weiter.");
-  const rl = await checkAndCountRateLimit(env, await sha256Hex(ip), now, { keyPrefix: "ask:", limit: ASK_ANON_DAILY_LIMIT });
+  // Signed-in users get more searches per day (paid plan more still); anonymous a small trial.
+  const userId = await userIdFrom(request, env);
+  const plan = userId ? await planFor(env, userId) : null;
+  const rl = userId
+    ? await checkAndCountRateLimit(env, userId, now, { keyPrefix: "askU:", limit: plan === "paid" ? ASK_PAID_DAILY_LIMIT : ASK_USER_DAILY_LIMIT })
+    : await checkAndCountRateLimit(env, await sha256Hex(ip), now, { keyPrefix: "ask:", limit: ASK_ANON_DAILY_LIMIT });
   if (!rl.allowed) {
-    return fail(429, "rate_limited", `Tageslimit für die Textsuche erreicht (${rl.limit}). Die Filter der Karte funktionieren weiter.`);
+    return fail(429, "rate_limited", userId
+      ? `Tageslimit für die Textsuche erreicht (${rl.limit}). Die Filter der Karte funktionieren weiter.`
+      : `Tageslimit ohne Anmeldung erreicht (${rl.limit}). Mit kostenlosem Konto sind mehr Suchen möglich.`);
   }
 
   let parsed: Awaited<ReturnType<typeof parseAsk>>;

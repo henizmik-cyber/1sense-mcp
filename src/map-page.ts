@@ -17,7 +17,9 @@ import { ACTUAL_USE_IN_TILES, ACTUAL_USE_NOTE, PARCELS_TILESET } from "./lib/til
  * parcel_site tables are loaded, so the page never offers empty layers. */
 export const SITING_LIVE = true;
 
-export function mapPage(): string {
+/** clerkPk: the Clerk publishable key (public); "" hides everything account-related. */
+export function mapPage(clerkPk = ""): string {
+  const pk = /^pk_(test|live)_[A-Za-z0-9+/=_-]+$/.test(clerkPk) ? clerkPk : "";
   return `<!doctype html>
 <html lang="de">
 <head>
@@ -148,6 +150,24 @@ body.rs-mode .panel-close { display: none; }
 .rs-chip[hidden] { display: none; }
 .rs-chip .rs-n { font-weight: 500; white-space: nowrap; color: var(--accent); }
 .rs-chip .rs-q { color: rgba(31,35,34,0.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct { display: flex; gap: 6px; align-items: center; margin-top: 7px; }
+.acct[hidden] { display: none; }
+.acct-btn { font: 500 12.5px var(--font-small); color: var(--ink); background: var(--sand-100); border: 0;
+  border-radius: 7px; padding: 5px 10px; cursor: pointer; }
+.acct-btn[hidden] { display: none; }
+#acctUser { margin-left: auto; }
+.saved { top: 14px; left: 260px; width: 320px; max-height: calc(100vh - 120px); overflow-y: auto; padding: 14px 16px; z-index: 8; }
+.saved[hidden] { display: none; }
+.saved h3 { margin: 0 0 6px; font-size: 15px; }
+.saved h4 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: rgba(31,35,34,0.6); }
+.saved ul { list-style: none; margin: 0; padding: 0; }
+.saved li { display: flex; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid rgba(31,35,34,0.08); font-size: 13px; }
+.saved li a { flex: 1; color: var(--ink); text-decoration: none; cursor: pointer; }
+.saved li a small { display: block; color: rgba(31,35,34,0.6); }
+.saved li button { border: 0; background: none; cursor: pointer; color: rgba(31,35,34,0.5); font-size: 15px; }
+.saved .s-empty { color: rgba(31,35,34,0.55); font-size: 12.5px; padding: 4px 0; }
+.saved .s-del { margin-top: 14px; font-size: 12px; color: #9a3b1a; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.panel-save { margin-left: 12px; font-size: 12.5px; color: var(--accent); background: none; border: 0; cursor: pointer; padding: 0; }
 .panel-print { display: inline-block; margin: 10px 0 2px; font-size: 12.5px; color: var(--accent); }
 .rs-chip button { border: 0; background: none; cursor: pointer; font: inherit; color: var(--ink); padding: 2px 4px; white-space: nowrap; }
 @media (max-width: 1000px) { .rs-chip { top: auto; bottom: 150px; max-width: calc(100vw - 28px); } }
@@ -449,6 +469,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       placeholder="In Worten suchen: z. B. Parkplätze ab 1 ha in Köln" aria-label="Suche in Worten">
     <button id="askBtn" type="submit">Suchen</button>
   </form>
+  <div class="acct" id="acct" hidden>
+    <button class="acct-btn" id="acctSignIn" type="button">Anmelden</button>
+    <button class="acct-btn" id="acctSaved" type="button" hidden>Gespeichert</button>
+    <div id="acctUser"></div>
+  </div>
   <div class="radius" id="radiusBar" hidden>
     <div class="r-head"><span id="radiusLabel">Umkreissuche</span><button class="r-x" id="radiusClear" type="button" aria-label="Umkreis entfernen">×</button></div>
     <div class="r-slider">
@@ -487,6 +512,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <button id="rlFit" type="button">Alle zeigen</button>
       <button id="rlMore" type="button"></button>
       <button id="rlPrint" type="button" title="Druckansicht (kein amtlicher Auszug)">Drucken</button>
+      <button id="rlSave" type="button" hidden>Speichern</button>
     </div>
     <div class="rl-hint">Klick zeigt das Flurstück auf der Karte, Doppelklick öffnet die Details.</div>
     <div class="rl-cov" id="rlCov"></div>
@@ -501,6 +527,13 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<aside class="card saved" id="savedPanel" hidden aria-label="Gespeichert">
+  <button class="panel-close" id="savedClose" type="button" aria-label="Schließen">×</button>
+  <h3>Gespeichert</h3>
+  <h4>Suchen</h4><ul id="savedSearches"></ul>
+  <h4>Flurstücke</h4><ul id="savedParcels"></ul>
+  <button class="s-del" id="acctDelete" type="button">Konto und gespeicherte Daten löschen</button>
+</aside>
 <div class="card rs-chip" id="rsChip" hidden role="status">
   <span class="rs-n" id="rsN"></span><span class="rs-q" id="rsQ"></span>
   <button id="rsFit" type="button" title="Alle Treffer zeigen">Alle zeigen</button>
@@ -656,7 +689,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <div class="panel-kicker" id="panelKicker">Flurstück</div>
   <h2 class="panel-id" id="panelId"></h2>
   <div id="panelBody"></div>
-  <a class="panel-print" id="panelPrint" href="#" target="_blank" rel="noopener">Druckansicht / PDF</a>
+  <a class="panel-print" id="panelPrint" href="#" target="_blank" rel="noopener">Druckansicht / PDF</a><button class="panel-save" id="panelSave" type="button" hidden>☆ Merken</button>
   <div class="locked" id="panelLocked">
     <div class="locked-head">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#1f2322" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
@@ -2168,6 +2201,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       rsNavUpdate();
       panelId.textContent = formatId(id);
       document.getElementById("panelPrint").href = "/map/print?p=" + encodeURIComponent(id);
+      acctPanelState(id);
       if (map.getLayer("parcel-site")) map.setFilter("parcel-site", ["==", ["get", "site"], "-"]);
       panelBody.innerHTML = '<div class="panel-loading">Lade Daten …</div>';
       fetch("/map/api/parcel?id=" + encodeURIComponent(id))
@@ -2757,9 +2791,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       if (q.length < 3) return;
       var b = map.getBounds();
       askBtn.disabled = true; askBtn.textContent = "Suche …";
-      fetch("/map/api/ask", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ q: q, bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] })
+      authHeaders().then(function (h) {
+        return fetch("/map/api/ask", {
+          method: "POST", headers: Object.assign({ "content-type": "application/json" }, h),
+          body: JSON.stringify({ q: q, bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] })
+        });
       })
         .then(function (r) { return r.json(); })
         .then(function (d) {
@@ -3224,6 +3260,136 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") closePanel();
     });
+    // Accounts (Clerk). Without a publishable key nothing below shows and
+    // every request stays anonymous.
+    var CLERK_PK = "${pk}";
+    var acct = { saved: { searches: [], parcels: [] }, parcelIds: {} };
+    function signedIn() { return !!(window.Clerk && window.Clerk.isSignedIn); }
+    function authHeaders() {
+      if (!signedIn() || !window.Clerk.session) return Promise.resolve({});
+      return window.Clerk.session.getToken().then(function (t) { return t ? { authorization: "Bearer " + t } : {}; })
+        .catch(function () { return {}; });
+    }
+    function acctFetch(url, opts) {
+      return authHeaders().then(function (h) {
+        opts = opts || {};
+        opts.headers = Object.assign({ "content-type": "application/json" }, opts.headers || {}, h);
+        return fetch(url, opts).then(function (r) { return r.json(); });
+      });
+    }
+    function acctPanelState(id) {
+      var btn = document.getElementById("panelSave");
+      if (!CLERK_PK) return;
+      btn.hidden = false;
+      var on = !!acct.parcelIds[id];
+      btn.textContent = on ? "★ Gemerkt" : "☆ Merken";
+      btn.setAttribute("data-on", on ? "1" : "");
+    }
+    function acctLoadSaved() {
+      if (!signedIn()) return Promise.resolve();
+      return acctFetch("/map/api/saved").then(function (d) {
+        if (!d || !d.ok) return;
+        acct.saved = d;
+        acct.parcelIds = {};
+        d.parcels.forEach(function (p) { acct.parcelIds[p.parcel_id] = true; });
+        if (state.selectedId) acctPanelState(state.selectedId);
+        acctRenderSaved();
+      });
+    }
+    function acctRenderSaved() {
+      var ss = document.getElementById("savedSearches"), sp = document.getElementById("savedParcels");
+      ss.innerHTML = acct.saved.searches.length ? "" : '<li class="s-empty">Noch keine. In einer Ergebnisliste „Speichern“ wählen.</li>';
+      acct.saved.searches.forEach(function (x) {
+        var li = document.createElement("li");
+        li.innerHTML = '<a></a><button type="button" aria-label="Entfernen">×</button>';
+        li.querySelector("a").innerHTML = esc(x.name || x.summary || "Suche") + "<small>" + x.count + " Flurstücke · " +
+          new Date(x.created_at * 1000).toLocaleDateString("de-DE") + "</small>";
+        li.querySelector("a").addEventListener("click", function () { location.href = "/map?s=" + x.set_id; });
+        li.querySelector("button").addEventListener("click", function () {
+          acctFetch("/map/api/saved/search?set_id=" + x.set_id, { method: "DELETE" }).then(acctLoadSaved);
+        });
+        ss.appendChild(li);
+      });
+      sp.innerHTML = acct.saved.parcels.length ? "" : '<li class="s-empty">Noch keine. Im Flurstück „Merken“ wählen.</li>';
+      acct.saved.parcels.forEach(function (x) {
+        var li = document.createElement("li");
+        li.innerHTML = '<a></a><button type="button" aria-label="Entfernen">×</button>';
+        li.querySelector("a").innerHTML = esc(formatId(x.parcel_id)) + (x.note ? "<small>" + esc(x.note) + "</small>" : "");
+        li.querySelector("a").addEventListener("click", function () {
+          fetch("/map/api/parcel?id=" + encodeURIComponent(x.parcel_id)).then(function (r) { return r.json(); }).then(function (d) {
+            var c = d && d.parcel && d.parcel.centroid;
+            if (c) map.flyTo({ center: [c.lng, c.lat], zoom: 17 });
+            selectParcel(x.parcel_id);
+          });
+        });
+        li.querySelector("button").addEventListener("click", function () {
+          acctFetch("/map/api/saved/parcel?parcel_id=" + encodeURIComponent(x.parcel_id), { method: "DELETE" }).then(acctLoadSaved);
+        });
+        sp.appendChild(li);
+      });
+    }
+    function acctRender() {
+      var inn = signedIn();
+      document.getElementById("acct").hidden = false;
+      document.getElementById("acctSignIn").hidden = inn;
+      document.getElementById("acctSaved").hidden = !inn;
+      document.getElementById("rlSave").hidden = false;
+      var userEl = document.getElementById("acctUser");
+      if (inn) { if (!userEl.childNodes.length) window.Clerk.mountUserButton(userEl); acctLoadSaved(); }
+      else { try { window.Clerk.unmountUserButton(userEl); } catch (e) { /* not mounted */ } userEl.innerHTML = "";
+             acct.parcelIds = {}; document.getElementById("savedPanel").hidden = true; }
+      if (state.selectedId) acctPanelState(state.selectedId);
+    }
+    function needSignIn() { if (window.Clerk) window.Clerk.openSignIn(); }
+    if (CLERK_PK) {
+      var fapi = "";
+      try { fapi = atob(CLERK_PK.split("_")[2]).replace(/\$$/, ""); } catch (e) { fapi = ""; }
+      var loadClerkScript = function (src) {
+        return new Promise(function (res, rej) {
+          var sc = document.createElement("script");
+          sc.src = src; sc.async = true; sc.crossOrigin = "anonymous";
+          sc.setAttribute("data-clerk-publishable-key", CLERK_PK);
+          sc.onload = res; sc.onerror = rej;
+          document.head.appendChild(sc);
+        });
+      };
+      if (/^[a-z0-9.-]+$/i.test(fapi)) {
+        loadClerkScript("https://" + fapi + "/npm/@clerk/ui@1/dist/ui.browser.js")
+          .then(function () { return loadClerkScript("https://" + fapi + "/npm/@clerk/clerk-js@6/dist/clerk.browser.js"); })
+          .then(function () { return window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } }); })
+          .then(function () { acctRender(); window.Clerk.addListener(function () { acctRender(); }); })
+          .catch(function (e) { console.warn("accounts unavailable", e); });
+      }
+      document.getElementById("acctSignIn").addEventListener("click", needSignIn);
+      document.getElementById("acctSaved").addEventListener("click", function () {
+        var sp = document.getElementById("savedPanel");
+        sp.hidden = !sp.hidden;
+        if (!sp.hidden) acctLoadSaved();
+      });
+      document.getElementById("savedClose").addEventListener("click", function () { document.getElementById("savedPanel").hidden = true; });
+      document.getElementById("panelSave").addEventListener("click", function () {
+        if (!signedIn()) { needSignIn(); return; }
+        var id = state.selectedId, on = !!acct.parcelIds[id];
+        (on ? acctFetch("/map/api/saved/parcel?parcel_id=" + encodeURIComponent(id), { method: "DELETE" })
+            : acctFetch("/map/api/saved/parcel", { method: "POST", body: JSON.stringify({ parcel_id: id }) }))
+          .then(function (d) { if (d && d.ok === false) toast(d.error.message, true); return acctLoadSaved(); });
+      });
+      document.getElementById("rlSave").addEventListener("click", function () {
+        if (!signedIn()) { needSignIn(); return; }
+        var sid = (rs.set && rs.set.id) || new URL(location.href).searchParams.get("s");
+        if (!sid) return;
+        acctFetch("/map/api/saved/search", { method: "POST", body: JSON.stringify({ set_id: sid, name: rs.set && rs.set.summary }) })
+          .then(function (d) { toast(d && d.ok ? "Suche gespeichert." : (d && d.error && d.error.message) || "Speichern nicht möglich.", !(d && d.ok)); acctLoadSaved(); });
+      });
+      document.getElementById("acctDelete").addEventListener("click", function () {
+        if (!confirm("Konto, gespeicherte Suchen und gemerkte Flurstücke endgültig löschen? Das lässt sich nicht rückgängig machen.")) return;
+        acctFetch("/map/api/me", { method: "DELETE" }).then(function (d) {
+          if (d && d.ok) { toast("Konto gelöscht."); window.Clerk.signOut(); }
+          else toast((d && d.error && d.error.message) || "Löschen nicht möglich.", true);
+        });
+      });
+    }
+
     function closePanel() {
       dropInlinePano();
       panel.hidden = true;

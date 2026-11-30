@@ -7,6 +7,7 @@ import type { ToolContext } from "./lib/types.js";
 import { EMAIL_RE, accessPage, accessThanksPage } from "./access-page.js";
 import { mapPage } from "./map-page.js";
 import { printPage } from "./print-page.js";
+import { handleAccountApi } from "./account-api.js";
 import { sourcesPage } from "./sources-page.js";
 import { docsPage } from "./docs-page.js";
 import { runRetention } from "./lib/retention.js";
@@ -157,7 +158,7 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
     }
 
     if (url.pathname === "/map" || url.pathname === "/map/") {
-      return new Response(mapPage(), {
+      return new Response(mapPage((env as unknown as { CLERK_PUBLISHABLE_KEY?: string }).CLERK_PUBLISHABLE_KEY ?? ""), {
         headers: { ...HTML_HEADERS, "cache-control": "public, max-age=300" },
       });
     }
@@ -183,6 +184,9 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
     }
     if (url.pathname === "/map/api/search") {
       return handleSearchApi(request, env);
+    }
+    if (url.pathname === "/map/api/me" || url.pathname === "/map/api/saved" || url.pathname.startsWith("/map/api/saved/")) {
+      return handleAccountApi(request, env, url.pathname);
     }
     if (url.pathname === "/map/api/ask") {
       return handleAskApi(request, env);
