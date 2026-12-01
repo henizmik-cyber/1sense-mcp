@@ -4,9 +4,10 @@
  * customer portal; Stripe's webhook keeps `subscriptions` current. The
  * ownership-data Early Access stays a separate gate.
  *
- *   GET  /map/api/billing/plan      -> { name, amount, currency, interval }  (public)
+ *   GET  /map/api/billing/plan      -> { name, options: [{ interval, amount, currency }] }  (public)
  *   POST /map/api/billing/checkout  -> { url }   (signed in; hosted page)
- *        body {"embedded": true}    -> { client_secret }  (embedded page in the map's payment popup)
+ *        body {"embedded": true, "interval": "year"|"month"} -> { client_secret }
+ *        (embedded page in the map's payment popup; monthly unless "year")
  *   POST /map/api/billing/portal    -> { url }   (signed in, has a customer)
  *   POST /map/api/stripe/webhook    (Stripe-Signature verified)
  */
@@ -16,29 +17,44 @@ import { SITE_ORIGIN, userIdFrom } from "./lib/auth.js";
 interface BillingEnv {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
+  /** Monthly price. */
   STRIPE_PRICE_ID?: string;
+  /** Yearly price (optional); offered next to the monthly one. */
+  STRIPE_PRICE_ID_YEARLY?: string;
   STRIPE_PUBLISHABLE_KEY?: string;
 }
 
-interface PlanInfo { name: string; amount: number | null; currency: string; interval: string | null; interval_count: number }
+type Interval = "month" | "year";
+function priceFor(env: unknown, interval: Interval): string {
+  const e = env as BillingEnv;
+  return (interval === "year" && e.STRIPE_PRICE_ID_YEARLY) || (e.STRIPE_PRICE_ID as string);
+}
+
+interface PlanOption { interval: string | null; interval_count: number; amount: number | null; currency: string }
+interface PlanInfo { name: string; options: PlanOption[] }
 let planCache: { at: number; price: string; plan: PlanInfo } | null = null;
 const PLAN_TTL_MS = 10 * 60 * 1000;
 
-/** What the one plan costs, read from Stripe (cached per isolate for 10 min). */
+/** What the plan costs per billing option, read from Stripe (cached per
+ * isolate for 10 min). Yearly first when there is one. */
 async function planInfo(env: unknown): Promise<PlanInfo> {
   const e = env as BillingEnv;
-  const priceId = e.STRIPE_PRICE_ID as string;
-  if (planCache && planCache.price === priceId && Date.now() - planCache.at < PLAN_TTL_MS) return planCache.plan;
-  const price = await stripeFor(env).prices.retrieve(priceId, { expand: ["product"] });
-  const product = price.product as Stripe.Product | string;
+  const ids = [e.STRIPE_PRICE_ID_YEARLY, e.STRIPE_PRICE_ID].filter((x): x is string => Boolean(x));
+  const key = ids.join(",");
+  if (planCache && planCache.price === key && Date.now() - planCache.at < PLAN_TTL_MS) return planCache.plan;
+  const stripe = stripeFor(env);
+  const prices = await Promise.all(ids.map((id) => stripe.prices.retrieve(id, { expand: ["product"] })));
+  const product = prices[0].product as Stripe.Product | string;
   const plan: PlanInfo = {
     name: typeof product === "string" ? "1Sense" : product.name,
-    amount: price.unit_amount,
-    currency: price.currency,
-    interval: price.recurring?.interval ?? null,
-    interval_count: price.recurring?.interval_count ?? 1,
+    options: prices.map((price) => ({
+      interval: price.recurring?.interval ?? null,
+      interval_count: price.recurring?.interval_count ?? 1,
+      amount: price.unit_amount,
+      currency: price.currency,
+    })),
   };
-  planCache = { at: Date.now(), price: priceId, plan };
+  planCache = { at: Date.now(), price: key, plan };
   return plan;
 }
 
@@ -84,11 +100,12 @@ export async function handleBillingApi(request: Request, env: Env, path: string)
     if (sub && (sub.status === "active" || sub.status === "trialing")) {
       return fail(409, "already_subscribed", "Das Abo ist bereits aktiv – „Abo verwalten“ öffnet das Kundenportal.");
     }
-    const body = await request.json().catch(() => ({})) as { embedded?: unknown };
+    const body = await request.json().catch(() => ({})) as { embedded?: unknown; interval?: unknown };
     const embedded = body?.embedded === true;
+    const interval: Interval = body?.interval === "year" ? "year" : "month";
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
-      line_items: [{ price: (env as unknown as BillingEnv).STRIPE_PRICE_ID as string, quantity: 1 }],
+      line_items: [{ price: priceFor(env, interval), quantity: 1 }],
       client_reference_id: userId,
       ...(sub?.stripe_customer_id ? { customer: sub.stripe_customer_id } : {}),
       subscription_data: { metadata: { user_id: userId } },

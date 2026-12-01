@@ -459,6 +459,14 @@ body.rs-mode .panel-close { display: none; }
 .pay-card h2 { font: 600 24px var(--font-text); margin: 2px 0 2px; }
 .pay-price { font: 500 15px var(--font-small); color: rgba(31,35,34,0.75); }
 .pay-price b { font: 600 20px var(--font-text); color: var(--ink); }
+.pay-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; }
+.pay-opts[hidden] { display: none; }
+.pay-opt { text-align: left; font: 400 12.5px var(--font-small); color: var(--ink); background: var(--paper);
+  border: 1.5px solid var(--sand-400); border-radius: 10px; padding: 10px 12px; cursor: pointer; line-height: 1.35; }
+.pay-opt b { display: block; font: 600 18px var(--font-text); margin: 2px 0; }
+.pay-opt .pay-tag { display: inline-block; font-size: 11px; font-weight: 600; color: var(--accent); }
+.pay-opt .pay-sub { color: rgba(31,35,34,0.6); }
+.pay-opt.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .pay-list { margin: 12px 0 14px; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
 .pay-step { font-size: 13.5px; margin: 0 0 12px; }
 .pay-step[hidden] { display: none; }
@@ -797,6 +805,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     <div class="panel-kicker">Early Access</div>
     <h2 id="payTitle">1Sense Pro</h2>
     <div class="pay-price" id="payPrice"></div>
+    <div class="pay-opts" id="payOpts" role="radiogroup" aria-label="Abrechnung" hidden></div>
     <ul class="pay-list">
       <li>Eigentümerketten: vom Flurstück bis zur Gesellschaft, die dahintersteht</li>
       <li>Firmenportfolios und Objektgesellschaften</li>
@@ -3838,7 +3847,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     // Payment popup: "Early Access anfordern" opens Stripe's embedded Checkout
     // for the one plan. Stripe.js loads only here (not for map visitors); the
     // subscription belongs to the account, so signing in comes first.
-    var STRIPE_PK = "${spk}", stripeLoading = null, payCheckout = null, payPlanShown = false;
+    var STRIPE_PK = "${spk}", stripeLoading = null, payCheckout = null, payPlanShown = false, payInterval = "year", payGen = 0;
     var payEl = document.getElementById("pay"), payStep = document.getElementById("payStep");
     var payBox = document.getElementById("payCheckout");
     function loadStripe() {
@@ -3853,22 +3862,59 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       return stripeLoading;
     }
     function payMsg(html) { payStep.innerHTML = html; payStep.hidden = !html; }
+    function payMoney(cents, cur) {
+      return new Intl.NumberFormat("de-DE", { style: "currency", currency: cur.toUpperCase(),
+        minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
+    }
+    // Billing choice: yearly and monthly (from Stripe), yearly preselected.
     function payPlan() {
       if (payPlanShown) return;
       fetch("/map/api/billing/plan").then(function (r) { return r.json(); }).then(function (d) {
         var p = d && d.ok && d.plan;
-        if (!p) return;
+        if (!p || !p.options || !p.options.length) return;
         payPlanShown = true;
         document.getElementById("payTitle").textContent = p.name;
-        var per = { month: "Monat", year: "Jahr", week: "Woche", day: "Tag" }[p.interval] || "";
-        if (p.amount !== null) {
-          var amt = new Intl.NumberFormat("de-DE", { style: "currency", currency: p.currency.toUpperCase(),
-            minimumFractionDigits: p.amount % 100 ? 2 : 0 }).format(p.amount / 100);
-          document.getElementById("payPrice").innerHTML = "<b>" + esc(amt) + "</b>" + (per ? " pro " + per : "");
+        var by = {};
+        p.options.forEach(function (o) { if (o.amount !== null && o.interval_count === 1) by[o.interval] = o; });
+        var y = by.year, m = by.month;
+        var opts = document.getElementById("payOpts"), price = document.getElementById("payPrice");
+        if (!y || !m) {  // one option only: plain price line
+          var o = y || m || p.options[0];
+          if (o && o.amount !== null) price.innerHTML = "<b>" + esc(payMoney(o.amount, o.currency)) + "</b> pro " + (o.interval === "year" ? "Jahr" : "Monat");
+          payInterval = o && o.interval === "year" ? "year" : "month";
+          return;
         }
-      }).catch(function () { /* price stays hidden; Checkout shows it */ });
+        var save = m.amount * 12 - y.amount;
+        opts.innerHTML =
+          '<button type="button" class="pay-opt" role="radio" data-int="year">' +
+            '<span class="pay-tag">Jährlich' + (save > 0 ? " · spart " + esc(payMoney(save, y.currency)) : "") + "</span>" +
+            "<b>" + esc(payMoney(y.amount, y.currency)) + "</b>" +
+            '<span class="pay-sub">pro Jahr · entspricht ' + esc(payMoney(Math.round(y.amount / 12), y.currency)) + " pro Monat</span></button>" +
+          '<button type="button" class="pay-opt" role="radio" data-int="month">' +
+            '<span class="pay-tag">Monatlich</span>' +
+            "<b>" + esc(payMoney(m.amount, m.currency)) + "</b>" +
+            '<span class="pay-sub">pro Monat · ' + esc(payMoney(m.amount * 12, m.currency)) + " im Jahr</span></button>";
+        opts.hidden = false;
+        price.innerHTML = "";
+        var mark = function () {
+          opts.querySelectorAll(".pay-opt").forEach(function (b) {
+            var on = b.getAttribute("data-int") === payInterval;
+            b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false");
+          });
+        };
+        mark();
+        opts.querySelectorAll(".pay-opt").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var v = b.getAttribute("data-int");
+            if (v === payInterval) return;
+            payInterval = v; mark();
+            if (payCheckout || payBox.classList.contains("loading")) { payUnmount(); payMount(); }
+          });
+        });
+      }).catch(function () { /* options stay hidden; Checkout shows the price */ });
     }
     function payUnmount() {
+      payGen++;  // a form still loading for the old choice is dropped
       if (payCheckout) { try { payCheckout.destroy(); } catch (e) { /* already gone */ } }
       payCheckout = null; payBox.innerHTML = ""; payBox.classList.remove("loading");
     }
@@ -3882,8 +3928,9 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       }
       payMsg("");
       payBox.classList.add("loading");
+      var gen = ++payGen;
       var fetchClientSecret = function () {
-        return acctFetch("/map/api/billing/checkout", { method: "POST", body: JSON.stringify({ embedded: true }) })
+        return acctFetch("/map/api/billing/checkout", { method: "POST", body: JSON.stringify({ embedded: true, interval: payInterval }) })
           .then(function (d) {
             if (d && d.ok && d.client_secret) return d.client_secret;
             var err = new Error((d && d.error && d.error.message) || "Bezahlung gerade nicht möglich.");
@@ -3904,11 +3951,12 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           }
         });
       }).then(function (co) {
-        if (payEl.hidden) { try { co.destroy(); } catch (e) { /* closed meanwhile */ } payBox.classList.remove("loading"); return; }
+        if (gen !== payGen || payEl.hidden) { try { co.destroy(); } catch (e) { /* closed or switched meanwhile */ } return; }
         payCheckout = co;
         payBox.classList.remove("loading");
         co.mount("#payCheckout");
       }).catch(function (e) {
+        if (gen !== payGen) return;
         payBox.classList.remove("loading");
         if (e && e.code === "already_subscribed") {
           payMsg('Ihr Abo ist bereits aktiv.<br><button class="acct-btn primary" id="payPortal" type="button">Abo verwalten</button>');

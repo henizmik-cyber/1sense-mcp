@@ -62,8 +62,10 @@
   // key: Development instance for now; swap for pk_live_ with the production instance.
   "vars": {
     "CLERK_PUBLISHABLE_KEY": "pk_test_c3VyZS1tb2xlLTI2LmNsZXJrLmFjY291bnRzLmRldiQ",
-    // Stripe test mode, account "1Sense": product 1Sense Pro, 499 EUR / month.
-    "STRIPE_PRICE_ID": "price_1UhUk0AqHCmNnL74kq45LIJD",
+    // Stripe test mode, account "1Sense", product 1Sense Pro: 2,300 EUR / month,
+    // or 23,000 EUR / year (two months free). The old 499 EUR price is unused.
+    "STRIPE_PRICE_ID": "price_1UhtqSAqHCmNnL7416UJJX0r",
+    "STRIPE_PRICE_ID_YEARLY": "price_1UhtqHAqHCmNnL74J3C1uzkd",
     // Public key for Stripe.js (embedded Checkout in the map's payment popup).
     "STRIPE_PUBLISHABLE_KEY": "pk_test_51UhUj0AqHCmNnL74ahmUNWLZwzFLL4J0ohw7A0n13gp0mHhHOhtdLouj8v4HkC3eojjsVfdmvWgJzskhlFufAE4i00LGcXY92N"
   },
