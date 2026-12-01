@@ -809,8 +809,9 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     <ul class="pay-list">
       <li>Eigentümerketten: vom Flurstück bis zur Gesellschaft, die dahintersteht</li>
       <li>Firmenportfolios und Objektgesellschaften</li>
-      <li>200 statt 30 Suchen in Worten pro Tag</li>
+      <li>200 statt 30 Suchen in Worten pro Tag (gilt sofort)</li>
     </ul>
+    <p class="pay-step">Die Eigentümerdaten schalten wir nach der Zahlung von Hand für Ihr Konto frei und melden uns dazu per E-Mail.</p>
     <div class="pay-step" id="payStep" hidden></div>
     <div class="pay-checkout" id="payCheckout"></div>
     <p class="pay-note">Bezahlung über Stripe – die Zahlungsdaten geben Sie direkt bei Stripe ein, wir erhalten sie nicht. Abrechnung jährlich oder monatlich; verwalten lässt sich das Abo im Konto unter „Abo verwalten“. Lieber erst sprechen? <a href="https://1sensedata.com/access">Early Access ohne Abo anfragen</a>.</p>
@@ -3946,7 +3947,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           fetchClientSecret: function () { return secretP; },
           onComplete: function () {
             payUnmount();
-            payMsg("<b>Danke!</b> Die Zahlung ist eingegangen. Ihr Abo ist aktiv, sobald Stripe sie bestätigt hat – das dauert meist nur Sekunden.");
+            payMsg("<b>Danke!</b> Die Zahlung ist eingegangen. Die höheren Limits gelten, sobald Stripe sie bestätigt hat – meist nach wenigen Sekunden. " +
+              "Die Eigentümerdaten schalten wir von Hand für Ihr Konto frei; wir melden uns per E-Mail.");
             setTimeout(acctBilling, 2500);
           }
         });
@@ -3993,7 +3995,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       document.getElementById("acctProfile").addEventListener("click", function () { window.Clerk.openUserProfile(); });
       document.getElementById("acctSignOut").addEventListener("click", function () { acctFlag(false); window.Clerk.signOut(); });
       var billingQ = new URL(location.href).searchParams.get("billing");
-      if (billingQ === "ok") toast("Danke! Das Abo ist aktiv, sobald Stripe die Zahlung bestätigt hat.");
+      if (billingQ === "ok") toast("Danke! Das Abo ist aktiv, sobald Stripe die Zahlung bestätigt hat. Die Eigentümerdaten schalten wir von Hand frei und melden uns per E-Mail.");
       if (billingQ === "cancel") toast("Bezahlung abgebrochen – es wurde nichts berechnet.");
       document.getElementById("savedClose").addEventListener("click", function () { document.getElementById("savedPanel").hidden = true; });
       document.getElementById("accountClose").addEventListener("click", function () { document.getElementById("accountPanel").hidden = true; });
