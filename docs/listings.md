@@ -24,7 +24,9 @@ Shared fields:
 > - **Parcels (Flurstücke):** search by city or bounding box with size filters;
 >   full geometry, Gemarkung/Flur, neighbors, map links (ALKIS open data).
 > - **Bodenrichtwerte:** official standard land values (EUR/m², Stichtag,
->   Nutzungsart) for any parcel or coordinate, from BORIS-NRW.
+>   Nutzungsart) for any parcel or coordinate, wherever a Land publishes them
+>   as open data (NRW, Hamburg, Hessen, Berlin, Brandenburg, Sachsen-Anhalt,
+>   Thüringen); elsewhere the response says why none is available.
 > - **Companies:** German register data — court, seat, status, SPV indicator,
 >   officers (legal entities only), related entities (OffeneRegister).
 > - **Zoning (Bauleitpläne):** the B-Plan(s) covering a parcel or point with
@@ -36,10 +38,11 @@ Shared fields:
 > - **Owner chains & company property holdings:** available via early access —
 >   open tools preview counts and structure depth, never personal data.
 >
-> Coverage v1: all of Nordrhein-Westfalen (~9.4M parcels). Every response
-> states its coverage honestly; Bavaria returns `not-available` because Bavaria
-> publishes no open parcel data. Anonymous use is rate-limited; `request_access`
-> gets you early access and higher limits.
+> Coverage: parcels across most of Germany (~48M) from each Land's open
+> cadastre data, with Baden-Württemberg being added. Every response states its
+> coverage honestly; Bavaria returns `not-available` because Bavaria publishes
+> no open parcel data. Anonymous use is rate-limited; `request_access` gets you
+> early access and higher limits.
 
 ## Per-registry notes
 

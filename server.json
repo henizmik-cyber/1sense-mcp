@@ -1,12 +1,12 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "name": "io.github.henizmik-cyber/1sense-mcp",
-  "description": "German property data for AI agents: parcels, land values and company register for all of NRW.",
+  "description": "German property data for AI agents: parcels across most of Germany, land values, company register.",
   "repository": {
     "url": "https://github.com/henizmik-cyber/1sense-mcp",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.2.0",
   "websiteUrl": "https://1sensedata.com",
   "remotes": [
     {
