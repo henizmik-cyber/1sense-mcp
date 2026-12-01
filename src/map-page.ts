@@ -813,7 +813,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     </ul>
     <div class="pay-step" id="payStep" hidden></div>
     <div class="pay-checkout" id="payCheckout"></div>
-    <p class="pay-note">Bezahlung über Stripe – die Zahlungsdaten geben Sie direkt bei Stripe ein, wir erhalten sie nicht. Monatliche Abrechnung; verwalten lässt sich das Abo im Konto unter „Abo verwalten“. Lieber erst sprechen? <a href="https://1sensedata.com/access">Early Access ohne Abo anfragen</a>.</p>
+    <p class="pay-note">Bezahlung über Stripe – die Zahlungsdaten geben Sie direkt bei Stripe ein, wir erhalten sie nicht. Abrechnung jährlich oder monatlich; verwalten lässt sich das Abo im Konto unter „Abo verwalten“. Lieber erst sprechen? <a href="https://1sensedata.com/access">Early Access ohne Abo anfragen</a>.</p>
   </div>
 </div>
 <div class="sv" id="sv" hidden role="dialog" aria-modal="true" aria-label="Straßenansicht">
@@ -3889,7 +3889,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           '<button type="button" class="pay-opt" role="radio" data-int="year">' +
             '<span class="pay-tag">Jährlich' + (save > 0 ? " · spart " + esc(payMoney(save, y.currency)) : "") + "</span>" +
             "<b>" + esc(payMoney(y.amount, y.currency)) + "</b>" +
-            '<span class="pay-sub">pro Jahr · entspricht ' + esc(payMoney(Math.round(y.amount / 12), y.currency)) + " pro Monat</span></button>" +
+            '<span class="pay-sub">pro Jahr · ca. ' + esc(payMoney(Math.round(y.amount / 1200) * 100, y.currency)) + " pro Monat</span></button>" +
           '<button type="button" class="pay-opt" role="radio" data-int="month">' +
             '<span class="pay-tag">Monatlich</span>' +
             "<b>" + esc(payMoney(m.amount, m.currency)) + "</b>" +
