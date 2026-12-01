@@ -39,4 +39,17 @@ describe("stripe webhook", () => {
       { ...testEnv, STRIPE_PRICE_ID: "price_x" } as unknown as Env, "/map/api/billing/checkout");
     expect(res.status).toBe(401);
   });
+
+  it("needs sign-in for the embedded checkout too", async () => {
+    const res = await handleBillingApi(new Request("https://1sensedata.com/map/api/billing/checkout", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ embedded: true }) }),
+      { ...testEnv, STRIPE_PRICE_ID: "price_x" } as unknown as Env, "/map/api/billing/checkout");
+    expect(res.status).toBe(401);
+  });
+
+  it("does not show a plan before billing is configured", async () => {
+    const res = await handleBillingApi(new Request("https://1sensedata.com/map/api/billing/plan"),
+      { ...env, STRIPE_SECRET_KEY: undefined, STRIPE_PRICE_ID: undefined } as unknown as Env, "/map/api/billing/plan");
+    expect(res.status).toBe(503);
+  });
 });

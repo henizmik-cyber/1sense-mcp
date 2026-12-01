@@ -63,7 +63,9 @@
   "vars": {
     "CLERK_PUBLISHABLE_KEY": "pk_test_c3VyZS1tb2xlLTI2LmNsZXJrLmFjY291bnRzLmRldiQ",
     // Stripe test mode, account "1Sense": product 1Sense Pro, 499 EUR / month.
-    "STRIPE_PRICE_ID": "price_1UhUk0AqHCmNnL74kq45LIJD"
+    "STRIPE_PRICE_ID": "price_1UhUk0AqHCmNnL74kq45LIJD",
+    // Public key for Stripe.js (embedded Checkout in the map's payment popup).
+    "STRIPE_PUBLISHABLE_KEY": "pk_test_51UhUj0AqHCmNnL74ahmUNWLZwzFLL4J0ohw7A0n13gp0mHhHOhtdLouj8v4HkC3eojjsVfdmvWgJzskhlFufAE4i00LGcXY92N"
   },
   "routes": [
     { "pattern": "1sensedata.com/access*", "zone_name": "1sensedata.com" },

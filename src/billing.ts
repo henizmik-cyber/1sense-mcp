@@ -4,7 +4,9 @@
  * customer portal; Stripe's webhook keeps `subscriptions` current. The
  * ownership-data Early Access stays a separate gate.
  *
- *   POST /map/api/billing/checkout  -> { url }   (signed in)
+ *   GET  /map/api/billing/plan      -> { name, amount, currency, interval }  (public)
+ *   POST /map/api/billing/checkout  -> { url }   (signed in; hosted page)
+ *        body {"embedded": true}    -> { client_secret }  (embedded page in the map's payment popup)
  *   POST /map/api/billing/portal    -> { url }   (signed in, has a customer)
  *   POST /map/api/stripe/webhook    (Stripe-Signature verified)
  */
@@ -15,6 +17,29 @@ interface BillingEnv {
   STRIPE_SECRET_KEY?: string;
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_ID?: string;
+  STRIPE_PUBLISHABLE_KEY?: string;
+}
+
+interface PlanInfo { name: string; amount: number | null; currency: string; interval: string | null; interval_count: number }
+let planCache: { at: number; price: string; plan: PlanInfo } | null = null;
+const PLAN_TTL_MS = 10 * 60 * 1000;
+
+/** What the one plan costs, read from Stripe (cached per isolate for 10 min). */
+async function planInfo(env: unknown): Promise<PlanInfo> {
+  const e = env as BillingEnv;
+  const priceId = e.STRIPE_PRICE_ID as string;
+  if (planCache && planCache.price === priceId && Date.now() - planCache.at < PLAN_TTL_MS) return planCache.plan;
+  const price = await stripeFor(env).prices.retrieve(priceId, { expand: ["product"] });
+  const product = price.product as Stripe.Product | string;
+  const plan: PlanInfo = {
+    name: typeof product === "string" ? "1Sense" : product.name,
+    amount: price.unit_amount,
+    currency: price.currency,
+    interval: price.recurring?.interval ?? null,
+    interval_count: price.recurring?.interval_count ?? 1,
+  };
+  planCache = { at: Date.now(), price: priceId, plan };
+  return plan;
 }
 
 export function billingConfigured(env: unknown): boolean {
@@ -37,6 +62,14 @@ function fail(status: number, code: string, message: string): Response {
 
 export async function handleBillingApi(request: Request, env: Env, path: string): Promise<Response> {
   if (path === "/map/api/stripe/webhook") return handleWebhook(request, env);
+  if (path === "/map/api/billing/plan" && request.method === "GET") {
+    if (!billingConfigured(env)) return fail(503, "not_configured", "Bezahlung ist noch nicht eingerichtet.");
+    try {
+      return json({ ok: true, plan: await planInfo(env) });
+    } catch {
+      return fail(502, "stripe_unavailable", "Preis gerade nicht abrufbar.");
+    }
+  }
   if (request.method !== "POST") return fail(405, "bad_request", "Nicht unterstützt.");
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) return fail(403, "forbidden", "Nicht erlaubt.");
@@ -51,16 +84,28 @@ export async function handleBillingApi(request: Request, env: Env, path: string)
     if (sub && (sub.status === "active" || sub.status === "trialing")) {
       return fail(409, "already_subscribed", "Das Abo ist bereits aktiv – „Abo verwalten“ öffnet das Kundenportal.");
     }
+    const body = await request.json().catch(() => ({})) as { embedded?: unknown };
+    const embedded = body?.embedded === true;
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       line_items: [{ price: (env as unknown as BillingEnv).STRIPE_PRICE_ID as string, quantity: 1 }],
       client_reference_id: userId,
       ...(sub?.stripe_customer_id ? { customer: sub.stripe_customer_id } : {}),
       subscription_data: { metadata: { user_id: userId } },
-      success_url: `${SITE_ORIGIN}/map?billing=ok`,
-      cancel_url: `${SITE_ORIGIN}/map?billing=cancel`,
+      ...(embedded
+        ? {
+            // Payment form inside the map's popup; redirect-based methods come
+            // back to the map, cards finish in place (onComplete).
+            ui_mode: "embedded_page" as const,
+            redirect_on_completion: "if_required" as const,
+            return_url: `${SITE_ORIGIN}/map?billing=ok`,
+          }
+        : {
+            success_url: `${SITE_ORIGIN}/map?billing=ok`,
+            cancel_url: `${SITE_ORIGIN}/map?billing=cancel`,
+          }),
     });
-    return json({ ok: true, url: session.url });
+    return embedded ? json({ ok: true, client_secret: session.client_secret }) : json({ ok: true, url: session.url });
   }
   if (path === "/map/api/billing/portal") {
     if (!sub?.stripe_customer_id) return fail(404, "no_customer", "Noch kein Abo vorhanden.");

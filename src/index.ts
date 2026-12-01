@@ -159,7 +159,8 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
     }
 
     if (url.pathname === "/map" || url.pathname === "/map/") {
-      return new Response(mapPage((env as unknown as { CLERK_PUBLISHABLE_KEY?: string }).CLERK_PUBLISHABLE_KEY ?? ""), {
+      return new Response(mapPage((env as unknown as { CLERK_PUBLISHABLE_KEY?: string }).CLERK_PUBLISHABLE_KEY ?? "",
+        (env as unknown as { STRIPE_PUBLISHABLE_KEY?: string }).STRIPE_PUBLISHABLE_KEY ?? ""), {
         headers: { ...HTML_HEADERS, "cache-control": "public, max-age=300" },
       });
     }

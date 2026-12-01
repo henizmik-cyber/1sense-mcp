@@ -21,9 +21,12 @@ export const SITING_LIVE = true;
  * the DB_ZONING tables are loaded (12 Länder, see docs/zoning-inventory.md). */
 export const ZONING_LIVE = true;
 
-/** clerkPk: the Clerk publishable key (public); "" hides everything account-related. */
-export function mapPage(clerkPk = ""): string {
+/** clerkPk: the Clerk publishable key (public); "" hides everything account-related.
+ * stripePk: Stripe publishable key (public) for the payment popup; "" sends
+ * "Early Access anfordern" to the /access form instead. */
+export function mapPage(clerkPk = "", stripePk = ""): string {
   const pk = /^pk_(test|live)_[A-Za-z0-9+/=_-]+$/.test(clerkPk) ? clerkPk : "";
+  const spk = pk && /^pk_(test|live)_[A-Za-z0-9]+$/.test(stripePk) ? stripePk : "";
   return `<!doctype html>
 <html lang="de">
 <head>
@@ -447,6 +450,26 @@ body.rs-mode .panel-close { display: none; }
    panel stay visible and usable. */
 .sv { position: fixed; left: 14px; top: 14px; bottom: 14px; width: min(820px, calc(100vw - 440px)); z-index: 30; }
 .sv[hidden] { display: none; }
+/* Payment popup (Early Access / 1Sense Pro): Stripe's embedded Checkout. */
+.pay { position: fixed; inset: 0; z-index: 40; background: rgba(31,35,34,0.42); display: flex;
+  align-items: center; justify-content: center; padding: 20px; }
+.pay[hidden] { display: none; }
+.pay-card { position: relative; background: var(--paper); border-radius: 14px; box-shadow: var(--shadow);
+  width: min(560px, 100%); max-height: calc(100dvh - 40px); overflow: auto; padding: 22px 22px 16px; }
+.pay-card h2 { font: 600 24px var(--font-text); margin: 2px 0 2px; }
+.pay-price { font: 500 15px var(--font-small); color: rgba(31,35,34,0.75); }
+.pay-price b { font: 600 20px var(--font-text); color: var(--ink); }
+.pay-list { margin: 12px 0 14px; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.pay-step { font-size: 13.5px; margin: 0 0 12px; }
+.pay-step[hidden] { display: none; }
+.pay-step .acct-btn { margin-top: 8px; }
+.pay-checkout { min-height: 0; }
+.pay-checkout.loading { min-height: 120px; background: var(--sand-100); border-radius: 10px; }
+.pay-note { font-size: 11.5px; color: rgba(31,35,34,0.6); margin: 12px 0 0; line-height: 1.45; }
+@media (max-width: 719px) {
+  .pay { padding: 0; align-items: stretch; }
+  .pay-card { border-radius: 0; max-height: none; height: 100dvh; width: 100vw; }
+}
 .sv-box { position: relative; width: 100%; height: 100%; background: #fff; border-radius: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
 .sv-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 14px; font-weight: 500; }
 .sv-close { border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--ink); }
@@ -627,7 +650,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <button class="acct-btn" id="acctSignOut" type="button">Abmelden</button></div>
     <button class="s-del" id="acctDelete" type="button">Konto und gespeicherte Daten löschen</button>
   </div>
-  <p class="s-note">Eigentümerdaten sind nicht Teil des Kontos, sondern des <a href="https://1sensedata.com/access">Early Access</a>.</p>
+  <p class="s-note">Eigentümerdaten sind nicht Teil des Kontos, sondern des <a data-pay href="https://1sensedata.com/access">Early Access</a>.</p>
 </aside>
 <div class="card rs-chip" id="rsChip" hidden role="status">
   <span class="rs-n" id="rsN"></span><span class="rs-q" id="rsQ"></span>
@@ -748,7 +771,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <button class="chip lock" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Portfoliogröße</button>
       <button class="chip lock" type="button"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>Registerstatus</button>
     </div>
-    <div class="f-locked-msg" id="fLockedMsg" hidden>Eigentümerfilter – Gesellschaftsform, Objektgesellschaften, Portfolios und Registerstatus – sind Teil des Early Access. <a href="https://1sensedata.com/access">Early Access anfordern</a></div>
+    <div class="f-locked-msg" id="fLockedMsg" hidden>Eigentümerfilter – Gesellschaftsform, Objektgesellschaften, Portfolios und Registerstatus – sind Teil des Early Access. <a data-pay href="https://1sensedata.com/access">Early Access anfordern</a></div>
   </div>
   <div class="f-group">
     <div class="f-label">Sortierung im Ausschnitt</div>
@@ -768,6 +791,22 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
   <div class="f-note">Nutzung = Nutzungsart der Bodenrichtwertzone. Bodenwert = Fläche × Bodenrichtwert, kein Kaufpreis. Bebauung und Geschossfläche (3 m je Geschoss) aus LoD2-Gebäudemodellen; für Thüringen noch nicht verfügbar.${SITING_LIVE ? "" : "<!--"} Standortfilter: Umspannwerke © OpenStreetMap-Mitwirkende (ODbL); Schutzgebiete © BfN (nicht für Planungszwecke); Wasserschutz-/Überschwemmungsgebiete © WasserBLIcK/BfG und Länder. Freie Netzanschlusskapazität ist nicht öffentlich.${SITING_LIVE ? "" : "-->"}</div>
 </aside>
 
+<div class="pay" id="pay" hidden role="dialog" aria-modal="true" aria-labelledby="payTitle">
+  <div class="pay-card">
+    <button class="panel-close" id="payClose" type="button" aria-label="Schließen">×</button>
+    <div class="panel-kicker">Early Access</div>
+    <h2 id="payTitle">1Sense Pro</h2>
+    <div class="pay-price" id="payPrice"></div>
+    <ul class="pay-list">
+      <li>Eigentümerketten: vom Flurstück bis zur Gesellschaft, die dahintersteht</li>
+      <li>Firmenportfolios und Objektgesellschaften</li>
+      <li>200 statt 30 Suchen in Worten pro Tag</li>
+    </ul>
+    <div class="pay-step" id="payStep" hidden></div>
+    <div class="pay-checkout" id="payCheckout"></div>
+    <p class="pay-note">Bezahlung über Stripe – die Zahlungsdaten geben Sie direkt bei Stripe ein, wir erhalten sie nicht. Monatliche Abrechnung; verwalten lässt sich das Abo im Konto unter „Abo verwalten“. Lieber erst sprechen? <a href="https://1sensedata.com/access">Early Access ohne Abo anfragen</a>.</p>
+  </div>
+</div>
 <div class="sv" id="sv" hidden role="dialog" aria-modal="true" aria-label="Straßenansicht">
   <div class="sv-box">
     <div class="sv-head"><span id="svTitle">Straßenansicht</span><button class="sv-close" id="svClose" type="button" aria-label="Schließen">×</button></div>
@@ -797,7 +836,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <div class="locked-title">Wem gehört dieses Grundstück?</div>
     </div>
     <p>Die Eigentümerkette – vom Flurstück bis zur Gesellschaft, die dahintersteht – ist Teil des Early Access.</p>
-    <a class="locked-cta" href="https://1sensedata.com/access">Early Access anfordern</a>
+    <a class="locked-cta" data-pay href="https://1sensedata.com/access">Early Access anfordern</a>
   </div>
   <div class="panel-note">Quellen: amtliche Liegenschaftskataster und Bodenrichtwerte der Länder · <a href="/map/quellen">Quellen &amp; Lizenzen</a>. Keine Eigentümerdaten auf dieser Karte.</div>
 </aside>
@@ -3649,6 +3688,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         var btn = document.getElementById("billingBtn");
         btn.textContent = paid ? "Abo verwalten" : "Abo abschließen";
         btn.onclick = function () {
+          if (!paid && STRIPE_PK) { payOpen(); return; }
           btn.disabled = true;
           acctFetch(paid ? "/map/api/billing/portal" : "/map/api/billing/checkout", { method: "POST", body: "{}" })
             .then(function (d) { if (d && d.ok && d.url) location.href = d.url; else toast((d && d.error && d.error.message) || "Nicht möglich.", true); })
@@ -3667,6 +3707,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         var u = window.Clerk.user;
         document.getElementById("acctEmail").textContent = (u && u.primaryEmailAddress && u.primaryEmailAddress.emailAddress) || "";
         acctLoadSaved(); acctBilling();
+        if (!document.getElementById("pay").hidden) payMount();
       } else {
         try { window.Clerk.unmountUserButton(userEl); } catch (e) { /* not mounted */ }
         userEl.innerHTML = ""; document.getElementById("acctEmail").textContent = "";
@@ -3793,6 +3834,108 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     function needSignIn() {
       loadClerk().then(function () { if (!signedIn()) window.Clerk.openSignIn(); })
         .catch(function () { toast("Anmeldung gerade nicht möglich.", true); });
+    }
+    // Payment popup: "Early Access anfordern" opens Stripe's embedded Checkout
+    // for the one plan. Stripe.js loads only here (not for map visitors); the
+    // subscription belongs to the account, so signing in comes first.
+    var STRIPE_PK = "${spk}", stripeLoading = null, payCheckout = null, payPlanShown = false;
+    var payEl = document.getElementById("pay"), payStep = document.getElementById("payStep");
+    var payBox = document.getElementById("payCheckout");
+    function loadStripe() {
+      if (stripeLoading) return stripeLoading;
+      stripeLoading = new Promise(function (res, rej) {
+        var sc = document.createElement("script");
+        sc.src = "https://js.stripe.com/endive/stripe.js"; sc.async = true;
+        sc.onload = function () { res(window.Stripe(STRIPE_PK)); }; sc.onerror = rej;
+        document.head.appendChild(sc);
+      });
+      stripeLoading.catch(function () { stripeLoading = null; });
+      return stripeLoading;
+    }
+    function payMsg(html) { payStep.innerHTML = html; payStep.hidden = !html; }
+    function payPlan() {
+      if (payPlanShown) return;
+      fetch("/map/api/billing/plan").then(function (r) { return r.json(); }).then(function (d) {
+        var p = d && d.ok && d.plan;
+        if (!p) return;
+        payPlanShown = true;
+        document.getElementById("payTitle").textContent = p.name;
+        var per = { month: "Monat", year: "Jahr", week: "Woche", day: "Tag" }[p.interval] || "";
+        if (p.amount !== null) {
+          var amt = new Intl.NumberFormat("de-DE", { style: "currency", currency: p.currency.toUpperCase(),
+            minimumFractionDigits: p.amount % 100 ? 2 : 0 }).format(p.amount / 100);
+          document.getElementById("payPrice").innerHTML = "<b>" + esc(amt) + "</b>" + (per ? " pro " + per : "");
+        }
+      }).catch(function () { /* price stays hidden; Checkout shows it */ });
+    }
+    function payUnmount() {
+      if (payCheckout) { try { payCheckout.destroy(); } catch (e) { /* already gone */ } }
+      payCheckout = null; payBox.innerHTML = ""; payBox.classList.remove("loading");
+    }
+    function payMount() {
+      if (payCheckout || payBox.classList.contains("loading")) return;
+      if (!signedIn()) {
+        payMsg('Das Abo gehört zu Ihrem 1Sense-Konto. Bitte melden Sie sich an oder legen Sie ein Konto an – danach geht es hier mit der Zahlung weiter.' +
+          '<br><button class="acct-btn primary" id="paySignIn" type="button">Anmelden und weiter</button>');
+        document.getElementById("paySignIn").addEventListener("click", needSignIn);
+        return;
+      }
+      payMsg("");
+      payBox.classList.add("loading");
+      var fetchClientSecret = function () {
+        return acctFetch("/map/api/billing/checkout", { method: "POST", body: JSON.stringify({ embedded: true }) })
+          .then(function (d) {
+            if (d && d.ok && d.client_secret) return d.client_secret;
+            var err = new Error((d && d.error && d.error.message) || "Bezahlung gerade nicht möglich.");
+            err.code = d && d.error && d.error.code;
+            throw err;
+          });
+      };
+      // Ask our API first so "already subscribed" or sign-in problems show as a
+      // message instead of an empty Stripe frame.
+      var secretP = fetchClientSecret();
+      Promise.all([loadStripe(), secretP]).then(function (r) {
+        return r[0].createEmbeddedCheckoutPage({
+          fetchClientSecret: function () { return secretP; },
+          onComplete: function () {
+            payUnmount();
+            payMsg("<b>Danke!</b> Die Zahlung ist eingegangen. Ihr Abo ist aktiv, sobald Stripe sie bestätigt hat – das dauert meist nur Sekunden.");
+            setTimeout(acctBilling, 2500);
+          }
+        });
+      }).then(function (co) {
+        if (payEl.hidden) { try { co.destroy(); } catch (e) { /* closed meanwhile */ } payBox.classList.remove("loading"); return; }
+        payCheckout = co;
+        payBox.classList.remove("loading");
+        co.mount("#payCheckout");
+      }).catch(function (e) {
+        payBox.classList.remove("loading");
+        if (e && e.code === "already_subscribed") {
+          payMsg('Ihr Abo ist bereits aktiv.<br><button class="acct-btn primary" id="payPortal" type="button">Abo verwalten</button>');
+          document.getElementById("payPortal").addEventListener("click", function () {
+            acctFetch("/map/api/billing/portal", { method: "POST", body: "{}" })
+              .then(function (d) { if (d && d.ok && d.url) location.href = d.url; else toast((d && d.error && d.error.message) || "Nicht möglich.", true); });
+          });
+        } else {
+          payMsg(esc((e && e.message) || "Bezahlung gerade nicht möglich.") +
+            ' <a href="https://1sensedata.com/access">Early Access per Formular anfragen</a>.');
+        }
+      });
+    }
+    function payOpen() {
+      payEl.hidden = false;
+      payPlan();
+      if (signedIn()) { payMount(); return; }
+      loadClerk().then(payMount).catch(function () { payMsg("Anmeldung gerade nicht möglich."); });
+    }
+    function payClose() { payEl.hidden = true; payUnmount(); payMsg(""); }
+    if (CLERK_PK && STRIPE_PK) {
+      document.querySelectorAll("[data-pay]").forEach(function (a) {
+        a.addEventListener("click", function (e) { e.preventDefault(); payOpen(); });
+      });
+      document.getElementById("payClose").addEventListener("click", payClose);
+      payEl.addEventListener("click", function (e) { if (e.target === payEl) payClose(); });
+      document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !payEl.hidden) payClose(); });
     }
     if (CLERK_PK) {
       // Signed-out state without loading anything: the buttons ask for sign-in.
