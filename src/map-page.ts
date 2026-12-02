@@ -3833,7 +3833,9 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       };
       clerkLoading = loadClerkScript("https://" + fapi + "/npm/@clerk/ui@1/dist/ui.browser.js")
         .then(function () { return loadClerkScript("https://" + fapi + "/npm/@clerk/clerk-js@6/dist/clerk.browser.js"); })
-        .then(function () { return window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } }); })
+        .then(function () { return window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor },
+          // Without these Clerk sends people to the site root (the landing page).
+          signInFallbackRedirectUrl: "/map", signUpFallbackRedirectUrl: "/map", afterSignOutUrl: "/map" }); })
         .then(function () {
           acctRender();
           window.Clerk.addListener(function () { acctFlag(signedIn()); acctRender(); });
@@ -3842,7 +3844,17 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       return clerkLoading;
     }
     function needSignIn() {
-      loadClerk().then(function () { if (!signedIn()) window.Clerk.openSignIn(); })
+      // Back to this exact map view after sign-in (Google and e-mail links
+      // leave the page); reopen the payment popup if it started there. The
+      // flag makes the returning page load Clerk and pick up the session.
+      var back = new URL(location.href);
+      back.searchParams.delete("__clerk_db_jwt");
+      if (!document.getElementById("pay").hidden) back.searchParams.set("pay", "1"); else back.searchParams.delete("pay");
+      var to = back.pathname + back.search + back.hash;
+      acctFlag(true);
+      loadClerk().then(function () {
+        if (!signedIn()) window.Clerk.openSignIn({ forceRedirectUrl: to, signUpForceRedirectUrl: to });
+      })
         .catch(function () { toast("Anmeldung gerade nicht möglich.", true); });
     }
     // Payment popup: "Early Access anfordern" opens Stripe's embedded Checkout
@@ -3979,6 +3991,12 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       loadClerk().then(payMount).catch(function () { payMsg("Anmeldung gerade nicht möglich."); });
     }
     function payClose() { payEl.hidden = true; payUnmount(); payMsg(""); }
+    if (CLERK_PK && STRIPE_PK && new URL(location.href).searchParams.get("pay") === "1") {
+      var noPay = new URL(location.href);
+      noPay.searchParams.delete("pay");
+      history.replaceState(null, "", noPay.pathname + noPay.search + noPay.hash);
+      setTimeout(payOpen, 0);
+    }
     if (CLERK_PK && STRIPE_PK) {
       document.querySelectorAll("[data-pay]").forEach(function (a) {
         a.addEventListener("click", function (e) { e.preventDefault(); payOpen(); });
