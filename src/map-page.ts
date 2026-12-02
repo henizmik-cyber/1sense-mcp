@@ -821,7 +821,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <li>200 statt 30 Suchen in Worten pro Tag (gilt sofort)</li>
     </ul>
     <p class="pay-step">Die Eigentümerdaten schalten wir nach der Zahlung von Hand für Ihr Konto frei und melden uns dazu per E-Mail.</p>
-    <p class="pay-methods">Zahlen per Kreditkarte, SEPA-Lastschrift, PayPal, Klarna, Apple Pay oder Google Pay – Stripe zeigt die Zahlarten, die für Ihr Konto und Gerät verfügbar sind.</p>
+    <p class="pay-methods">Für Unternehmen, mit Rechnung. Zahlen per Kreditkarte, SEPA-Lastschrift, PayPal, Klarna, Apple Pay oder Google Pay – Stripe zeigt die Zahlarten, die für Ihr Konto und Gerät verfügbar sind.</p>
     <div class="pay-step" id="payStep" hidden></div>
     <div class="pay-checkout" id="payCheckout"></div>
     <div class="pay-done" id="payDone" role="status">
@@ -3908,10 +3908,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         var by = {};
         p.options.forEach(function (o) { if (o.amount !== null && o.interval_count === 1) by[o.interval] = o; });
         var y = by.year, m = by.month;
+        var vat = function (o) { return o.tax_behavior === "exclusive" ? " zzgl. USt." : ""; };
         var opts = document.getElementById("payOpts"), price = document.getElementById("payPrice");
         if (!y || !m) {  // one option only: plain price line
           var o = y || m || p.options[0];
-          if (o && o.amount !== null) price.innerHTML = "<b>" + esc(payMoney(o.amount, o.currency)) + "</b> pro " + (o.interval === "year" ? "Jahr" : "Monat");
+          if (o && o.amount !== null) price.innerHTML = "<b>" + esc(payMoney(o.amount, o.currency)) + "</b> pro " + (o.interval === "year" ? "Jahr" : "Monat") + vat(o);
           payInterval = o && o.interval === "year" ? "year" : "month";
           return;
         }
@@ -3920,11 +3921,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           '<button type="button" class="pay-opt" role="radio" data-int="year">' +
             '<span class="pay-tag">Jährlich' + (save > 0 ? " · spart " + esc(payMoney(save, y.currency)) : "") + "</span>" +
             "<b>" + esc(payMoney(y.amount, y.currency)) + "</b>" +
-            '<span class="pay-sub">pro Jahr · ca. ' + esc(payMoney(Math.round(y.amount / 1200) * 100, y.currency)) + " pro Monat</span></button>" +
+            '<span class="pay-sub">pro Jahr' + vat(y) + ' · ca. ' + esc(payMoney(Math.round(y.amount / 1200) * 100, y.currency)) + " pro Monat</span></button>" +
           '<button type="button" class="pay-opt" role="radio" data-int="month">' +
             '<span class="pay-tag">Monatlich</span>' +
             "<b>" + esc(payMoney(m.amount, m.currency)) + "</b>" +
-            '<span class="pay-sub">pro Monat · ' + esc(payMoney(m.amount * 12, m.currency)) + " im Jahr</span></button>";
+            '<span class="pay-sub">pro Monat' + vat(m) + ' · ' + esc(payMoney(m.amount * 12, m.currency)) + " im Jahr</span></button>";
         opts.hidden = false;
         price.innerHTML = "";
         var mark = function () {

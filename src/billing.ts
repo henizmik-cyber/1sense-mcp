@@ -12,7 +12,7 @@
  *   POST /map/api/stripe/webhook    (Stripe-Signature verified)
  */
 import Stripe from "stripe";
-import { SITE_ORIGIN, userIdFrom } from "./lib/auth.js";
+import { SITE_ORIGIN, emailOf, userIdFrom } from "./lib/auth.js";
 
 interface BillingEnv {
   STRIPE_SECRET_KEY?: string;
@@ -22,6 +22,9 @@ interface BillingEnv {
   /** Yearly price (optional); offered next to the monthly one. */
   STRIPE_PRICE_ID_YEARLY?: string;
   STRIPE_PUBLISHABLE_KEY?: string;
+  /** "1" once Stripe Tax is set up in this Stripe mode (head office,
+   * registrations, prices with tax_behavior): Checkout then adds VAT. */
+  STRIPE_AUTOMATIC_TAX?: string;
 }
 
 type Interval = "month" | "year";
@@ -30,7 +33,11 @@ function priceFor(env: unknown, interval: Interval): string {
   return (interval === "year" && e.STRIPE_PRICE_ID_YEARLY) || (e.STRIPE_PRICE_ID as string);
 }
 
-interface PlanOption { interval: string | null; interval_count: number; amount: number | null; currency: string }
+interface PlanOption {
+  interval: string | null; interval_count: number; amount: number | null; currency: string;
+  /** "exclusive": VAT is added on top (shown as "zzgl. USt."). */
+  tax_behavior: string | null;
+}
 interface PlanInfo { name: string; options: PlanOption[] }
 let planCache: { at: number; price: string; plan: PlanInfo } | null = null;
 const PLAN_TTL_MS = 10 * 60 * 1000;
@@ -52,6 +59,7 @@ async function planInfo(env: unknown): Promise<PlanInfo> {
       interval_count: price.recurring?.interval_count ?? 1,
       amount: price.unit_amount,
       currency: price.currency,
+      tax_behavior: price.tax_behavior ?? null,
     })),
   };
   planCache = { at: Date.now(), price: key, plan };
@@ -103,12 +111,22 @@ export async function handleBillingApi(request: Request, env: Env, path: string)
     const body = await request.json().catch(() => ({})) as { embedded?: unknown; interval?: unknown };
     const embedded = body?.embedded === true;
     const interval: Interval = body?.interval === "year" ? "year" : "month";
+    const e = env as unknown as BillingEnv;
+    const customer = sub?.stripe_customer_id ?? null;
+    const email = customer ? null : await emailOf(env, userId);
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
       line_items: [{ price: priceFor(env, interval), quantity: 1 }],
       client_reference_id: userId,
-      ...(sub?.stripe_customer_id ? { customer: sub.stripe_customer_id } : {}),
+      ...(customer
+        ? { customer, customer_update: { address: "auto" as const, name: "auto" as const } }
+        : email ? { customer_email: email } : {}),
       subscription_data: { metadata: { user_id: userId } },
+      // B2B invoices: company name and address, VAT ID where the buyer has one.
+      billing_address_collection: "required",
+      tax_id_collection: { enabled: true },
+      automatic_tax: { enabled: e.STRIPE_AUTOMATIC_TAX === "1" },
+      allow_promotion_codes: true,
       ...(embedded
         ? {
             // Payment form inside the map's popup; redirect-based methods come

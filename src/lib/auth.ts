@@ -34,6 +34,20 @@ export async function userIdFrom(request: Request, env: unknown): Promise<string
   }
 }
 
+/** Primary e-mail of a Clerk user (to prefill Stripe Checkout), else null.
+ * Read on demand; we do not store it. Never throws. */
+export async function emailOf(env: unknown, userId: string): Promise<string | null> {
+  const e = env as AuthEnv;
+  if (!e.CLERK_SECRET_KEY) return null;
+  try {
+    const u = await createClerkClient({ secretKey: e.CLERK_SECRET_KEY }).users.getUser(userId);
+    const primary = u.emailAddresses.find((a) => a.id === u.primaryEmailAddressId) ?? u.emailAddresses[0];
+    return primary?.emailAddress ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteClerkUser(env: unknown, userId: string): Promise<void> {
   const e = env as AuthEnv;
   if (!e.CLERK_SECRET_KEY) throw new Error("Clerk not configured");
