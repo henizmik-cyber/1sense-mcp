@@ -481,6 +481,7 @@ body.rs-mode .panel-close { display: none; }
 .pay-done h2 { margin-bottom: 8px; }
 .pay-done p { font-size: 14px; line-height: 1.5; margin: 0 auto 10px; max-width: 420px; }
 .pay-done .acct-btn { margin-top: 6px; padding: 9px 22px; font-size: 14px; }
+.pay-methods { font-size: 12.5px; color: rgba(31,35,34,0.7); margin: 0 0 12px; }
 .pay-note { font-size: 11.5px; color: rgba(31,35,34,0.6); margin: 12px 0 0; line-height: 1.45; }
 @media (max-width: 719px) {
   .pay { padding: 0; align-items: stretch; }
@@ -820,13 +821,14 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <li>200 statt 30 Suchen in Worten pro Tag (gilt sofort)</li>
     </ul>
     <p class="pay-step">Die Eigentümerdaten schalten wir nach der Zahlung von Hand für Ihr Konto frei und melden uns dazu per E-Mail.</p>
+    <p class="pay-methods">Zahlen per Kreditkarte, SEPA-Lastschrift, PayPal, Klarna, Apple Pay oder Google Pay – Stripe zeigt die Zahlarten, die für Ihr Konto und Gerät verfügbar sind.</p>
     <div class="pay-step" id="payStep" hidden></div>
     <div class="pay-checkout" id="payCheckout"></div>
     <div class="pay-done" id="payDone" role="status">
       <div class="pay-check"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></div>
       <div class="panel-kicker">Zahlung abgeschlossen</div>
       <h2>Danke!</h2>
-      <p id="payDoneWhat">Ihr Abo ist bezahlt.</p>
+      <p id="payDoneWhat">Ihr Abo ist abgeschlossen.</p>
       <p>Die höheren Limits gelten, sobald Stripe die Zahlung bestätigt hat – meist nach wenigen Sekunden. Die Eigentümerdaten schalten wir von Hand für Ihr Konto frei und melden uns per E-Mail<span id="payDoneMail"></span>.</p>
       <button class="acct-btn primary" id="payDoneBtn" type="button">Zur Karte</button>
     </div>
@@ -4010,7 +4012,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     function payDone(interval) {
       var what = interval === "year" ? "jährliche" : interval === "month" ? "monatliche" : "";
       document.getElementById("payDoneWhat").textContent = "Ihr " + (what ? what + "s " : "") + "Abo „" +
-        document.getElementById("payTitle").textContent + "“ ist bezahlt.";
+        document.getElementById("payTitle").textContent + "“ ist abgeschlossen.";
       var u = signedIn() && window.Clerk.user, mail = u && u.primaryEmailAddress && u.primaryEmailAddress.emailAddress;
       document.getElementById("payDoneMail").textContent = mail ? " an " + mail : "";
       payMsg("");
