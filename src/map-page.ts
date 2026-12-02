@@ -820,7 +820,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <li>Firmenportfolios und Objektgesellschaften</li>
       <li>200 statt 30 Suchen in Worten pro Tag (gilt sofort)</li>
     </ul>
-    <p class="pay-step">Die Eigentümerdaten schalten wir nach der Zahlung von Hand für Ihr Konto frei und melden uns dazu per E-Mail.</p>
+    <p class="pay-step">Die Eigentümerdaten schalten wir nach der Zahlung von Hand für Ihr Konto frei, nach einer kurzen Prüfung des Verwendungszwecks; wir melden uns dazu per E-Mail. Geben wir sie nicht frei, können Sie sofort kündigen und erhalten den Rest anteilig zurück.</p>
     <p class="pay-methods">Für Unternehmen, mit Rechnung. Zahlen per Kreditkarte, SEPA-Lastschrift, PayPal, Klarna, Apple Pay oder Google Pay – Stripe zeigt die Zahlarten, die für Ihr Konto und Gerät verfügbar sind.</p>
     <div class="pay-step" id="payStep" hidden></div>
     <div class="pay-checkout" id="payCheckout"></div>
@@ -829,7 +829,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <div class="panel-kicker">Zahlung abgeschlossen</div>
       <h2>Danke!</h2>
       <p id="payDoneWhat">Ihr Abo ist abgeschlossen.</p>
-      <p>Die höheren Limits gelten, sobald Stripe die Zahlung bestätigt hat – meist nach wenigen Sekunden. Die Eigentümerdaten schalten wir von Hand für Ihr Konto frei und melden uns per E-Mail<span id="payDoneMail"></span>.</p>
+      <p>Die höheren Limits gelten, sobald Stripe die Zahlung bestätigt hat – meist nach wenigen Sekunden. Für die Eigentümerdaten fragen wir kurz nach Ihrem Verwendungszweck und schalten sie dann von Hand frei; wir melden uns per E-Mail<span id="payDoneMail"></span>.</p>
       <button class="acct-btn primary" id="payDoneBtn" type="button">Zur Karte</button>
     </div>
     <p class="pay-note">Bezahlung über Stripe – die Zahlungsdaten geben Sie direkt bei Stripe ein, wir erhalten sie nicht. Abrechnung jährlich oder monatlich; verwalten lässt sich das Abo im Konto unter „Abo verwalten“. Lieber erst sprechen? <a href="https://1sensedata.com/access">Early Access ohne Abo anfragen</a>.</p>
@@ -4053,7 +4053,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         noQ.searchParams.delete("billing");
         history.replaceState(null, "", noQ.pathname + noQ.search + noQ.hash);
         if (STRIPE_PK) { payPlan(); payDone(""); loadClerk().then(function () { payDone(""); }).catch(function () {}); }
-        else toast("Danke! Das Abo ist aktiv, sobald Stripe die Zahlung bestätigt hat. Die Eigentümerdaten schalten wir von Hand frei und melden uns per E-Mail.");
+        else toast("Danke! Das Abo ist aktiv, sobald Stripe die Zahlung bestätigt hat. Für die Eigentümerdaten fragen wir kurz nach Ihrem Verwendungszweck; wir melden uns per E-Mail.");
       }
       if (billingQ === "cancel") toast("Bezahlung abgebrochen – es wurde nichts berechnet.");
       document.getElementById("savedClose").addEventListener("click", function () { document.getElementById("savedPanel").hidden = true; });

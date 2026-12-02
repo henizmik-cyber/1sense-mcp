@@ -1,8 +1,8 @@
 # Allgemeine Geschäftsbedingungen – 1Sense Pro
 
 **ENTWURF, Stand 2. Dezember 2026. Nicht veröffentlicht.** Vor der Veröffentlichung von
-einer Rechtsanwältin oder einem Rechtsanwalt prüfen lassen. Stellen in [eckigen
-Klammern] sind Entscheidungen, die Benjamin treffen muss.
+einer Rechtsanwältin oder einem Rechtsanwalt prüfen lassen. Benjamins Entscheidungen
+vom 2. Dezember sind eingearbeitet.
 
 ---
 
@@ -40,11 +40,11 @@ Klammern] sind Entscheidungen, die Benjamin treffen muss.
       verfügbar.
 3. Die Eigentümerinformationen nach Abs. 2 b) schalten wir nach Vertragsschluss
    einzeln für das Konto des Kunden frei; wir bestätigen die Freischaltung per
-   E-Mail. [Entscheidung: Freischaltung nur nach Prüfung des Verwendungszwecks? Wenn
-   ja: „Wir können die Freischaltung von der Angabe eines berechtigten
-   Verwendungszwecks abhängig machen. Lehnen wir die Freischaltung ab, kann der
-   Kunde den Vertrag fristlos kündigen und erhält bereits gezahlte Entgelte anteilig
-   zurück.“]
+   E-Mail. Vor der Freischaltung prüfen wir den Verwendungszweck; der Kunde nennt ihn
+   uns auf Anfrage. Wir können die Freischaltung ablehnen, wenn kein berechtigter
+   Verwendungszweck erkennbar ist. Lehnen wir die Freischaltung ab, kann der Kunde den
+   Vertrag fristlos kündigen und erhält bereits gezahlte Entgelte anteilig für die
+   restliche Laufzeit zurück.
 4. Eigentümerinformationen beziehen sich auf Gesellschaften und andere juristische
    Personen. Angaben zu natürlichen Personen als Eigentümern stellen wir nicht bereit.
 5. Die Daten stammen überwiegend aus offenen amtlichen Quellen der Länder und des
@@ -85,7 +85,7 @@ Klammern] sind Entscheidungen, die Benjamin treffen muss.
 3. Voraussetzung ist ein Kundenkonto. Der Kunde hält seine Zugangsdaten geheim und
    informiert uns unverzüglich, wenn Dritte Zugriff erlangt haben könnten. Ein Konto
    ist für eine Person bestimmt; die gemeinsame Nutzung eines Kontos durch mehrere
-   Personen ist nicht gestattet. [Entscheidung: Team-Nutzung zulassen?]
+   Personen ist nicht gestattet.
 
 ## § 5 Preise und Zahlung
 
@@ -111,8 +111,7 @@ Klammern] sind Entscheidungen, die Benjamin treffen muss.
 
 1. Das Abonnement läuft je nach Wahl einen Monat oder ein Jahr und verlängert sich
    jeweils um die gleiche Dauer, wenn es nicht bis zum Ende der laufenden Laufzeit
-   gekündigt wird. [Prüfen: bei Jahresverträgen eine Kündigungsfrist, z. B. ein
-   Monat vor Ablauf?]
+   gekündigt wird. Eine Kündigungsfrist besteht nicht.
 2. Der Kunde kann jederzeit zum Ende der laufenden Laufzeit kündigen, im Kundenkonto
    unter „Abo verwalten“ oder in Textform (E-Mail an info@1sensedata.com). Die
    Leistungen stehen bis zum Ende der bezahlten Laufzeit zur Verfügung.
@@ -127,8 +126,7 @@ Klammern] sind Entscheidungen, die Benjamin treffen muss.
 ## § 7 Verfügbarkeit, Nutzungsgrenzen
 
 1. Wir bemühen uns um eine hohe Verfügbarkeit des Dienstes, schulden aber keine
-   bestimmte Verfügbarkeit. [Entscheidung: Zusage, z. B. 98 % im Monatsmittel?]
-   Wartungsarbeiten führen wir nach Möglichkeit außerhalb der üblichen Geschäftszeiten
+   bestimmte Verfügbarkeit. Wartungsarbeiten führen wir nach Möglichkeit außerhalb der üblichen Geschäftszeiten
    durch.
 2. Wir dürfen technische Nutzungsgrenzen festlegen (zum Beispiel Abfragen pro Tag,
    Ergebnisse pro Suche), um den Dienst für alle Kunden stabil zu halten. Die
@@ -177,8 +175,7 @@ Klammern] sind Entscheidungen, die Benjamin treffen muss.
    (Kardinalpflicht) ist die Haftung auf den vertragstypischen, vorhersehbaren
    Schaden begrenzt. Wesentliche Vertragspflichten sind solche, deren Erfüllung die
    ordnungsgemäße Durchführung des Vertrags erst ermöglicht und auf deren Einhaltung
-   der Kunde regelmäßig vertrauen darf. [Entscheidung: zusätzliche Höchstgrenze, z. B.
-   „höchstens das Entgelt der letzten zwölf Monate“?]
+   der Kunde regelmäßig vertrauen darf.
 3. Im Übrigen ist die Haftung für leichte Fahrlässigkeit ausgeschlossen.
 4. Für die inhaltliche Richtigkeit, Vollständigkeit und Aktualität von Daten aus
    amtlichen Quellen und öffentlichen Registern haften wir nur nach Abs. 1 bis 3;
@@ -221,9 +218,11 @@ Klammern] sind Entscheidungen, die Benjamin treffen muss.
 
 ## Hinweise für die Veröffentlichung (nicht Teil der AGB)
 
-- **Entscheidungen offen:** Freischaltung der Eigentümerdaten nur nach Prüfung
-  (§ 2 Abs. 3), Team-Nutzung (§ 4 Abs. 3), Kündigungsfrist bei Jahresverträgen
-  (§ 6 Abs. 1), Verfügbarkeitszusage (§ 7 Abs. 1), Haftungshöchstgrenze (§ 10 Abs. 2).
+- **Entscheidungen (Benjamin, 2. Dezember 2026):** Freischaltung der Eigentümerdaten
+  nur nach Prüfung des Verwendungszwecks, mit Kündigungsrecht und anteiliger
+  Erstattung bei Ablehnung (§ 2 Abs. 3); keine Team-Nutzung eines Kontos (§ 4 Abs. 3);
+  keine Kündigungsfrist (§ 6 Abs. 1); keine Verfügbarkeitszusage (§ 7 Abs. 1); keine
+  zusätzliche Haftungshöchstgrenze (§ 10 Abs. 2).
 - **Prüfen lassen:** Haftung (§ 10), Änderungsklausel (§ 12; Zustimmungsfiktion ist
   bei B2B vertretbar, aber umstritten), B2B-Abgrenzung (§ 1 Abs. 2).
 - **Nach Freigabe (Claude):** Seite 1sensedata.com/agb (Deutsch, ggf. englische
