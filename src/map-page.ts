@@ -473,6 +473,14 @@ body.rs-mode .panel-close { display: none; }
 .pay-step .acct-btn { margin-top: 8px; }
 .pay-checkout { min-height: 0; }
 .pay-checkout.loading { min-height: 120px; background: var(--sand-100); border-radius: 10px; }
+.pay-done { display: none; text-align: center; padding: 18px 6px 6px; }
+.pay-card.done > :not(.pay-done):not(.panel-close) { display: none; }
+.pay-card.done .pay-done { display: block; }
+.pay-done .pay-check { width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; margin-bottom: 10px; }
+.pay-done h2 { margin-bottom: 8px; }
+.pay-done p { font-size: 14px; line-height: 1.5; margin: 0 auto 10px; max-width: 420px; }
+.pay-done .acct-btn { margin-top: 6px; padding: 9px 22px; font-size: 14px; }
 .pay-note { font-size: 11.5px; color: rgba(31,35,34,0.6); margin: 12px 0 0; line-height: 1.45; }
 @media (max-width: 719px) {
   .pay { padding: 0; align-items: stretch; }
@@ -814,6 +822,14 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     <p class="pay-step">Die Eigentümerdaten schalten wir nach der Zahlung von Hand für Ihr Konto frei und melden uns dazu per E-Mail.</p>
     <div class="pay-step" id="payStep" hidden></div>
     <div class="pay-checkout" id="payCheckout"></div>
+    <div class="pay-done" id="payDone" role="status">
+      <div class="pay-check"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></div>
+      <div class="panel-kicker">Zahlung abgeschlossen</div>
+      <h2>Danke!</h2>
+      <p id="payDoneWhat">Ihr Abo ist bezahlt.</p>
+      <p>Die höheren Limits gelten, sobald Stripe die Zahlung bestätigt hat – meist nach wenigen Sekunden. Die Eigentümerdaten schalten wir von Hand für Ihr Konto frei und melden uns per E-Mail<span id="payDoneMail"></span>.</p>
+      <button class="acct-btn primary" id="payDoneBtn" type="button">Zur Karte</button>
+    </div>
     <p class="pay-note">Bezahlung über Stripe – die Zahlungsdaten geben Sie direkt bei Stripe ein, wir erhalten sie nicht. Abrechnung jährlich oder monatlich; verwalten lässt sich das Abo im Konto unter „Abo verwalten“. Lieber erst sprechen? <a href="https://1sensedata.com/access">Early Access ohne Abo anfragen</a>.</p>
   </div>
 </div>
@@ -3959,8 +3975,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           fetchClientSecret: function () { return secretP; },
           onComplete: function () {
             payUnmount();
-            payMsg("<b>Danke!</b> Die Zahlung ist eingegangen. Die höheren Limits gelten, sobald Stripe sie bestätigt hat – meist nach wenigen Sekunden. " +
-              "Die Eigentümerdaten schalten wir von Hand für Ihr Konto frei; wir melden uns per E-Mail.");
+            payDone(payInterval);
             setTimeout(acctBilling, 2500);
           }
         });
@@ -3990,7 +4005,23 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       if (signedIn()) { payMount(); return; }
       loadClerk().then(payMount).catch(function () { payMsg("Anmeldung gerade nicht möglich."); });
     }
-    function payClose() { payEl.hidden = true; payUnmount(); payMsg(""); }
+    // After payment the popup shows only a confirmation (also when Stripe
+    // sent the buyer to their bank and back: ?billing=ok).
+    function payDone(interval) {
+      var what = interval === "year" ? "jährliche" : interval === "month" ? "monatliche" : "";
+      document.getElementById("payDoneWhat").textContent = "Ihr " + (what ? what + "s " : "") + "Abo „" +
+        document.getElementById("payTitle").textContent + "“ ist bezahlt.";
+      var u = signedIn() && window.Clerk.user, mail = u && u.primaryEmailAddress && u.primaryEmailAddress.emailAddress;
+      document.getElementById("payDoneMail").textContent = mail ? " an " + mail : "";
+      payMsg("");
+      payEl.querySelector(".pay-card").classList.add("done");
+      payEl.hidden = false;
+    }
+    function payClose() {
+      payEl.hidden = true; payUnmount(); payMsg("");
+      payEl.querySelector(".pay-card").classList.remove("done");
+    }
+    document.getElementById("payDoneBtn").addEventListener("click", function () { payClose(); });
     if (CLERK_PK && STRIPE_PK && new URL(location.href).searchParams.get("pay") === "1") {
       var noPay = new URL(location.href);
       noPay.searchParams.delete("pay");
@@ -4013,7 +4044,13 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       document.getElementById("acctProfile").addEventListener("click", function () { window.Clerk.openUserProfile(); });
       document.getElementById("acctSignOut").addEventListener("click", function () { acctFlag(false); window.Clerk.signOut(); });
       var billingQ = new URL(location.href).searchParams.get("billing");
-      if (billingQ === "ok") toast("Danke! Das Abo ist aktiv, sobald Stripe die Zahlung bestätigt hat. Die Eigentümerdaten schalten wir von Hand frei und melden uns per E-Mail.");
+      if (billingQ === "ok") {
+        var noQ = new URL(location.href);
+        noQ.searchParams.delete("billing");
+        history.replaceState(null, "", noQ.pathname + noQ.search + noQ.hash);
+        if (STRIPE_PK) { payPlan(); payDone(""); loadClerk().then(function () { payDone(""); }).catch(function () {}); }
+        else toast("Danke! Das Abo ist aktiv, sobald Stripe die Zahlung bestätigt hat. Die Eigentümerdaten schalten wir von Hand frei und melden uns per E-Mail.");
+      }
       if (billingQ === "cancel") toast("Bezahlung abgebrochen – es wurde nichts berechnet.");
       document.getElementById("savedClose").addEventListener("click", function () { document.getElementById("savedPanel").hidden = true; });
       document.getElementById("accountClose").addEventListener("click", function () { document.getElementById("accountPanel").hidden = true; });

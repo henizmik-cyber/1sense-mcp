@@ -158,7 +158,7 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
   const stripe = stripeFor(env);
   let event: Stripe.Event;
   try {
-    event = await stripe.webhooks.constructEventAsync(payload, signature, e.STRIPE_WEBHOOK_SECRET, undefined,
+    event = await stripe.webhooks.constructEventAsync(payload, signature, e.STRIPE_WEBHOOK_SECRET.trim(), undefined,
       Stripe.createSubtleCryptoProvider());
   } catch {
     return new Response("invalid signature", { status: 400 });
