@@ -67,6 +67,12 @@ in the dashboard.
    `onesense`: they hold sandbox customer ids that do not exist in live mode), deploy.
 4. One real purchase with a card, refund it in the dashboard, check the account panel.
 
+**Terms (AGB):** draft in `docs/legal/agb-entwurf.md` (German, B2B only), open decisions
+marked in brackets; have it checked by a lawyer. After approval Claude publishes
+1sensedata.com/agb, links it in the payment popup and footer, sets the terms URL in
+Stripe (Settings → Public details) and turns on `consent_collection.terms_of_service`
+in Checkout so buyers accept the AGB before paying.
+
 The webhook ignores events from the other Stripe mode (test events never touch live
 data), re-reads every subscription from Stripe (late or repeated events cannot undo a
 cancellation), and allows one open subscription per account.
