@@ -3720,6 +3720,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           btn.disabled = true;
           acctFetch(paid ? "/map/api/billing/portal" : "/map/api/billing/checkout", { method: "POST", body: "{}" })
             .then(function (d) { if (d && d.ok && d.url) location.href = d.url; else toast((d && d.error && d.error.message) || "Nicht möglich.", true); })
+            .catch(function () { toast("Gerade nicht erreichbar. Bitte erneut versuchen.", true); })
             .then(function () { btn.disabled = false; });
         };
       });

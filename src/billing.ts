@@ -28,6 +28,14 @@ interface BillingEnv {
 }
 
 type Interval = "month" | "year";
+
+/** Stripe statuses of a subscription that still exists and may bill. */
+export const OPEN_STATUSES = new Set(["active", "trialing", "past_due", "unpaid", "incomplete", "paused"]);
+
+function keyIsLive(env: unknown): boolean {
+  const k = (env as BillingEnv).STRIPE_SECRET_KEY ?? "";
+  return k.startsWith("sk_live_") || k.startsWith("rk_live_");
+}
 function priceFor(env: unknown, interval: Interval): string {
   const e = env as BillingEnv;
   return (interval === "year" && e.STRIPE_PRICE_ID_YEARLY) || (e.STRIPE_PRICE_ID as string);
@@ -104,9 +112,24 @@ export async function handleBillingApi(request: Request, env: Env, path: string)
     .bind(userId).first<{ stripe_customer_id: string | null; status: string }>();
   const stripe = stripeFor(env);
 
+  try {
+    return await billingAction(request, env, path, userId, sub, stripe);
+  } catch (err) {
+    console.error("billing: Stripe call failed", String(err).slice(0, 200));
+    return fail(502, "stripe_unavailable", "Stripe ist gerade nicht erreichbar. Bitte in einer Minute erneut versuchen.");
+  }
+}
+
+async function billingAction(request: Request, env: Env, path: string, userId: string,
+  sub: { stripe_customer_id: string | null; status: string } | null, stripe: Stripe): Promise<Response> {
   if (path === "/map/api/billing/checkout") {
-    if (sub && (sub.status === "active" || sub.status === "trialing")) {
-      return fail(409, "already_subscribed", "Das Abo ist bereits aktiv – „Abo verwalten“ öffnet das Kundenportal.");
+    // One subscription per account: also when the last one is still open
+    // (payment pending or failing), and also if our row lags behind Stripe.
+    const already = () => fail(409, "already_subscribed", "Für dieses Konto gibt es bereits ein Abo – „Abo verwalten“ öffnet das Kundenportal.");
+    if (sub && OPEN_STATUSES.has(sub.status)) return already();
+    if (sub?.stripe_customer_id) {
+      const open = await stripe.subscriptions.list({ customer: sub.stripe_customer_id, status: "all", limit: 20 });
+      if (open.data.some((x) => OPEN_STATUSES.has(x.status))) return already();
     }
     const body = await request.json().catch(() => ({})) as { embedded?: unknown; interval?: unknown };
     const embedded = body?.embedded === true;
@@ -154,6 +177,12 @@ export async function handleBillingApi(request: Request, env: Env, path: string)
 }
 
 async function saveSubscription(env: Env, userId: string, s: Stripe.Subscription): Promise<void> {
+  // An event about another subscription must not overwrite one that is still
+  // open (e.g. a second checkout that was cancelled).
+  const cur = await env.DB.prepare("SELECT stripe_subscription_id, status FROM subscriptions WHERE user_id = ?")
+    .bind(userId).first<{ stripe_subscription_id: string | null; status: string }>();
+  if (cur?.stripe_subscription_id && cur.stripe_subscription_id !== s.id && OPEN_STATUSES.has(cur.status) &&
+      !OPEN_STATUSES.has(s.status)) return;
   const item = s.items?.data?.[0] as (Stripe.SubscriptionItem & { current_period_end?: number }) | undefined;
   const periodEnd = item?.current_period_end ?? null;
   await env.DB.prepare(
@@ -181,6 +210,8 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
   } catch {
     return new Response("invalid signature", { status: 400 });
   }
+  // Test events never touch a live setup and vice versa.
+  if (Boolean(event.livemode) !== keyIsLive(env)) return new Response("ignored: other mode");
   if (event.type === "checkout.session.completed") {
     const s = event.data.object as Stripe.Checkout.Session;
     if (s.mode === "subscription" && s.client_reference_id && s.subscription) {
@@ -189,9 +220,11 @@ async function handleWebhook(request: Request, env: Env): Promise<Response> {
     }
   } else if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.deleted" ||
              event.type === "customer.subscription.created") {
-    const sub = event.data.object as Stripe.Subscription;
-    const userId = sub.metadata?.user_id;
-    if (userId) await saveSubscription(env, userId, sub);
+    // Events can arrive late or out of order (Stripe retries for days), so
+    // store the subscription as it is now, not as the event describes it.
+    const evSub = event.data.object as Stripe.Subscription;
+    const userId = evSub.metadata?.user_id;
+    if (userId) await saveSubscription(env, userId, await stripe.subscriptions.retrieve(evSub.id));
   }
   return new Response("ok");
 }

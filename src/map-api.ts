@@ -584,9 +584,9 @@ export async function handleAskApi(request: Request, env: Env): Promise<Response
 
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
   const now = new Date();
-  const global = await checkAndCountRateLimit(env, "global", now, { keyPrefix: "ask:", limit: ASK_GLOBAL_DAILY_LIMIT });
-  if (!global.allowed) return fail(429, "rate_limited", "Die Textsuche ist für heute ausgelastet. Die Filter der Karte funktionieren weiter.");
   // Signed-in users get more searches per day (paid plan more still); anonymous a small trial.
+  // Per-user/IP limit first, so refused requests never use up the shared budget;
+  // paying users are not subject to the shared daily budget at all.
   const userId = await userIdFrom(request, env);
   const plan = userId ? await planFor(env, userId) : null;
   const rl = userId
@@ -596,6 +596,10 @@ export async function handleAskApi(request: Request, env: Env): Promise<Response
     return fail(429, "rate_limited", userId
       ? `Tageslimit für die Textsuche erreicht (${rl.limit}). Die Filter der Karte funktionieren weiter.`
       : `Tageslimit ohne Anmeldung erreicht (${rl.limit}). Mit kostenlosem Konto sind mehr Suchen möglich.`);
+  }
+  if (plan !== "paid") {
+    const global = await checkAndCountRateLimit(env, "global", now, { keyPrefix: "ask:", limit: ASK_GLOBAL_DAILY_LIMIT });
+    if (!global.allowed) return fail(429, "rate_limited", "Die Textsuche ist für heute ausgelastet. Die Filter der Karte funktionieren weiter.");
   }
 
   let parsed: Awaited<ReturnType<typeof parseAsk>>;

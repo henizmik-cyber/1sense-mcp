@@ -117,6 +117,14 @@ export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> {
     const url = new URL(request.url);
 
+    // One origin for the map: sign-in (Clerk) and the payment popup only work
+    // on 1sensedata.com, so www pages move there.
+    if (url.hostname === "www.1sensedata.com" && url.pathname.startsWith("/map") &&
+        (request.method === "GET" || request.method === "HEAD")) {
+      url.hostname = "1sensedata.com";
+      return Response.redirect(url.toString(), 301);
+    }
+
     if (isPublicMapPath(url.pathname)) {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
       return withCors(route(request, env, ctx, url));

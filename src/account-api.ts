@@ -8,7 +8,7 @@
  * Rows hold the Clerk user id plus what the user saved; nothing else.
  */
 import { deleteClerkUser, userIdFrom } from "./lib/auth.js";
-import { billingConfigured } from "./billing.js";
+import { OPEN_STATUSES, billingConfigured } from "./billing.js";
 import { RESULT_SET_ID, RESULT_SET_TTL_DAYS, newResultSetId } from "./lib/result-sets.js";
 import { parseParcelId } from "./lib/parcel-id.js";
 
@@ -41,8 +41,13 @@ export async function handleAccountApi(request: Request, env: Env, path: string)
   const userId = await userIdFrom(request, env);
   if (path === "/map/api/me" && request.method === "DELETE") {
     if (!userId) return fail(401, "sign_in_required", "Bitte anmelden.");
-    if ((await planFor(env, userId)) === "paid") {
-      return fail(409, "subscription_active", "Bitte zuerst das Abo im Kundenportal kündigen, dann das Konto löschen.");
+    // Any subscription that can still bill (also one cancelled for the end of
+    // the period, or with a failing payment) keeps the account: without it
+    // nobody could reach the portal any more.
+    const open = await env.DB.prepare("SELECT status FROM subscriptions WHERE user_id = ?").bind(userId).first<{ status: string }>();
+    if (open && OPEN_STATUSES.has(open.status)) {
+      return fail(409, "subscription_active",
+        "Solange ein Abo besteht, bleibt das Konto bestehen. Kündigen Sie unter „Abo verwalten“; nach dem Ende des Abos lässt sich das Konto löschen.");
     }
     // Our rows first, then the login at Clerk.
     await env.DB.batch([
