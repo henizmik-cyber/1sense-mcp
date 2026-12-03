@@ -3874,7 +3874,17 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       };
       clerkLoading = loadClerkScript("https://" + fapi + "/npm/@clerk/ui@1/dist/ui.browser.js")
         .then(function () { return loadClerkScript("https://" + fapi + "/npm/@clerk/clerk-js@6/dist/clerk.browser.js"); })
+        // German texts for the sign-in dialog (Clerk's own translation, served by us).
+        .then(function () {
+          if (LANG !== "de" || window.__clerkDE) return;
+          return new Promise(function (res) {
+            var sc = document.createElement("script");
+            sc.src = "/map/clerk-de.js"; sc.onload = res; sc.onerror = res;  // English if it fails
+            document.head.appendChild(sc);
+          });
+        })
         .then(function () { return window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor },
+          localization: LANG === "de" && window.__clerkDE ? window.__clerkDE : undefined,
           // Without these Clerk sends people to the site root (the landing page).
           signInFallbackRedirectUrl: "/map", signUpFallbackRedirectUrl: "/map", afterSignOutUrl: "/map" }); })
         .then(function () {

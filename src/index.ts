@@ -11,6 +11,7 @@ import { handleAccountApi } from "./account-api.js";
 import { handleBillingApi } from "./billing.js";
 import { sourcesPage } from "./sources-page.js";
 import { agbPage } from "./agb-page.js";
+import { deDE } from "@clerk/localizations/de-DE";
 import { docsPage } from "./docs-page.js";
 import { runRetention } from "./lib/retention.js";
 import { SERVER_ICON_PNG } from "./apps/server-icon.js";
@@ -186,6 +187,13 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
       }
       return new Response(agbPage(), {
         headers: { ...HTML_HEADERS, "cache-control": "public, max-age=300" },
+      });
+    }
+
+    // Clerk's German texts for the sign-in dialog, loaded by the map in German mode.
+    if (url.pathname === "/map/clerk-de.js") {
+      return new Response(`window.__clerkDE=${JSON.stringify(deDE)};`, {
+        headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=86400" },
       });
     }
 
