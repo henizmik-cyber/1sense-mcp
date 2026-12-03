@@ -11,6 +11,7 @@
 
 import { BAVARIA_RING } from "./lib/bavaria.js";
 import { i18nHead } from "./lib/i18n-client.js";
+import { ANON_PARCEL_LIMIT } from "./lib/ratelimit.js";
 import { ACTUAL_USE_IN_TILES, ACTUAL_USE_NOTE, PARCELS_TILESET } from "./lib/tilesets.js";
 
 /** Phase 4 siting UI (Stromnetz/Schutzgebiete layers, Standort filters,
@@ -396,6 +397,8 @@ body.rs-mode .panel-close { display: none; }
 .locked-head svg { flex: 0 0 auto; }
 .locked-title { font-family: var(--font-text); font-size: 17px; font-weight: 600; }
 .locked p { font-size: 13.5px; line-height: 1.5; color: rgba(31,35,34,0.8); margin: 8px 0 12px; }
+.gate { padding: 6px 2px 4px; }
+.gate p { font-size: 13.5px; line-height: 1.5; margin: 6px 0 12px; }
 .locked-cta {
   display: block;
   text-align: center;
@@ -2472,7 +2475,36 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         "Geschosse bei 3 m je Geschoss geschätzt, Geschossfläche = Grundfläche × Geschosse.</div></div>";
     }
 
+    // Without an account: ANON_PARCELS different parcels, then a free sign-in
+    // (the server counts too, per day and network address).
+    var ANON_PARCELS = ${ANON_PARCEL_LIMIT}, SEEN_KEY = "1s_seen", gateShown = false;
+    function seenIds() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "[]"); } catch (e) { return []; } }
+    function markSeen(id) {
+      var l = seenIds(); if (l.indexOf(id) >= 0) return;
+      l.push(id); try { localStorage.setItem(SEEN_KEY, JSON.stringify(l.slice(-50))); } catch (e) { /* private mode */ }
+    }
+    function gated(id) { return !!CLERK_PK && !signedIn() && seenIds().indexOf(id) < 0 && seenIds().length >= ANON_PARCELS; }
+    function showGate() {
+      gateShown = true;
+      panelLocked.hidden = true;
+      document.getElementById("panelPrint").style.display = "none";
+      document.getElementById("panelSave").hidden = true;
+      panelBody.innerHTML = '<div class="gate"><div class="locked-title">Weiter mit kostenlosem Konto</div>' +
+        '<p>Sie haben ' + ANON_PARCELS + ' Flurstücke angesehen. Mit einem kostenlosen Konto öffnen Sie beliebig viele Flurstücke, ' +
+        'merken sich Flurstücke und Suchen und haben 30 Suchen in Worten pro Tag.</p>' +
+        '<button class="locked-cta" id="gateSignIn" type="button">Kostenlos anmelden</button></div>';
+      document.getElementById("gateSignIn").addEventListener("click", needSignIn);
+    }
     function selectParcel(id, building) {
+      // A returning account holder: wait once for the sign-in to load before gating.
+      if (gated(id) && hadAccount() && !window.Clerk && !window.__clerkTried) {
+        window.__clerkTried = true;
+        var again = function () { selectParcel(id, building); };
+        loadClerk().then(again, again);
+        return;
+      }
+      gateShown = false;
+      document.getElementById("panelPrint").style.display = "";
       state.building = building || null;
       if (!building) setBuildingHighlight("bldg-sel", null);
       panelKicker.textContent = building ? "Flurstück · Gebäude" : "Flurstück";
@@ -2487,8 +2519,9 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       document.getElementById("panelPrint").href = "/map/print?p=" + encodeURIComponent(id);
       acctPanelState(id);
       if (map.getLayer("parcel-site")) map.setFilter("parcel-site", ["==", ["get", "site"], "-"]);
+      if (gated(id)) { showGate(); return; }
       panelBody.innerHTML = '<div class="panel-loading">Lade Daten …</div>';
-      fetch("/map/api/parcel?id=" + encodeURIComponent(id))
+      authHeaders().then(function (h) { return fetch("/map/api/parcel?id=" + encodeURIComponent(id), { headers: h }); })
         .then(function (r) {
           return r.json().then(function (data) { return { status: r.status, data: data }; });
         })
@@ -2500,6 +2533,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     }
 
     function renderPanel(status, data) {
+      if (status === 401 && data && data.error && data.error.code === "parcel_limit") { showGate(); return; }
+      if (data && data.ok === true && !signedIn() && state.selectedId) markSeen(state.selectedId);
       if (!data || data.ok !== true) {
         var msg = status === 429
           ? "Tageslimit für Abfragen erreicht. Morgen geht es weiter — oder Early Access anfordern."
@@ -3759,6 +3794,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         document.getElementById("acctEmail").textContent = (u && u.primaryEmailAddress && u.primaryEmailAddress.emailAddress) || "";
         acctLoadSaved(); acctBilling();
         if (!document.getElementById("pay").hidden) payMount();
+        if (gateShown && state.selectedId) selectParcel(state.selectedId, state.building);
       } else {
         try { window.Clerk.unmountUserButton(userEl); } catch (e) { /* not mounted */ }
         userEl.innerHTML = ""; document.getElementById("acctEmail").textContent = "";

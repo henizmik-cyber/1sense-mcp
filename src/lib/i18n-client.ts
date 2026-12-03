@@ -221,6 +221,8 @@ export const EN: Record<string, string> = {
     "Permanently delete the account, saved searches, filters and saved parcels? This cannot be undone.",
   "Sprache": "Language", "Deutsch": "Deutsch", "English": "English",
 
+  // Sign-in prompt after a few parcels
+  "Weiter mit kostenlosem Konto": "Continue with a free account", "Kostenlos anmelden": "Sign up for free",
   // Payment popup
   "1Sense Pro": "1Sense Pro", "Jährlich": "Yearly", "Monatlich": "Monthly",
   "Eigentümerketten: vom Flurstück bis zur Gesellschaft, die dahintersteht": "Ownership chains: from the parcel to the company behind it",
@@ -311,6 +313,9 @@ export const EN_PATTERNS: [string, string][] = [
   ["^ca\\. ([\\d.,]+) (\\S+) pro Monat$", "approx. $1 $2 per month"],
   ["^ an (.*)$", " to $1"],
   ["^Kreisfreie Stadt (.*)$", "$1 (independent city)"],
+  ["^Sie haben (\\d+) Flurstücke angesehen\\. Mit einem kostenlosen Konto öffnen Sie beliebig viele Flurstücke, merken sich Flurstücke und Suchen und haben 30 Suchen in Worten pro Tag\\.$",
+    "You have viewed $1 parcels. With a free account you can open as many parcels as you like, save parcels and searches and get 30 searches in words per day."],
+  ["^Mit einem kostenlosen Konto öffnen Sie weitere Flurstücke \\(ohne Konto (\\d+) pro Tag\\)\\.$", "A free account lets you open more parcels (without an account $1 per day)."],
   ["^PLZ (\\d{5})(.*)$", "Postcode $1$2"],
   ["^Umkreis (.*)$", "Radius $1"],
 ];

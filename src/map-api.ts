@@ -17,15 +17,37 @@ import { fetchPanoramaxPicture, nearestStreetImage } from "./lib/street-imagery.
 import { loadResultSet } from "./lib/result-sets.js";
 import { LIKELY_TSO, SITING_JOIN, type SitingRow, TSO_LINKS, toSiting } from "./lib/siting.js";
 import { type SearchParcelsArgs, type SortKey, searchParcels } from "./tools/parcels.js";
-import { MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
+import { ANON_PARCEL_LIMIT, MAP_API_DAILY_LIMIT, checkAndCountRateLimit } from "./lib/ratelimit.js";
 import { type ZoningResult, zoningAtPoint, zoningNoteForLand } from "./lib/zoning.js";
 import type { ToolContext } from "./lib/types.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { ASK_MAX_CHARS, parseAsk, toSearchArgs } from "./lib/ask.js";
 import { actualUsePostFilter } from "./lib/actual-use.js";
 import { LAND_NAMES } from "./lib/coverage.js";
-import { userIdFrom } from "./lib/auth.js";
+import { authConfigured, userIdFrom } from "./lib/auth.js";
 import { planFor } from "./account-api.js";
+
+/**
+ * True if this anonymous visitor may open this parcel: one they opened today
+ * already, or a new one while under ANON_PARCEL_LIMIT. Stores only hashes
+ * (address hash, and a hash of address + parcel), deleted with the other
+ * counters after 7 days.
+ */
+export async function allowAnonParcel(env: Env, ipHash: string, parcelId: string, now = new Date()): Promise<boolean> {
+  const day = now.toISOString().slice(0, 10);
+  const seenKey = "pcs:" + (await sha256Hex(ipHash + ":" + parcelId));
+  const seen = await env.DB.prepare("SELECT 1 FROM rate_limits WHERE ip_hash = ? AND day = ?").bind(seenKey, day).first();
+  if (seen) return true;
+  const distinct = await env.DB.prepare(
+    "SELECT count FROM rate_limits WHERE ip_hash = ? AND day = ?").bind("pcl:" + ipHash, day).first<{ count: number }>();
+  if ((distinct?.count ?? 0) >= ANON_PARCEL_LIMIT) return false;
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO rate_limits (ip_hash, day, count) VALUES (?1, ?2, 1)
+      ON CONFLICT (ip_hash, day) DO UPDATE SET count = count + 1`).bind("pcl:" + ipHash, day),
+    env.DB.prepare("INSERT OR IGNORE INTO rate_limits (ip_hash, day, count) VALUES (?, ?, 1)").bind(seenKey, day),
+  ]);
+  return true;
+}
 
 /** Tileset files served from the onesense-geo bucket under tiles/. A
  * versioned name (parcels_v3.pmtiles) lets a new tileset be uploaded ahead of
@@ -258,6 +280,17 @@ export async function handleParcelApi(
       },
       { status: 400 },
     );
+  }
+
+  // Visitors of the map page without an account open a few parcels, then
+  // sign in (free). Not for the in-chat map (other origin), which the
+  // connector's own limits cover.
+  if (request.headers.get("sec-fetch-site") === "same-origin" && authConfigured(env) &&
+      !(await userIdFrom(request, env)) &&
+      !(await allowAnonParcel(env, ipHash, parsed.normalized))) {
+    return Response.json({ ok: false, error: { code: "parcel_limit",
+      message: `Mit einem kostenlosen Konto öffnen Sie weitere Flurstücke (ohne Konto ${ANON_PARCEL_LIMIT} pro Tag).` } },
+      { status: 401, headers: { "cache-control": "private, no-store" } });
   }
 
   const db = dbForLand(env, parsed.land);

@@ -9,6 +9,9 @@ export const ANON_DAILY_LIMIT = 10;
  */
 export const MAP_API_DAILY_LIMIT = 300;
 
+/** Different parcels a map visitor without an account can open per day; then a free sign-in. */
+export const ANON_PARCEL_LIMIT = 5;
+
 export interface RateLimitResult {
   allowed: boolean;
   count: number;
