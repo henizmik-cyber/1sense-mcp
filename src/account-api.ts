@@ -11,6 +11,8 @@ import { deleteClerkUser, userIdFrom } from "./lib/auth.js";
 import { OPEN_STATUSES, billingConfigured } from "./billing.js";
 import { RESULT_SET_ID, RESULT_SET_TTL_DAYS, newResultSetId } from "./lib/result-sets.js";
 import { parseParcelId } from "./lib/parcel-id.js";
+import { allowAccountParcel } from "./lib/parcel-gate.js";
+import { ANON_PARCEL_LIMIT } from "./lib/ratelimit.js";
 
 const KEEP_UNTIL = 4102444800; // 2100-01-01: a saved search's result set does not expire
 export const MAX_SAVED = 500;
@@ -54,6 +56,7 @@ export async function handleAccountApi(request: Request, env: Env, path: string)
       env.DB.prepare("DELETE FROM saved_searches WHERE user_id = ?").bind(userId),
       env.DB.prepare("DELETE FROM saved_parcels WHERE user_id = ?").bind(userId),
       env.DB.prepare("DELETE FROM saved_filters WHERE user_id = ?").bind(userId),
+      env.DB.prepare("DELETE FROM account_parcel_views WHERE user_id = ?").bind(userId),
       env.DB.prepare("DELETE FROM subscriptions WHERE user_id = ?").bind(userId),
     ]);
     try {
@@ -61,6 +64,17 @@ export async function handleAccountApi(request: Request, env: Env, path: string)
     } catch (e) {
       console.error("account: Clerk deletion failed", String(e).slice(0, 160));
       return fail(502, "partial", "Gespeicherte Daten sind gelöscht; das Login konnte nicht entfernt werden. Bitte erneut versuchen.");
+    }
+    return json({ ok: true });
+  }
+  // Parcels opened on this device before signing in count for the account too.
+  if (path === "/map/api/me/seen" && request.method === "POST") {
+    if (!userId) return fail(401, "sign_in_required", "Bitte anmelden.");
+    const body = await request.json().catch(() => ({})) as { ids?: unknown };
+    const ids = Array.isArray(body.ids) ? body.ids.slice(0, ANON_PARCEL_LIMIT) : [];
+    for (const raw of ids) {
+      const p = typeof raw === "string" ? parseParcelId(raw) : null;
+      if (p && !(await allowAccountParcel(env, userId, p.normalized))) break;
     }
     return json({ ok: true });
   }

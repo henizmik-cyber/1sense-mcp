@@ -824,6 +824,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     <div class="pay-price" id="payPrice"></div>
     <div class="pay-opts" id="payOpts" role="radiogroup" aria-label="Abrechnung" hidden></div>
     <ul class="pay-list">
+      <li>Alle Flurstücke öffnen (ohne Abo ${ANON_PARCEL_LIMIT} insgesamt)</li>
       <li>Eigentümerketten: vom Flurstück bis zur Gesellschaft, die dahintersteht</li>
       <li>Firmenportfolios und Objektgesellschaften</li>
       <li>200 statt 30 Suchen in Worten pro Tag (gilt sofort)</li>
@@ -2475,8 +2476,9 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         "Geschosse bei 3 m je Geschoss geschätzt, Geschossfläche = Grundfläche × Geschosse.</div></div>";
     }
 
-    // Without an account: ANON_PARCELS different parcels, then a free sign-in
-    // (the server counts too, per day and network address).
+    // Without the paid plan: ANON_PARCELS different parcels in total, then
+    // 1Sense Pro. The server decides for accounts; for visitors without an
+    // account this device keeps the total (and the server a daily backstop).
     var ANON_PARCELS = ${ANON_PARCEL_LIMIT}, SEEN_KEY = "1s_seen", gateShown = false;
     function seenIds() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "[]"); } catch (e) { return []; } }
     function markSeen(id) {
@@ -2484,17 +2486,37 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       l.push(id); try { localStorage.setItem(SEEN_KEY, JSON.stringify(l.slice(-50))); } catch (e) { /* private mode */ }
     }
     function gated(id) { return !!CLERK_PK && !signedIn() && seenIds().indexOf(id) < 0 && seenIds().length >= ANON_PARCELS; }
+    var seenMerged = false;
+    function mergeSeen() {
+      if (seenMerged || !signedIn() || !seenIds().length) return;
+      seenMerged = true;
+      acctFetch("/map/api/me/seen", { method: "POST", body: JSON.stringify({ ids: seenIds() }) }).catch(function () { seenMerged = false; });
+    }
     function showGate() {
       gateShown = true;
       panelLocked.hidden = true;
       document.getElementById("panelPrint").style.display = "none";
       document.getElementById("panelSave").hidden = true;
-      panelBody.innerHTML = '<div class="gate"><div class="locked-title">Weiter mit kostenlosem Konto</div>' +
-        '<p>Sie haben ' + ANON_PARCELS + ' Flurstücke angesehen. Mit einem kostenlosen Konto öffnen Sie beliebig viele Flurstücke, ' +
-        'merken sich Flurstücke und Suchen und haben 30 Suchen in Worten pro Tag.</p>' +
-        '<button class="locked-cta" id="gateSignIn" type="button">Kostenlos anmelden</button></div>';
-      document.getElementById("gateSignIn").addEventListener("click", needSignIn);
+      panelBody.innerHTML = '<div class="gate"><div class="locked-title">Weiter mit 1Sense Pro</div>' +
+        '<p>Sie haben ' + ANON_PARCELS + ' Flurstücke kostenlos angesehen. Mit 1Sense Pro öffnen Sie beliebig viele Flurstücke ' +
+        'und erhalten Early Access zu Eigentümerketten.</p>' +
+        '<button class="locked-cta" id="gateSignIn" type="button">1Sense Pro ansehen</button></div>';
+      document.getElementById("gateSignIn").addEventListener("click", function () {
+        if (STRIPE_PK) payOpen(); else needSignIn();
+      });
     }
+    // Print view of a parcel: signed in, it gets the login (a short-lived token
+    // in the #fragment, which never reaches a server log) so it is not counted.
+    document.getElementById("panelPrint").addEventListener("click", function (e) {
+      if (!signedIn()) return;
+      e.preventDefault();
+      var href = this.getAttribute("href"), w = window.open("", "_blank");
+      authHeaders().then(function (h) {
+        var tok = h.authorization ? h.authorization.slice(7) : "";
+        var url = href + (tok ? "#t=" + encodeURIComponent(tok) : "");
+        if (w) w.location.href = url; else location.href = url;
+      });
+    });
     function selectParcel(id, building) {
       // A returning account holder: wait once for the sign-in to load before gating.
       if (gated(id) && hadAccount() && !window.Clerk && !window.__clerkTried) {
@@ -2533,7 +2555,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     }
 
     function renderPanel(status, data) {
-      if (status === 401 && data && data.error && data.error.code === "parcel_limit") { showGate(); return; }
+      if (data && data.error && data.error.code === "parcel_limit") { showGate(); return; }
       if (data && data.ok === true && !signedIn() && state.selectedId) markSeen(state.selectedId);
       if (!data || data.ok !== true) {
         var msg = status === 429
@@ -3751,7 +3773,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         li.innerHTML = '<a></a><button type="button" aria-label="Entfernen">×</button>';
         li.querySelector("a").innerHTML = esc(formatId(x.parcel_id)) + (x.note ? "<small>" + esc(x.note) + "</small>" : "");
         li.querySelector("a").addEventListener("click", function () {
-          fetch("/map/api/parcel?id=" + encodeURIComponent(x.parcel_id)).then(function (r) { return r.json(); }).then(function (d) {
+          authHeaders().then(function (h) { return fetch("/map/api/parcel?id=" + encodeURIComponent(x.parcel_id), { headers: h }); })
+            .then(function (r) { return r.json(); }).then(function (d) {
             var c = d && d.parcel && d.parcel.centroid;
             if (c) map.flyTo({ center: [c.lng, c.lat], zoom: 17 });
             selectParcel(x.parcel_id);
@@ -3769,6 +3792,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         box.hidden = !(me && me.signed_in && me.billing);
         if (box.hidden) return;
         var paid = me.plan === "paid";
+        if (paid && gateShown && state.selectedId) selectParcel(state.selectedId, state.building);
         document.getElementById("billingText").textContent = paid ? "Ihr Abo ist aktiv." : "Mehr Textsuchen pro Tag mit dem Abo.";
         var btn = document.getElementById("billingBtn");
         btn.textContent = paid ? "Abo verwalten" : "Abo abschließen";
@@ -3794,6 +3818,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         document.getElementById("acctEmail").textContent = (u && u.primaryEmailAddress && u.primaryEmailAddress.emailAddress) || "";
         acctLoadSaved(); acctBilling();
         if (!document.getElementById("pay").hidden) payMount();
+        mergeSeen();
         if (gateShown && state.selectedId) selectParcel(state.selectedId, state.building);
       } else {
         try { window.Clerk.unmountUserButton(userEl); } catch (e) { /* not mounted */ }

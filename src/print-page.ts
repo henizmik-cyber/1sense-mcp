@@ -163,7 +163,11 @@ table.list td.num, table.list th.num { text-align: right; white-space: nowrap; }
   }
 
   if (pid) {
-    fetch("/map/api/parcel?id=" + encodeURIComponent(pid)).then(function (r) { return r.json(); }).then(function (d) {
+    // Login from the map (token in the #fragment), so a signed-in print is not counted.
+    var tok = (/[#&]t=([^&]+)/.exec(location.hash) || [])[1];
+    if (tok) history.replaceState(null, "", location.pathname + location.search);
+    fetch("/map/api/parcel?id=" + encodeURIComponent(pid), tok ? { headers: { authorization: "Bearer " + decodeURIComponent(tok) } } : {})
+      .then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) { fail((d && d.error && d.error.message) || "Flurstück nicht gefunden."); return; }
       var p = d.parcel, z = (d.brw_zones || [])[0];
       outlineIds = [p.id];

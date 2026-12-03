@@ -26,28 +26,7 @@ import { actualUsePostFilter } from "./lib/actual-use.js";
 import { LAND_NAMES } from "./lib/coverage.js";
 import { authConfigured, userIdFrom } from "./lib/auth.js";
 import { planFor } from "./account-api.js";
-
-/**
- * True if this anonymous visitor may open this parcel: one they opened today
- * already, or a new one while under ANON_PARCEL_LIMIT. Stores only hashes
- * (address hash, and a hash of address + parcel), deleted with the other
- * counters after 7 days.
- */
-export async function allowAnonParcel(env: Env, ipHash: string, parcelId: string, now = new Date()): Promise<boolean> {
-  const day = now.toISOString().slice(0, 10);
-  const seenKey = "pcs:" + (await sha256Hex(ipHash + ":" + parcelId));
-  const seen = await env.DB.prepare("SELECT 1 FROM rate_limits WHERE ip_hash = ? AND day = ?").bind(seenKey, day).first();
-  if (seen) return true;
-  const distinct = await env.DB.prepare(
-    "SELECT count FROM rate_limits WHERE ip_hash = ? AND day = ?").bind("pcl:" + ipHash, day).first<{ count: number }>();
-  if ((distinct?.count ?? 0) >= ANON_PARCEL_LIMIT) return false;
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO rate_limits (ip_hash, day, count) VALUES (?1, ?2, 1)
-      ON CONFLICT (ip_hash, day) DO UPDATE SET count = count + 1`).bind("pcl:" + ipHash, day),
-    env.DB.prepare("INSERT OR IGNORE INTO rate_limits (ip_hash, day, count) VALUES (?, ?, 1)").bind(seenKey, day),
-  ]);
-  return true;
-}
+import { allowAccountParcel, allowAnonParcel } from "./lib/parcel-gate.js";
 
 /** Tileset files served from the onesense-geo bucket under tiles/. A
  * versioned name (parcels_v3.pmtiles) lets a new tileset be uploaded ahead of
@@ -282,15 +261,19 @@ export async function handleParcelApi(
     );
   }
 
-  // Visitors of the map page without an account open a few parcels, then
-  // sign in (free). Not for the in-chat map (other origin), which the
-  // connector's own limits cover.
-  if (request.headers.get("sec-fetch-site") === "same-origin" && authConfigured(env) &&
-      !(await userIdFrom(request, env)) &&
-      !(await allowAnonParcel(env, ipHash, parsed.normalized))) {
-    return Response.json({ ok: false, error: { code: "parcel_limit",
-      message: `Mit einem kostenlosen Konto öffnen Sie weitere Flurstücke (ohne Konto ${ANON_PARCEL_LIMIT} pro Tag).` } },
-      { status: 401, headers: { "cache-control": "private, no-store" } });
+  // On the map page, ANON_PARCEL_LIMIT parcels without the paid plan, then
+  // 1Sense Pro. Not for the in-chat map (other origin), which the connector's
+  // own limits cover.
+  if (request.headers.get("sec-fetch-site") === "same-origin" && authConfigured(env)) {
+    const userId = await userIdFrom(request, env);
+    const ok = userId
+      ? (await planFor(env, userId)) === "paid" || await allowAccountParcel(env, userId, parsed.normalized)
+      : await allowAnonParcel(env, ipHash, parsed.normalized);
+    if (!ok) {
+      return Response.json({ ok: false, error: { code: "parcel_limit",
+        message: `Weitere Flurstücke öffnen Sie mit 1Sense Pro (ohne Abo ${ANON_PARCEL_LIMIT} insgesamt).` } },
+        { status: 402, headers: { "cache-control": "private, no-store" } });
+    }
   }
 
   const db = dbForLand(env, parsed.land);

@@ -223,6 +223,7 @@ export const EN: Record<string, string> = {
 
   // Sign-in prompt after a few parcels
   "Weiter mit kostenlosem Konto": "Continue with a free account", "Kostenlos anmelden": "Sign up for free",
+  "Weiter mit 1Sense Pro": "Continue with 1Sense Pro", "1Sense Pro ansehen": "See 1Sense Pro",
   // Payment popup
   "1Sense Pro": "1Sense Pro", "Jährlich": "Yearly", "Monatlich": "Monthly",
   "Eigentümerketten: vom Flurstück bis zur Gesellschaft, die dahintersteht": "Ownership chains: from the parcel to the company behind it",
@@ -315,6 +316,10 @@ export const EN_PATTERNS: [string, string][] = [
   ["^Kreisfreie Stadt (.*)$", "$1 (independent city)"],
   ["^Sie haben (\\d+) Flurstücke angesehen\\. Mit einem kostenlosen Konto öffnen Sie beliebig viele Flurstücke, merken sich Flurstücke und Suchen und haben 30 Suchen in Worten pro Tag\\.$",
     "You have viewed $1 parcels. With a free account you can open as many parcels as you like, save parcels and searches and get 30 searches in words per day."],
+  ["^Sie haben (\\d+) Flurstücke kostenlos angesehen\\. Mit 1Sense Pro öffnen Sie beliebig viele Flurstücke und erhalten Early Access zu Eigentümerketten\\.$",
+    "You have viewed $1 parcels for free. With 1Sense Pro you can open as many parcels as you like and get Early Access to ownership chains."],
+  ["^Weitere Flurstücke öffnen Sie mit 1Sense Pro \\(ohne Abo (\\d+) insgesamt\\)\\.$", "Open more parcels with 1Sense Pro (without a subscription $1 in total)."],
+  ["^Alle Flurstücke öffnen \\(ohne Abo (\\d+) insgesamt\\)$", "Open all parcels (without a subscription $1 in total)"],
   ["^Mit einem kostenlosen Konto öffnen Sie weitere Flurstücke \\(ohne Konto (\\d+) pro Tag\\)\\.$", "A free account lets you open more parcels (without an account $1 per day)."],
   ["^PLZ (\\d{5})(.*)$", "Postcode $1$2"],
   ["^Umkreis (.*)$", "Radius $1"],

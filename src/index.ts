@@ -216,7 +216,7 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
     if (url.pathname.startsWith("/map/api/billing/") || url.pathname === "/map/api/stripe/webhook") {
       return handleBillingApi(request, env, url.pathname);
     }
-    if (url.pathname === "/map/api/me" || url.pathname === "/map/api/saved" || url.pathname.startsWith("/map/api/saved/")) {
+    if (url.pathname === "/map/api/me" || url.pathname === "/map/api/me/seen" || url.pathname === "/map/api/saved" || url.pathname.startsWith("/map/api/saved/")) {
       return handleAccountApi(request, env, url.pathname);
     }
     if (url.pathname === "/map/api/ask") {

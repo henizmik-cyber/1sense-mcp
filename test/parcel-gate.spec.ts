@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { allowAnonParcel } from "../src/map-api.js";
+import { allowAccountParcel, allowAnonParcel } from "../src/lib/parcel-gate.js";
 import { ANON_PARCEL_LIMIT } from "../src/lib/ratelimit.js";
 
 describe("parcels without an account", () => {
@@ -22,5 +22,15 @@ describe("parcels without an account", () => {
     await allowAnonParcel(env, "ipC", "05000000000777", new Date("2026-12-03T10:00:00Z"));
     const rows = await env.DB.prepare("SELECT ip_hash FROM rate_limits WHERE ip_hash LIKE 'pc%'").all<{ ip_hash: string }>();
     expect(rows.results.some((r) => r.ip_hash.includes("05000000000777"))).toBe(false);
+  });
+
+  it("gives an account a total, not a daily budget", async () => {
+    for (let i = 0; i < ANON_PARCEL_LIMIT; i++) {
+      expect(await allowAccountParcel(env, "user_t", `0500000000010${i}`)).toBe(true);
+    }
+    expect(await allowAccountParcel(env, "user_t", "05000000000199")).toBe(false);
+    expect(await allowAccountParcel(env, "user_t", "05000000000102")).toBe(true);
+    // A later day changes nothing.
+    expect(await allowAccountParcel(env, "user_t", "05000000000199", Date.parse("2027-01-01"))).toBe(false);
   });
 });
