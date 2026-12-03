@@ -10,6 +10,7 @@
  */
 
 import { BAVARIA_RING } from "./lib/bavaria.js";
+import { i18nHead } from "./lib/i18n-client.js";
 import { ACTUAL_USE_IN_TILES, ACTUAL_USE_NOTE, PARCELS_TILESET } from "./lib/tilesets.js";
 
 /** Phase 4 siting UI (Stromnetz/Schutzgebiete layers, Standort filters,
@@ -31,6 +32,7 @@ export function mapPage(clerkPk = "", stripePk = ""): string {
 <html lang="de">
 <head>
 <meta charset="utf-8">
+${i18nHead()}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>1Sense — Karten-Explorer</title>
 <meta name="description" content="Flurstücke und Bodenrichtwerte für Deutschland auf einer Karte. Wem ein Grundstück gehört, beantwortet 1Sense im Early Access.">
@@ -298,6 +300,7 @@ body.rs-mode .panel-close { display: none; }
 
 /* Bottom-left: view switcher + layer chips */
 .controls { bottom: 26px; left: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
+.lang-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 12px; font-size: 13px; }
 .seg { display: inline-flex; background: var(--sand-100); border-radius: 8px; padding: 3px; }
 .seg-btn {
   font-family: var(--font-small);
@@ -656,6 +659,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
 <aside class="card saved side-pane" id="accountPanel" hidden aria-label="Konto">
   <button class="panel-close" id="accountClose" type="button" aria-label="Schließen">×</button>
   <h3>Konto</h3>
+  <div class="lang-row"><span>Sprache</span><div class="seg" role="group" aria-label="Sprache">
+    <button class="seg-btn" data-lang="de" type="button" translate="no">Deutsch</button><button class="seg-btn" data-lang="en" type="button" translate="no">English</button></div></div>
   <div id="acctOut"><p class="s-empty">Ein kostenloses Konto merkt sich Flurstücke, Suchen und Filter und erlaubt 30 statt 5 Suchen in Worten pro Tag.</p>
     <button class="acct-btn primary" id="acctSignIn" type="button">Anmelden</button></div>
   <div id="acctIn" hidden>
@@ -1958,7 +1963,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       gemeinde: "Register ohne Koordinaten – ungefähr, Mitte der Gemeinde",
       kreis: "Register ohne Koordinaten – ungefähr, Mitte des Kreises"
     };
-    function fmtMw(v) { return v.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " MW"; }
+    function fmtMw(v) { return v.toLocaleString(LOC, { maximumFractionDigits: 1 }) + " MW"; }
     function genHtml(p, stack) {
       var mw = Number(p.mw);
       var total = 0;
@@ -2156,7 +2161,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       return row;
     }
     function fmtEuro(v) {
-      return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " €";
+      return Number(v).toLocaleString(LOC, { maximumFractionDigits: 0 }) + " €";
     }
     function renderResults() {
       if (serverMode()) { runServerSearch(); return; }
@@ -2197,8 +2202,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           (p.municipality ? " · " + p.municipality : "");
         var val = document.createElement("span");
         val.className = "r-val";
-        val.textContent = key === "d" ? (p.dist !== null && p.dist !== undefined ? p.dist.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " km" : "–")
-          : key === "sub" ? (p.sub !== null && p.sub !== undefined ? p.sub.toLocaleString("de-DE") + " km" : "–")
+        val.textContent = key === "d" ? (p.dist !== null && p.dist !== undefined ? p.dist.toLocaleString(LOC, { maximumFractionDigits: 1 }) + " km" : "–")
+          : key === "sub" ? (p.sub !== null && p.sub !== undefined ? p.sub.toLocaleString(LOC) + " km" : "–")
           : key === "v" ? (p.v ? fmtEuro(p.v) : "–") : key === "b" ? (p.b ? fmtEur(p.b) : "–")
           : key === "fa" ? fmtArea(p.fa) : fmtArea(p.area_m2);
         li.appendChild(main);
@@ -2324,11 +2329,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     }
     function fmtArea(v) {
       if (v === null || v === undefined) return null;
-      return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 0 }) + " m²";
+      return Number(v).toLocaleString(LOC, { maximumFractionDigits: 0 }) + " m²";
     }
     function fmtEur(v) {
       if (v === null || v === undefined) return null;
-      return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " €/m²";
+      return Number(v).toLocaleString(LOC, { maximumFractionDigits: 2 }) + " €/m²";
     }
     function factRow(label, value, cls) {
       if (value === null || value === undefined || value === "") return "";
@@ -2457,7 +2462,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       panelBody.innerHTML = landUseHtml(f) + '<div class="panel-note">' + BY_NO_PARCELS + "</div>";
     }
     function buildingHtml(b) {
-      var m = function (v) { return Number(v).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " m"; };
+      var m = function (v) { return Number(v).toLocaleString(LOC, { maximumFractionDigits: 1 }) + " m"; };
       return '<div class="f-group"><div class="f-label">Gebäude (ausgewählt)</div><dl class="facts">' +
         factRow("Höhe (LoD2)", m(b.h)) +
         factRow("Geschosse", "ca. " + b.floors) +
@@ -2609,7 +2614,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           }
           box.innerHTML = '<div class="f-label">Straßenansicht</div>' + pic +
             '<div class="panel-note" style="margin-top:4px">' + view +
-            (im.taken ? ", aufgenommen " + esc(im.taken.split("-").reverse().join(".")) : "") +
+            (im.taken ? ", aufgenommen " + esc(fmtDay(im.taken)) : "") +
             ". Quelle: " +
             '<a href="' + page + '" target="_blank" rel="noopener">' + esc(im.source) + "</a> (Urheber auf der Bildseite), " +
             '<a href="' + url(im.license_url) + '" target="_blank" rel="noopener">' + esc(licenseName(im.license)) + "</a>.</div>" +
@@ -2722,13 +2727,13 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
                            public: "Gemeinbedarf", agricultural: "Landwirtschaft", forest: "Wald", other: "Sonstige" };
     function rlSize(m2) {
       if (typeof m2 !== "number") return "–";
-      return m2 >= 10000 ? (m2 / 10000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " ha"
-                         : Math.round(m2).toLocaleString("de-DE") + " m²";
+      return m2 >= 10000 ? (m2 / 10000).toLocaleString(LOC, { maximumFractionDigits: 1 }) + " ha"
+                         : Math.round(m2).toLocaleString(LOC) + " m²";
     }
     function rlEur(v) {
       if (typeof v !== "number") return "–";
-      return v >= 1e6 ? (v / 1e6).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " Mio. €"
-                      : Math.round(v).toLocaleString("de-DE") + " €";
+      return v >= 1e6 ? (v / 1e6).toLocaleString(LOC, { maximumFractionDigits: 1 }) + " Mio. €"
+                      : Math.round(v).toLocaleString(LOC) + " €";
     }
     function rlLoc(r) {
       var g = r.gemarkung && r.gemarkung !== r.municipality ? " · " + r.gemarkung : "";
@@ -2757,10 +2762,10 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     }
     function rlRowHtml(x) {
       var r = x.r, crit = [];
-      if (typeof r.brw_eur_m2 === "number") crit.push(r.brw_eur_m2.toLocaleString("de-DE") + " €/m²");
+      if (typeof r.brw_eur_m2 === "number") crit.push(r.brw_eur_m2.toLocaleString(LOC) + " €/m²");
       if (r.asset_class) crit.push(ASSET_LABEL_RL[r.asset_class] || r.asset_class);
-      if (typeof r.sub110_km === "number") crit.push("UW " + r.sub110_km.toLocaleString("de-DE") + " km");
-      if (typeof r.distance_km === "number") crit.push(r.distance_km.toLocaleString("de-DE") + " km entfernt");
+      if (typeof r.sub110_km === "number") crit.push("UW " + r.sub110_km.toLocaleString(LOC) + " km");
+      if (typeof r.distance_km === "number") crit.push(r.distance_km.toLocaleString(LOC) + " km entfernt");
       return '<div class="rl-row' + (rlState.active === r.id ? " on" : "") + '" data-id="' + esc(r.id) + '">' +
         '<span class="rl-rank">' + x.rank + "</span>" +
         '<span class="rl-loc">' + esc(rlLoc(r)) + "</span>" +
@@ -2995,7 +3000,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         if (c[0] === "size_m2") v = rlSize(v);
         else if (c[0] === "est_land_value_eur") v = rlEur(v);
         else if (c[0] === "asset_class") v = v ? (ASSET_LABEL_RL[v] || v) : "–";
-        else if (typeof v === "number") v = v.toLocaleString("de-DE");
+        else if (typeof v === "number") v = v.toLocaleString(LOC);
         return '<td class="' + (c[2] ? "num" : "") + '">' + esc(v === null || v === undefined ? "–" : String(v)) + "</td>";
       };
       document.getElementById("rlTblT").innerHTML =
@@ -3051,6 +3056,18 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     // Text search: Claude fills the search fields server-side; the answer is
     // the result set on the map, caveats come as small alerts.
     var toastsEl = document.getElementById("toasts");
+    // Server warnings come as "Deutsch / English": show the half for the page language.
+    // Decimal numbers and dates in the page language.
+    function fmtDec(v) { return Number(v).toLocaleString(LOC, { maximumFractionDigits: 2 }); }
+    function fmtDay(iso) {
+      var p = String(iso).slice(0, 10).split("-");
+      return p.length === 3 ? new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).toLocaleDateString(LOC, { timeZone: "UTC" }) : String(iso);
+    }
+    function oneLang(s) {
+      var i = String(s).search(/ \\/ (?=[A-Z])/);
+      if (i < 0) return s;
+      return LANG === "en" ? String(s).slice(i + 3) : String(s).slice(0, i);
+    }
     function toast(text, warn) {
       var el = document.createElement("div");
       el.className = "toast" + (warn ? " warn" : "");
@@ -3082,7 +3099,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         .then(function (d) {
           (d.alerts || []).forEach(function (a) { toast(a, true); });
           if (!d.ok) { toast((d.error && d.error.message) || "Suche nicht möglich.", true); return; }
-          (d.warnings || []).forEach(function (w) { toast(w.text, w.code !== "value_is_estimate"); });
+          (d.warnings || []).forEach(function (w) { toast(oneLang(w.text), w.code !== "value_is_estimate"); });
           if (!d.set_id) { toast("Keine passenden Flurstücke gefunden."); return; }
           return fetch("/map/api/results?s=" + d.set_id).then(function (r) { return r.json(); }).then(function (set) {
             if (!set || !set.ok) { toast("Ergebnis konnte nicht geladen werden.", true); return; }
@@ -3172,7 +3189,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       svPrev.hidden = svNext.hidden = !im.pic;
       var dist = "ca. " + im.distance_m + " m vom " + (svS.what === "Gebäude" ? "Gebäude" : "Flurstück");
       svInfo.textContent = (im.kind === "pano" ? "360° · ziehen zum Umsehen · " : "") + dist +
-        (im.taken ? " · " + im.taken.split("-").reverse().join(".") : "");
+        (im.taken ? " · " + fmtDay(im.taken) : "");
       svCredit.innerHTML = "Quelle: " + '<a href="' + esc(svUrl(im.page)).replace(/"/g, "&quot;") +
         '" target="_blank" rel="noopener">' + esc(im.source) + "</a> (Urheber auf der Bildseite), " +
         '<a href="' + esc(svUrl(im.license_url)).replace(/"/g, "&quot;") + '" target="_blank" rel="noopener">' +
@@ -3281,8 +3298,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           } else if (zo.allg_nutzung) {
             out += factRow("Art der Nutzung", esc(zo.allg_nutzung));
           }
-          if (zo.grz !== null && zo.grz !== undefined) out += factRow("GRZ", String(zo.grz).replace(".", ","));
-          if (zo.gfz !== null && zo.gfz !== undefined) out += factRow("GFZ", String(zo.gfz).replace(".", ","));
+          if (zo.grz !== null && zo.grz !== undefined) out += factRow("GRZ", fmtDec(zo.grz));
+          if (zo.gfz !== null && zo.gfz !== undefined) out += factRow("GFZ", fmtDec(zo.gfz));
           if (zo.max_floors !== null && zo.max_floors !== undefined) {
             out += factRow("Vollgeschosse", String(zo.max_floors));
           }
@@ -3312,7 +3329,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         var n = si.substations.nearest_km;
         ["110", "220", "380"].forEach(function (k) {
           var v = n[k + "kv"];
-          out += factRow("Umspannwerk ≥ " + k + " kV", v === null || v === undefined ? "–" : v.toLocaleString("de-DE") + " km");
+          out += factRow("Umspannwerk ≥ " + k + " kV", v === null || v === undefined ? "–" : v.toLocaleString(LOC) + " km");
         });
       }
       if (si && si.constraints_pct) {
@@ -3370,7 +3387,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     //                 Suchauftrag row comes first
     //   "place"     – postcode, parcel id, or a short name: places only, with
     //                 the Suchauftrag row last when it has several words
-    var CRITERIA = /(\\d\\s*(ha|hektar|m²|m2|qm|km|kv|€|eur|euro|mio)\\b)|\\b(ab|bis|über|unter|mind(estens)?|max(imal)?|größer|kleiner|zwischen|brw|bodenrichtwert|bodenwert|nutzung|parkpl\\w*|parkfl\\w*|gewerbe\\w*|industrie\\w*|lager\\w*|logistik|wohn\\w*|unbebaut\\w*|bebaut\\w*|leer\\w*|freifl\\w*|acker\\w*|grünland|landwirt\\w*|wald\\w*|hofstelle\\w*|flächen?|grundstück\\w*|flurstücke|zusammenhängend\\w*|areal\\w*|umspannwerk\\w*|netzanschluss|schutzgebiet\\w*|rechenzentr\\w*|solar\\w*|photovoltaik|einzelhandel|handel|büro\\w*|größte\\w*|teuerste\\w*|günstig\\w*|eigentümer\\w*|baurecht|bebauungsplan)\\b/i;
+    var CRITERIA = /(\\d\\s*(ha|hektar|m²|m2|qm|km|kv|€|eur|euro|mio)\\b)|\\b(ab|bis|über|unter|mind(estens)?|max(imal)?|größer|kleiner|zwischen|brw|bodenrichtwert|bodenwert|nutzung|parkpl\\w*|parkfl\\w*|gewerbe\\w*|industrie\\w*|lager\\w*|logistik|wohn\\w*|unbebaut\\w*|bebaut\\w*|leer\\w*|freifl\\w*|acker\\w*|grünland|landwirt\\w*|wald\\w*|hofstelle\\w*|flächen?|grundstück\\w*|flurstücke|zusammenhängend\\w*|areal\\w*|umspannwerk\\w*|netzanschluss|schutzgebiet\\w*|rechenzentr\\w*|solar\\w*|photovoltaik|einzelhandel|handel|büro\\w*|größte\\w*|teuerste\\w*|günstig\\w*|eigentümer\\w*|baurecht|bebauungsplan|from|over|under|at least|between|near|within|vacant|industrial|commercial|residential|logistics|warehouse|car parks?|parking|substation|plots?|land|sites?|largest|cheapest)\\b/i;
     function queryKind(q) {
       var t = q.trim();
       if (/^\\d{5}(\\s+\\S+)?$/.test(t) || (t.match(/\\d/g) || []).length >= 10) return "place";
@@ -3433,8 +3450,8 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       var html = items.map(function (h, i) {
         if (h.kind === "ask") {
           return '<li class="s-item s-ask' + (i === sActive ? " active" : "") + '" role="option" data-i="' + i + '">' +
-            '<div class="s-main"><div class="s-label">Als Suchauftrag ausführen</div><div class="s-ctx">„' + esc(h.label) +
-            '“</div></div><span class="s-kind">Suche in Worten</span></li>';
+            '<div class="s-main"><div class="s-label">Als Suchauftrag ausführen</div><div class="s-ctx">' + (LANG === "en" ? "“" : "„") + esc(h.label) +
+            (LANG === "en" ? "”" : "“") + '</div></div><span class="s-kind">Suche in Worten</span></li>';
         }
         var label = h.kind === "parcel" ? formatId(h.id)
           : h.kind === "plz" ? h.label + " — " + h.context : h.label;
@@ -3549,7 +3566,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       return km < 10 ? Math.round(km * 2) / 2 : Math.round(km);
     }
     function kmToSlider(km) { return Math.round(Math.log(Math.max(km, 1)) / Math.log(R_MAX) * 1000); }
-    function fmtKm(km) { return km.toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " km"; }
+    function fmtKm(km) { return km.toLocaleString(LOC, { maximumFractionDigits: 1 }) + " km"; }
     function showRadiusValue(km) {
       radiusRange.value = String(kmToSlider(km));
       radiusVal.textContent = fmtKm(km);
@@ -3622,6 +3639,11 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") closePanel();
     });
+    // Language (Konto panel): reloads the page in the chosen language.
+    document.querySelectorAll(".lang-row .seg-btn").forEach(function (b) {
+      b.classList.toggle("active", b.getAttribute("data-lang") === LANG);
+      b.addEventListener("click", function () { if (b.getAttribute("data-lang") !== LANG) setLang(b.getAttribute("data-lang")); });
+    });
     // Accounts (Clerk). Without a publishable key nothing below shows and
     // every request stays anonymous.
     var CLERK_PK = "${pk}";
@@ -3665,7 +3687,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         var li = document.createElement("li");
         li.innerHTML = '<a></a><button type="button" aria-label="Entfernen">×</button>';
         li.querySelector("a").innerHTML = esc(x.name || x.summary || "Suche") + "<small>" + x.count + " Flurstücke · " +
-          new Date(x.created_at * 1000).toLocaleDateString("de-DE") + "</small>";
+          new Date(x.created_at * 1000).toLocaleDateString(LOC) + "</small>";
         li.querySelector("a").addEventListener("click", function () { location.href = "/map?s=" + x.set_id; });
         li.querySelector("button").addEventListener("click", function () {
           acctFetch("/map/api/saved/search?set_id=" + x.set_id, { method: "DELETE" }).then(acctLoadSaved);
@@ -3681,7 +3703,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
         o.value = x.id; o.textContent = x.name; sel.appendChild(o);
         var li = document.createElement("li");
         li.innerHTML = '<a></a><button type="button" aria-label="Entfernen">×</button>';
-        li.querySelector("a").innerHTML = esc(x.name) + "<small>" + new Date(x.created_at * 1000).toLocaleDateString("de-DE") + "</small>";
+        li.querySelector("a").innerHTML = esc(x.name) + "<small>" + new Date(x.created_at * 1000).toLocaleDateString(LOC) + "</small>";
         li.querySelector("a").addEventListener("click", function () { applySnapshot(x.state); });
         li.querySelector("button").addEventListener("click", function () {
           acctFetch("/map/api/saved/filter?id=" + encodeURIComponent(x.id), { method: "DELETE" }).then(acctLoadSaved);
@@ -3895,7 +3917,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
     }
     function payMsg(html) { payStep.innerHTML = html; payStep.hidden = !html; }
     function payMoney(cents, cur) {
-      return new Intl.NumberFormat("de-DE", { style: "currency", currency: cur.toUpperCase(),
+      return new Intl.NumberFormat(LOC, { style: "currency", currency: cur.toUpperCase(),
         minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: cents % 100 ? 2 : 0 }).format(cents / 100);
     }
     // Billing choice: yearly and monthly (from Stripe), yearly preselected.
@@ -3963,7 +3985,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       payBox.classList.add("loading");
       var gen = ++payGen;
       var fetchClientSecret = function () {
-        return acctFetch("/map/api/billing/checkout", { method: "POST", body: JSON.stringify({ embedded: true, interval: payInterval }) })
+        return acctFetch("/map/api/billing/checkout", { method: "POST", body: JSON.stringify({ embedded: true, interval: payInterval, lang: LANG }) })
           .then(function (d) {
             if (d && d.ok && d.client_secret) return d.client_secret;
             var err = new Error((d && d.error && d.error.message) || "Bezahlung gerade nicht möglich.");
@@ -4073,7 +4095,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
           .then(function (d) { toast(d && d.ok ? "Suche gespeichert." : (d && d.error && d.error.message) || "Speichern nicht möglich.", !(d && d.ok)); acctLoadSaved(); });
       });
       document.getElementById("acctDelete").addEventListener("click", function () {
-        if (!confirm("Konto, gespeicherte Suchen, Filter und gemerkte Flurstücke endgültig löschen? Das lässt sich nicht rückgängig machen.")) return;
+        if (!confirm(t("Konto, gespeicherte Suchen, Filter und gemerkte Flurstücke endgültig löschen? Das lässt sich nicht rückgängig machen."))) return;
         acctFetch("/map/api/me", { method: "DELETE" }).then(function (d) {
           if (d && d.ok) { toast("Konto gelöscht."); acctFlag(false); window.Clerk.signOut(); }
           else toast((d && d.error && d.error.message) || "Löschen nicht möglich.", true);

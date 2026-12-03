@@ -136,7 +136,7 @@ async function billingAction(request: Request, env: Env, path: string, userId: s
       const open = await stripe.subscriptions.list({ customer: sub.stripe_customer_id, status: "all", limit: 20 });
       if (open.data.some((x) => OPEN_STATUSES.has(x.status))) return already();
     }
-    const body = await request.json().catch(() => ({})) as { embedded?: unknown; interval?: unknown };
+    const body = await request.json().catch(() => ({})) as { embedded?: unknown; interval?: unknown; lang?: unknown };
     const embedded = body?.embedded === true;
     const interval: Interval = body?.interval === "year" ? "year" : "month";
     const e = env as unknown as BillingEnv;
@@ -155,14 +155,19 @@ async function billingAction(request: Request, env: Env, path: string, userId: s
       tax_id_collection: { enabled: true },
       automatic_tax: { enabled: e.STRIPE_AUTOMATIC_TAX === "1" },
       allow_promotion_codes: true,
+      locale: body?.lang === "en" ? "en" : "de",
       // Terms: a required checkbox where Stripe knows the AGB URL, else a line
       // with the link right above the pay button.
       ...(e.STRIPE_TERMS_CONSENT === "1"
         ? {
             consent_collection: { terms_of_service: "required" as const },
-            custom_text: { terms_of_service_acceptance: { message: `Ich akzeptiere die [AGB](${AGB_URL}) der 1Sense Data GmbH und bestelle als Unternehmer.` } },
+            custom_text: { terms_of_service_acceptance: { message: body?.lang === "en"
+              ? `I accept the [terms](${AGB_URL}) (German) of 1Sense Data GmbH and order as a business.`
+              : `Ich akzeptiere die [AGB](${AGB_URL}) der 1Sense Data GmbH und bestelle als Unternehmer.` } },
           }
-        : { custom_text: { submit: { message: `Mit der Bestellung gelten unsere [AGB](${AGB_URL}). Angebot nur für Unternehmen.` } } }),
+        : { custom_text: { submit: { message: body?.lang === "en"
+            ? `Our [terms](${AGB_URL}) (German) apply to this order. For businesses only.`
+            : `Mit der Bestellung gelten unsere [AGB](${AGB_URL}). Angebot nur für Unternehmen.` } } }),
       ...(embedded
         ? {
             // Payment form inside the map's popup; redirect-based methods come

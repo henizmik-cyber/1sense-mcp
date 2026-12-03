@@ -4,6 +4,7 @@
  * list in step with the Länder actually loaded (see src/lib/coverage.ts). */
 
 import { LAND_NAMES } from "./lib/coverage.js";
+import { i18nHead } from "./lib/i18n-client.js";
 
 interface Source {
   land: string;
@@ -133,6 +134,7 @@ export function sourcesPage(): string {
 <html lang="de">
 <head>
 <meta charset="utf-8">
+${i18nHead()}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>1Sense — Quellen</title>
 <link rel="stylesheet" href="https://fonts.bunny.net/css?family=petrona:400,600|instrument-sans:400,500&display=swap">
@@ -159,7 +161,7 @@ td a { color: inherit; }
   <div class="table-wrap">
   <table>
     <thead><tr><th>Land</th><th>Daten</th><th>Quellenvermerk</th><th>Lizenz</th></tr></thead>
-    <tbody>
+    <tbody translate="no">
 ${rows}
     </tbody>
   </table>

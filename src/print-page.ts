@@ -8,6 +8,7 @@
  * Auszug" banner, no official header, seal or form layout.
  */
 import { PARCELS_TILESET } from "./lib/tilesets.js";
+import { i18nHead } from "./lib/i18n-client.js";
 import { creditTextByPrefix } from "./sources-page.js";
 
 export function printPage(): string {
@@ -16,6 +17,7 @@ export function printPage(): string {
 <html lang="de">
 <head>
 <meta charset="utf-8">
+${i18nHead()}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>1Sense – Druckansicht</title>
@@ -102,12 +104,12 @@ table.list td.num, table.list th.num { text-align: right; white-space: nowrap; }
   var content = document.getElementById("content"), barMsg = document.getElementById("barMsg"),
       printBtn = document.getElementById("printBtn");
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-  function nf(v, d) { return Number(v).toLocaleString("de-DE", { maximumFractionDigits: d || 0 }); }
+  function nf(v, d) { return Number(v).toLocaleString(LOC, { maximumFractionDigits: d || 0 }); }
   function area(v) { return v === null || v === undefined ? "–" : v >= 10000 ? nf(v / 10000, 2) + " ha" : nf(v) + " m²"; }
   function eur(v) { return v === null || v === undefined ? "–" : nf(v) + " €"; }
   function strip0(s) { return String(s || "").replace(/^0+(?=\\d)/, ""); }
   var now = new Date();
-  document.getElementById("meta").innerHTML = "Erstellt am " + now.toLocaleDateString("de-DE") + "<br>1sensedata.com/map";
+  document.getElementById("meta").innerHTML = "Erstellt am " + now.toLocaleDateString(LOC) + "<br>1sensedata.com/map";
   printBtn.addEventListener("click", function () { window.print(); });
   function fail(msg) { content.innerHTML = '<div class="err">' + esc(msg) + "</div>"; barMsg.textContent = msg; }
   function foot(prefixes, extra) {
@@ -200,7 +202,7 @@ table.list td.num, table.list th.num { text-align: right; white-space: nowrap; }
             '</td><td class="num">' + area(r.size_m2) + '</td><td class="num">' + (r.brw_eur_m2 ? nf(r.brw_eur_m2, 2) : "–") +
             '</td><td class="num">' + eur(r.est_land_value_eur) + "</td></tr>";
         }).join("") + "</table>";
-      foot(pre, set.coverage_note ? "<p>Hinweise zur Suche: " + esc(set.coverage_note.split(" / ")[0]) + "</p>" : "");
+      foot(pre, set.coverage_note ? "<p>Hinweise zur Suche: " + esc(set.coverage_note.split(" / ")[LANG === "en" && set.coverage_note.indexOf(" / ") > 0 ? 1 : 0]) + "</p>" : "");
       if (!b) { fail("Keine Lage für diese Ergebnisse."); return; }
       var pad = Math.max(b[2] - b[0], b[3] - b[1]) * 0.08 + 0.002;
       makeMap([[b[0] - pad, b[1] - pad], [b[2] + pad, b[3] + pad]], pts);
