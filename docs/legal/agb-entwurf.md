@@ -40,11 +40,7 @@ vom 2. Dezember sind eingearbeitet.
       verfügbar.
 3. Die Eigentümerinformationen nach Abs. 2 b) schalten wir nach Vertragsschluss
    einzeln für das Konto des Kunden frei; wir bestätigen die Freischaltung per
-   E-Mail. Vor der Freischaltung prüfen wir den Verwendungszweck; der Kunde nennt ihn
-   uns auf Anfrage. Wir können die Freischaltung ablehnen, wenn kein berechtigter
-   Verwendungszweck erkennbar ist. Lehnen wir die Freischaltung ab, kann der Kunde den
-   Vertrag fristlos kündigen und erhält bereits gezahlte Entgelte anteilig für die
-   restliche Laufzeit zurück.
+   E-Mail.
 4. Eigentümerinformationen beziehen sich auf Gesellschaften und andere juristische
    Personen. Angaben zu natürlichen Personen als Eigentümern stellen wir nicht bereit.
 5. Die Daten stammen überwiegend aus offenen amtlichen Quellen der Länder und des
@@ -218,9 +214,8 @@ vom 2. Dezember sind eingearbeitet.
 
 ## Hinweise für die Veröffentlichung (nicht Teil der AGB)
 
-- **Entscheidungen (Benjamin, 2. Dezember 2026):** Freischaltung der Eigentümerdaten
-  nur nach Prüfung des Verwendungszwecks, mit Kündigungsrecht und anteiliger
-  Erstattung bei Ablehnung (§ 2 Abs. 3); keine Team-Nutzung eines Kontos (§ 4 Abs. 3);
+- **Entscheidungen (Benjamin, 2.–3. Dezember 2026):** Freischaltung der
+  Eigentümerdaten von Hand, ohne Prüfung des Verwendungszwecks (§ 2 Abs. 3); keine Team-Nutzung eines Kontos (§ 4 Abs. 3);
   keine Kündigungsfrist (§ 6 Abs. 1); keine Verfügbarkeitszusage (§ 7 Abs. 1); keine
   zusätzliche Haftungshöchstgrenze (§ 10 Abs. 2).
 - **Prüfen lassen:** Haftung (§ 10), Änderungsklausel (§ 12; Zustimmungsfiktion ist
