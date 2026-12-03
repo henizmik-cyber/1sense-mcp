@@ -25,7 +25,12 @@ interface BillingEnv {
   /** "1" once Stripe Tax is set up in this Stripe mode (head office,
    * registrations, prices with tax_behavior): Checkout then adds VAT. */
   STRIPE_AUTOMATIC_TAX?: string;
+  /** "1" once the AGB URL is set in Stripe (Settings → Public details; needs a
+   * verified business): buyers must tick "I accept the terms" before paying. */
+  STRIPE_TERMS_CONSENT?: string;
 }
+
+const AGB_URL = `${SITE_ORIGIN}/agb`;
 
 type Interval = "month" | "year";
 
@@ -150,6 +155,14 @@ async function billingAction(request: Request, env: Env, path: string, userId: s
       tax_id_collection: { enabled: true },
       automatic_tax: { enabled: e.STRIPE_AUTOMATIC_TAX === "1" },
       allow_promotion_codes: true,
+      // Terms: a required checkbox where Stripe knows the AGB URL, else a line
+      // with the link right above the pay button.
+      ...(e.STRIPE_TERMS_CONSENT === "1"
+        ? {
+            consent_collection: { terms_of_service: "required" as const },
+            custom_text: { terms_of_service_acceptance: { message: `Ich akzeptiere die [AGB](${AGB_URL}) der 1Sense Data GmbH und bestelle als Unternehmer.` } },
+          }
+        : { custom_text: { submit: { message: `Mit der Bestellung gelten unsere [AGB](${AGB_URL}). Angebot nur für Unternehmen.` } } }),
       ...(embedded
         ? {
             // Payment form inside the map's popup; redirect-based methods come

@@ -67,11 +67,13 @@ in the dashboard.
    `onesense`: they hold sandbox customer ids that do not exist in live mode), deploy.
 4. One real purchase with a card, refund it in the dashboard, check the account panel.
 
-**Terms (AGB):** draft in `docs/legal/agb-entwurf.md` (German, B2B only), open decisions
-marked in brackets; have it checked by a lawyer. After approval Claude publishes
-1sensedata.com/agb, links it in the payment popup and footer, sets the terms URL in
-Stripe (Settings → Public details) and turns on `consent_collection.terms_of_service`
-in Checkout so buyers accept the AGB before paying.
+**Terms (AGB):** published 2026-12-03 at https://1sensedata.com/agb (text:
+`docs/legal/agb.md`, page: `src/agb-page.ts`). Linked in the payment popup, the account
+panel and /map/quellen; Checkout shows "Mit der Bestellung gelten unsere AGB. Angebot
+nur für Unternehmen." above the pay button. After business verification: enter
+https://1sensedata.com/agb as terms URL in Stripe (Settings → Business → Public
+details, live mode) and set the var `STRIPE_TERMS_CONSENT` to "1"; buyers then must
+tick "Ich akzeptiere die AGB" before paying.
 
 The webhook ignores events from the other Stripe mode (test events never touch live
 data), re-reads every subscription from Stripe (late or repeated events cannot undo a

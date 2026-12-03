@@ -165,6 +165,7 @@ ${rows}
   </table>
   </div>
   <p style="margin-top:24px">Grundkarte: OpenFreeMap, © OpenMapTiles, Daten © OpenStreetMap-Mitwirkende.</p>
+  <p style="margin-top:24px"><a href="/agb">AGB</a> · <a href="https://1sensedata.com/imprint">Impressum</a> · <a href="https://1sensedata.com/privacy">Datenschutz</a></p>
   <p>Adresssuche: <a href="https://photon.komoot.io/">Photon</a> (komoot), Daten © OpenStreetMap-Mitwirkende (ODbL). Eingegebene Adressen gehen direkt vom Browser an Photon; Flurstücks-, Gemeinde- und Gemarkungssuche laufen über 1Sense. In Suchergebnislisten fragt der Browser Photon außerdem nach der nächstgelegenen Adresse der angezeigten Flurstücke (nur Straße, Hausnummer, PLZ; Flurstücke selbst haben keine Adresse).</p>
   <p>Standortebenen: Stromnetz (Leitungen ab 60 kV, Umspannwerke) © OpenStreetMap-Mitwirkende (<a href="https://opendatacommons.org/licenses/odbl/">ODbL</a>), als eigene Ebene getrennt von den Katasterdaten.
   Erzeugungseinheiten ab 1 MW: Datenquelle: Marktstammdatenregister, © Bundesnetzagentur (<a href="${DL_BY}">dl-de/by-2.0</a>); Einheiten ohne Koordinaten im Register sind beim zugehörigen Kraftwerk aus OpenStreetMap oder ungefähr in der Mitte ihrer Gemeinde bzw. ihres Kreises (VG250) eingezeichnet.

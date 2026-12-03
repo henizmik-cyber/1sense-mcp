@@ -78,7 +78,10 @@
     { "pattern": "1sensedata.com/mcp*", "zone_name": "1sensedata.com" },
     { "pattern": "www.1sensedata.com/mcp*", "zone_name": "1sensedata.com" },
     { "pattern": "1sensedata.com/map*", "zone_name": "1sensedata.com" },
-    { "pattern": "www.1sensedata.com/map*", "zone_name": "1sensedata.com" }
+    { "pattern": "www.1sensedata.com/map*", "zone_name": "1sensedata.com" },
+    // Terms (AGB) for 1Sense Pro; exact paths only, the rest stays with the landing site.
+    { "pattern": "1sensedata.com/agb", "zone_name": "1sensedata.com" },
+    { "pattern": "www.1sensedata.com/agb", "zone_name": "1sensedata.com" }
   ],
   // No workers.dev URL: the public endpoint is 1sensedata.com/mcp.
   "workers_dev": false,

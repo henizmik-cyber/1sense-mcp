@@ -667,7 +667,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <button class="acct-btn" id="acctSignOut" type="button">Abmelden</button></div>
     <button class="s-del" id="acctDelete" type="button">Konto und gespeicherte Daten löschen</button>
   </div>
-  <p class="s-note">Eigentümerdaten sind nicht Teil des Kontos, sondern des <a data-pay href="https://1sensedata.com/access">Early Access</a>.</p>
+  <p class="s-note">Eigentümerdaten sind nicht Teil des Kontos, sondern des <a data-pay href="https://1sensedata.com/access">Early Access</a>. Für das Abo gelten unsere <a href="/agb" target="_blank" rel="noopener">AGB</a>.</p>
 </aside>
 <div class="card rs-chip" id="rsChip" hidden role="status">
   <span class="rs-n" id="rsN"></span><span class="rs-q" id="rsQ"></span>
@@ -832,7 +832,7 @@ body.embed-wide .maplibregl-ctrl-top-right { right: auto; left: 0; }
       <p>Die höheren Limits gelten, sobald Stripe die Zahlung bestätigt hat – meist nach wenigen Sekunden. Die Eigentümerdaten schalten wir von Hand für Ihr Konto frei und melden uns per E-Mail<span id="payDoneMail"></span>.</p>
       <button class="acct-btn primary" id="payDoneBtn" type="button">Zur Karte</button>
     </div>
-    <p class="pay-note">Bezahlung über Stripe – die Zahlungsdaten geben Sie direkt bei Stripe ein, wir erhalten sie nicht. Abrechnung jährlich oder monatlich; verwalten lässt sich das Abo im Konto unter „Abo verwalten“. Lieber erst sprechen? <a href="https://1sensedata.com/access">Early Access ohne Abo anfragen</a>.</p>
+    <p class="pay-note">Bezahlung über Stripe – die Zahlungsdaten geben Sie direkt bei Stripe ein, wir erhalten sie nicht. Abrechnung jährlich oder monatlich; verwalten lässt sich das Abo im Konto unter „Abo verwalten“. Es gelten unsere <a href="/agb" target="_blank" rel="noopener">AGB</a>. Lieber erst sprechen? <a href="https://1sensedata.com/access">Early Access ohne Abo anfragen</a>.</p>
   </div>
 </div>
 <div class="sv" id="sv" hidden role="dialog" aria-modal="true" aria-label="Straßenansicht">

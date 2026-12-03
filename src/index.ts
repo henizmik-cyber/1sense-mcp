@@ -10,6 +10,7 @@ import { printPage } from "./print-page.js";
 import { handleAccountApi } from "./account-api.js";
 import { handleBillingApi } from "./billing.js";
 import { sourcesPage } from "./sources-page.js";
+import { agbPage } from "./agb-page.js";
 import { docsPage } from "./docs-page.js";
 import { runRetention } from "./lib/retention.js";
 import { SERVER_ICON_PNG } from "./apps/server-icon.js";
@@ -175,6 +176,15 @@ function route(request: Request, env: Env, ctx: ExecutionContext, url: URL): Res
 
     if (url.pathname === "/map/print") {
       return new Response(printPage(), {
+        headers: { ...HTML_HEADERS, "cache-control": "public, max-age=300" },
+      });
+    }
+
+    if (url.pathname === "/agb" || url.pathname === "/agb/" || url.pathname === "/map/agb") {
+      if (url.hostname === "www.1sensedata.com" || url.pathname !== "/agb") {
+        return Response.redirect("https://1sensedata.com/agb", 301);
+      }
+      return new Response(agbPage(), {
         headers: { ...HTML_HEADERS, "cache-control": "public, max-age=300" },
       });
     }

@@ -1,8 +1,8 @@
 # Allgemeine Geschäftsbedingungen – 1Sense Pro
 
-**ENTWURF, Stand 2. Dezember 2026. Nicht veröffentlicht.** Vor der Veröffentlichung von
-einer Rechtsanwältin oder einem Rechtsanwalt prüfen lassen. Benjamins Entscheidungen
-vom 2. Dezember sind eingearbeitet.
+**Veröffentlicht am 3. Dezember 2026 unter https://1sensedata.com/agb** (Freigabe Benjamin).
+Die Seite wird aus diesem Text erzeugt (`src/agb-page.ts`); bei Änderungen beide
+anpassen und das Stand-Datum setzen.
 
 ---
 
